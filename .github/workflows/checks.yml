@@ -1,4 +1,4 @@
-name: Verify Cedar Command360
+name: Verify iCommand360
 on:
   push:
   pull_request:

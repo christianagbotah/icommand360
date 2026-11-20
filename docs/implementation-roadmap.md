@@ -1,4 +1,4 @@
-# Delivery plan — proposed workstreams
+# iCommand360 — Delivery plan
 
 This backlog is a plan, **not a claim that items are implemented**.
 
@@ -37,3 +37,17 @@ This backlog is a plan, **not a claim that items are implemented**.
 
 ## CEO demonstration path
 Search a region → filter supervisors → show assigned officers and client sites → view live roster → open contracted rates and upcoming renewals → show outstanding invoice balance → check incidents and site performance. Initial APIs cover parts of this path; billing automation, scoped supervisor access and AI are not implemented yet.
+
+
+## Multi-company commercial rollout
+
+- [x] Product rebranded as iCommand360 with Cedar as pilot tenant.
+- [x] Tenant provisioning command, with no seeded business data or default passwords.
+- [x] Separate portal and public-website branding, permission-controlled editing.
+- [x] Four initial website templates, service catalogue editing and live editor preview (marketing layouts, not yet a complete CMS).
+- [x] Published/unpublished flag and safe public-only marketing API.
+- [ ] Full tenant lifecycle: owner invitations, verified email, membership and subscription management.
+- [ ] Plan entitlements, business-specific service modules, domain verification and verified DNS/TLS.
+- [ ] CMS-backed public site pages, media library, SEO, blog, multilingual content and contact forms.
+- [ ] White-label mobile identity, push notifications, per-client SMS/email templates.
+- [ ] Tenant-specific backups/restore procedures and independent data isolation assurance.

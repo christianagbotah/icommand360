@@ -1,4 +1,4 @@
-# Architecture decision record — Cedar Command360
+# Architecture decision record — iCommand360
 
 **Date:** 2026-11-20  
 **Decision:** Django REST + PostgreSQL core, Next.js for internal portal, future React Native offline-first field application, and separate Wagtail CMS for Cedar's public website.
@@ -40,3 +40,13 @@ Wagtail is a strong CMS for pages, editorial workflow, publishing and media mana
 - MFA, enterprise SSO, login attempt controls, session invalidation and immutable security logs.
 - Backups, restore drills, disaster recovery and external penetration testing.
 - Separate Wagtail public website remediation and content migration.
+
+
+## Reusable tenant identity (2026-11-20)
+
+The application name is **iCommand360**, and Cedar Integrated Security is the pilot tenant.
+Each organization has an `OrganisationBranding` record (one-to-one) carrying logo, short name, portal colors, marketing colors, a selected public website template, public marketing copy and a validated, tenant-defined service list.
+
+Theme read/write operations require a tenant grant; company-wide administrator/executive roles alone may edit. Only a deliberately published marketing profile is publicly queryable, returning no people, contracts, payroll or incidents. Company websites are unpublished by default. Domain verification and a content-managed Wagtail site remain future work.
+
+Tenant provisioning runs `create_tenant` and must not seed real or simulated staff/clients or create default passwords. The current database uses scoped foreign keys and authorization checks; **it does not claim physical database-per-tenant isolation**. Before wider commercial SaaS launch, complete systematic tenant cross-boundary authorization tests, audit strengthening, MFA, backup restoration and isolation architecture reviews.

@@ -1,5 +1,5 @@
 from django.core.management.base import BaseCommand
-from operations.models import Organisation, Region
+from operations.models import Organisation, Region, OrganisationBranding
 
 ALL_REGIONS = [
     ("AHA", "Ahafo"), ("ASH", "Ashanti"), ("BON", "Bono"), ("BOE", "Bono East"),
@@ -18,6 +18,12 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         org, created = Organisation.objects.get_or_create(slug="cedar-integrated-security",
             defaults={"name": "Cedar Integrated Security"})
+        OrganisationBranding.objects.get_or_create(organisation=org, defaults={
+            "display_name": "Cedar Integrated Security",
+            "short_name": "Cedar",
+            "website_hero_title": "Protecting what matters most.",
+            "website_tagline": "Professional security services and trusted operational protection.",
+        })
         regions = ALL_REGIONS if options["all_regions"] else [("GAR", "Greater Accra")]
         for code, name in regions:
             Region.objects.get_or_create(organisation=org, code=code, defaults={"name": name})

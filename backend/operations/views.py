@@ -23,7 +23,7 @@ FULL_ROLES = {"admin", "executive"}
 
 @require_GET
 def health(request):
-    return JsonResponse({"status": "ok", "service": "cedar-command360-api"})
+    return JsonResponse({"status": "ok", "service": "icommand360-api"})
 
 
 @require_GET
@@ -162,6 +162,15 @@ class OrganisationViewSet(ScopedViewSet):
     serializer_class = serializers.OrganisationSerializer
     module_roles = MANAGEMENT_ROLES
     http_method_names = ["get", "head", "options"]
+
+    def get_queryset(self):
+        # The organisation name and visual identity are safe for its own staff
+        # even when access is limited to a region, site or individual client.
+        if self.request.user.is_superuser:
+            return models.Organisation.objects.all().order_by("-id")
+        return models.Organisation.objects.filter(
+            access_grants__user=self.request.user
+        ).distinct().order_by("-id")
 
 
 class RegionViewSet(ScopedViewSet):

@@ -9,6 +9,6 @@ urlpatterns = [
     path("api/v1/auth/logout/", views.logout_view),
     path("api/v1/", include("operations.urls")),
 ]
-admin.site.site_header = "Cedar Command360 Administration"
-admin.site.site_title = "Command360"
+admin.site.site_header = "iCommand360 System Administration"
+admin.site.site_title = "iCommand360"
 admin.site.index_title = "Enterprise operations"

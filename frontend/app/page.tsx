@@ -2,16 +2,19 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import InspectionDialog, { type Inspection } from "../components/InspectionDialog";
+import AppearanceStudio from "../components/AppearanceStudio";
+import type { Branding } from "../components/WebsiteCanvas";
+import type { CSSProperties } from "react";
 import {
   Activity, AlertCircle, ArrowDownToLine, ArrowRight, Bell, Building2, CalendarClock,
   Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, Command,
   CreditCard, FileCheck2, FileClock, FileText, Fingerprint, Globe2, HardHat, LayoutDashboard,
-  LockKeyhole, LogOut, MapPin, Menu, MoreHorizontal, Plus, RefreshCw, Search, Shield,
+  LockKeyhole, LogOut, MapPin, Menu, MoreHorizontal, Palette, Plus, RefreshCw, Search, Shield,
   ShieldCheck, ShieldHalf, Siren, Users, Wallet, X, type LucideIcon
 } from "lucide-react";
 
 type Item = Record<string, unknown>;
-type Person = { username: string; is_superuser: boolean; grants: { organisation_id: number; organisation__name: string; role: string }[]; employee?: Item | null };
+type Person = { username: string; is_superuser: boolean; grants: { organisation_id: number; organisation__name: string; role: string; region_id: number|null; client_id: number|null; site_id: number|null }[]; employee?: Item | null };
 type Organisation = { id: number; name: string; slug: string };
 type Overview = {
   organisation_id: number; as_of: string;
@@ -38,6 +41,7 @@ const nav: Nav[] = [
   { id: "payroll-runs", label: "Payroll", icon: Wallet, group: "FINANCE", readOnly: true },
   { id: "my-shifts", label: "My shifts", icon: ClipboardList, group: "SELF SERVICE", readOnly: true },
   { id: "my-payslips", label: "My payslips", icon: FileText, group: "SELF SERVICE", readOnly: true },
+  { id: "appearance", label: "Brand & website studio", icon: Palette, group: "SETTINGS" },
 ];
 
 const structure: Record<string, { title: string; description: string; columns: { key: string; title: string }[]; fields?: Field[] }> = {
@@ -49,7 +53,7 @@ const structure: Record<string, { title: string; description: string; columns: {
       {name:"status",label:"Client status",kind:"select",choices:[{value:"prospect",label:"Prospect"},{value:"active",label:"Active"},{value:"inactive",label:"Inactive"}]}],
   },
   sites: {
-    title: "Managed security sites", description: "The operating locations under Cedar's care",
+    title: "Managed security sites", description: "The operating locations and posts under your company's care",
     columns:[{key:"code",title:"Site code"},{key:"name",title:"Location"},{key:"client_name",title:"Client"},{key:"region_name",title:"Region"},{key:"required_headcount",title:"Target officers"},{key:"status",title:"Status"}],
     fields:[{name:"code",label:"Site code",required:true},{name:"name",label:"Site name",required:true},{name:"client",label:"Client",kind:"select",ref:"clients",required:true},
       {name:"region",label:"Region",kind:"select",ref:"regions",required:true},{name:"address",label:"Physical address",kind:"textarea"},
@@ -155,7 +159,7 @@ function formatCell(val: unknown, key: string) {
 
 function Brand({small=false}:{small?:boolean}) {
   return <div className="brand"><div className="brand-symbol"><ShieldHalf size={small?21:26} strokeWidth={1.8}/></div>
-    <div className="brand-text"><strong>CEDAR<span>360</span></strong><small>INTEGRATED SECURITY</small></div></div>;
+    <div className="brand-text"><strong>iCOMMAND<span>360</span></strong><small>SECURITY ENTERPRISE OS</small></div></div>;
 }
 function Login({onSuccess}:{onSuccess:()=>Promise<void>}) {
   const [username,setUsername]=useState("");const [password,setPassword]=useState("");
@@ -172,7 +176,7 @@ function Login({onSuccess}:{onSuccess:()=>Promise<void>}) {
       <div className="story-divider"/><div className="story-line"><ShieldCheck size={21}/><span>Enterprise-grade access governance</span></div>
       <div className="story-line"><Activity size={21}/><span>Live operational visibility from real data</span></div>
       <div className="story-line"><Globe2 size={21}/><span>Built for Ghana. Designed to scale.</span></div>
-    </div><div className="story-footer">CEDAR COMMAND360 <span>•</span> SECURE ENTERPRISE PLATFORM</div></div></section>
+    </div><div className="story-footer">iCOMMAND360 <span>•</span> SECURE ENTERPRISE PLATFORM</div></div></section>
     <section className="login-form-side"><div className="mobile-brand"><Brand small/></div><div className="login-panel">
       <div className="login-badge"><LockKeyhole size={16}/> AUTHORIZED PERSONNEL ONLY</div>
       <h2>Welcome back</h2><p className="muted">Sign in to your secure operations workspace.</p>
@@ -181,8 +185,8 @@ function Login({onSuccess}:{onSuccess:()=>Promise<void>}) {
         {error&&<div className="form-error"><CircleAlert size={17}/>{error}</div>}
         <button className="primary full" type="submit" disabled={busy}>{busy?"Authenticating…":"Secure sign in"}<ArrowRight size={19}/></button>
       </form>
-      <div className="login-hint"><Fingerprint size={21}/><span>All system access is role-controlled and logged. Contact the Cedar administrator if you need an account.</span></div>
-    </div><p className="login-credit">Cedar Command360 · Private enterprise system</p></section>
+      <div className="login-hint"><Fingerprint size={21}/><span>All system access is role-controlled and logged. Contact your company administrator if you need an account.</span></div>
+    </div><p className="login-credit">iCommand360 · Private enterprise system</p></section>
   </main>;
 }
 
@@ -211,7 +215,7 @@ function Exports({rows,columns,title}:{rows:Item[];columns:{key:string;title:str
     const escape=(value:string)=>'"'+value.replaceAll('"','""')+'"';
     const csv=[columns.map(c=>escape(c.title)).join(","),...rows.map(r=>columns.map(c=>escape(formatCell(r[c.key],c.key))).join(","))].join("\r\n");
     const url=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));
-    const a=document.createElement("a");a.href=url;a.download=`cedar-${title.toLowerCase().replaceAll(" ","-")}.csv`;a.click();
+    const a=document.createElement("a");a.href=url;a.download=`icommand360-${title.toLowerCase().replaceAll(" ","-")}.csv`;a.click();
     URL.revokeObjectURL(url);
   };
   return <button className="secondary" onClick={download} disabled={!rows.length}><ArrowDownToLine size={16}/> Export visible rows</button>;
@@ -220,6 +224,7 @@ export default function Home() {
   const [booting,setBooting]=useState(true);
   const [person,setPerson]=useState<Person|null>(null);
   const [organisations,setOrganisations]=useState<Organisation[]>([]);
+  const [branding,setBranding]=useState<Branding|null>(null);
   const [orgId,setOrgId]=useState<number|null>(null);
   const [section,setSection]=useState("overview");
   const [menuOpen,setMenuOpen]=useState(false);
@@ -241,6 +246,10 @@ export default function Home() {
     try{
       const me=await api<Person>("/me/");
       setPerson(me);
+      const management = me.is_superuser || me.grants.some(g=>
+        ["executive","admin","operations","hr","finance"].includes(g.role)
+        && !g.region_id && !g.client_id && !g.site_id);
+      setSection(management?"overview":"my-shifts");
       const result=await api<{results:Organisation[]}>("/organisations/");
       setOrganisations(result.results);
       setOrgId(previous=>previous&&result.results.some(o=>o.id===previous)?previous:result.results[0]?.id||null);
@@ -249,7 +258,15 @@ export default function Home() {
   },[]);
   useEffect(()=>{bootstrap()},[bootstrap]);
 
+  const refreshBrand=useCallback(async()=>{
+    if(!person || !orgId){setBranding(null);return;}
+    try{setBranding(await api<Branding>(`/branding/?organisation_id=${orgId}`));}
+    catch{setBranding(null);}
+  },[person,orgId]);
+  useEffect(()=>{refreshBrand()},[refreshBrand]);
+
   const load=useCallback(async()=>{
+    if(section==="appearance")return;
     if(!orgId && section!=="my-shifts" && section!=="my-payslips")return;
     setLoading(true);setError("");
     try{
@@ -270,7 +287,8 @@ export default function Home() {
   const canEdit=useMemo(()=>{
     if(!person)return false;
     if(person.is_superuser)return true;
-    const roles=person.grants.filter(g=>g.organisation_id===orgId).map(g=>g.role);
+    const roles=person.grants.filter(g=>g.organisation_id===orgId
+      && !g.region_id && !g.client_id && !g.site_id).map(g=>g.role);
     const admins=roles.some(r=>r==="admin"||r==="executive");
     if(admins)return true;
     if(section==="employees")return roles.includes("hr");
@@ -315,27 +333,49 @@ export default function Home() {
     try {const data=await api<Item>(kind==="region"?`/region-supervision/?region_id=${id}`:`/client-account/?client_id=${id}`);setInspection({kind,data});}
     catch(e){setError(e instanceof Error?e.message:"Unable to load details");}
   };
+  const canAppearanceEdit=Boolean(person?.is_superuser || person?.grants.some(g=>g.organisation_id===orgId
+    && (g.role==="admin"||g.role==="executive") && !g.region_id && !g.site_id && !g.client_id));
   const logout=async()=>{
-    try{await api("/auth/logout/",{method:"POST",body:"{}"});}finally{setPerson(null);setOrganisations([]);setOrgId(null);setSection("overview");}
+    try{await api("/auth/logout/",{method:"POST",body:"{}"});}finally{setPerson(null);setOrganisations([]);setOrgId(null);setBranding(null);setSection("overview");}
   };
 
   if(booting)return <div className="loading-screen"><Brand/><span className="loading-pulse"/><p>Connecting to secure workspace…</p></div>;
   if(!person)return <Login onSuccess={bootstrap}/>;
-  const title=section==="overview"?"Command overview":structure[section]?.title||"Operations";
-  const desc=section==="overview"?"Your enterprise at a glance. Every site, every shift, every decision.":structure[section]?.description;
+  const title=section==="overview"?"Command overview":section==="appearance"?"Brand & website studio":structure[section]?.title||"Operations";
+  const desc=section==="overview"?"Your enterprise at a glance. Every site, every shift, every decision.":section==="appearance"?"Your company identity, application colors and website design — managed in one place.":structure[section]?.description;
   const config=structure[section];
   const visible=items.filter(row=>Object.values(row).some(value=>typeof value==="string"&&value.toLowerCase().includes(search.toLowerCase())));
   const currentOrg=organisations.find(o=>o.id===orgId);
   const canCreate=Boolean(config?.fields?.length)&&canEdit&&!["invoices","payroll-runs"].includes(section);
   const groups=[...new Set(nav.map(n=>n.group))];
-  const orgOption=person.is_superuser||person.grants.some(g=>g.role==="admin"||g.role==="executive");
-  const ownNav=nav.filter(n=>orgOption||(!["overview","clients","sites","contracts","invoices","payroll-runs"].includes(n.id))||n.id.startsWith("my-"));
+  const managementRoles=person.grants.filter(g=>g.organisation_id===orgId
+    && !g.region_id && !g.site_id && !g.client_id).map(g=>g.role);
+  const hasManagementRole=(role:string)=>managementRoles.includes(role);
+  const fullAccess=person.is_superuser||hasManagementRole("admin")||hasManagementRole("executive");
+  const ownNav=nav.filter(n=>{
+    if(n.id==="appearance")return canAppearanceEdit;
+    if(n.id==="my-shifts"||n.id==="my-payslips")return true;
+    if(fullAccess)return true;
+    if(n.id==="overview")return ["finance","operations","hr"].some(hasManagementRole);
+    if(n.id==="employees")return hasManagementRole("hr")||hasManagementRole("operations");
+    if(["clients","sites","contracts","deployments","shifts","incidents"].includes(n.id))
+      return hasManagementRole("operations")||(hasManagementRole("finance")&&["clients","contracts"].includes(n.id));
+    if(n.id==="invoices")return hasManagementRole("finance");
+    if(n.id==="payroll-runs")return hasManagementRole("finance")||hasManagementRole("hr");
+    return false;
+  });
 
-  return <div className="app-shell">
+  const themeStyle=branding?{
+    "--brand-accent":branding.portal_accent, "--brand-sidebar":branding.portal_sidebar,
+    "--brand-gold":branding.portal_highlight
+  } as CSSProperties:undefined;
+  return <div className="app-shell" style={themeStyle}>
     <aside className={`sidebar ${menuOpen?"sidebar-open":""}`}>
       <div className="sidebar-top"><Brand small/><button className="sidebar-close icon-button" aria-label="Close menu" onClick={()=>setMenuOpen(false)}><X size={20}/></button></div>
       <div className="workspace-label">YOUR WORKSPACE</div>
-      <div className="workspace-pill"><div className="workspace-mark">C</div><div><strong>{currentOrg?.name||"Cedar Command360"}</strong><small>Enterprise workspace</small></div><ChevronDown size={15}/></div>
+      <div className="workspace-pill"><div className="workspace-mark">{branding?.logo_url?.startsWith("https://")?
+      <img src={branding.logo_url} alt="Organization logo" referrerPolicy="no-referrer"/>:
+      (branding?.short_name||currentOrg?.name||"I").charAt(0).toUpperCase()}</div><div><strong>{branding?.display_name||currentOrg?.name||"iCommand360"}</strong><small>Enterprise workspace</small></div><ChevronDown size={15}/></div>
       <nav aria-label="Primary navigation">{groups.map(group=>{
         const children=ownNav.filter(n=>n.group===group);
         if(!children.length)return null;
@@ -358,7 +398,7 @@ export default function Home() {
           <button className="icon-button" title="Sign out" onClick={logout}><LogOut size={19}/></button></div>
       </header>
       <main className="content">
-        <section className="page-header"><div><div className="page-kicker"><span className="live-dot"/> CEDAR ENTERPRISE OPERATIONS</div>
+        <section className="page-header"><div><div className="page-kicker"><span className="live-dot"/> iCOMMAND360 ENTERPRISE OPERATIONS</div>
           <h1>{title}</h1><p>{desc}</p></div>
           <div className="header-actions">
             {organisations.length>1&&<select className="org-select" aria-label="Choose organization" value={orgId||""} onChange={e=>setOrgId(Number(e.target.value))}>
@@ -369,11 +409,13 @@ export default function Home() {
         </section>
         {!orgId&&!section.startsWith("my-")?<section className="empty-state welcome-empty"><Building2 size={35}/><h3>Set up your first organization</h3>
           <p>Ask the system administrator to create the organization and assign you an access grant. No company data is loaded by default.</p></section>:
+        section==="appearance" && orgId?
+          <AppearanceStudio orgId={orgId} initial={branding} editable={canAppearanceEdit} onSaved={(next)=>setBranding(next)}/>:
         section==="overview"?
           <>{error?<div className="inline-error"><AlertCircle size={17}/>{error}</div>:null}
           {loading&&!overview?<div className="panel loading-panel">Loading live business indicators…</div>:overview&&<>
             <div className="insight-strip"><div className="insight-icon"><Activity size={22}/></div>
-              <div><strong>Operational intelligence</strong><span>These indicators come directly from the Cedar Command360 database. No synthetic reporting figures.</span></div>
+              <div><strong>Operational intelligence</strong><span>These indicators come from the private operational database. No synthetic reporting figures.</span></div>
               <div className="insight-date">AS OF {new Date(overview.as_of).toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"})}</div>
             </div>
             <section className="metrics-grid">
@@ -428,7 +470,7 @@ export default function Home() {
           {total>30&&!section.startsWith("my-")&&<div className="pagination"><span>Page {page} · {total} total</span>
             <div><button disabled={page===1} onClick={()=>setPage(p=>p-1)}><ChevronLeft size={17}/></button><button disabled={page*30>=total} onClick={()=>setPage(p=>p+1)}><ChevronRight size={17}/></button></div></div>}
         </section>
-        <div className="footer-note"><LockKeyhole size={15}/> Access is managed by Cedar. Record changes are audited by the backend.</div></>}
+        <div className="footer-note"><LockKeyhole size={15}/> Access is controlled by your company administrators. Record changes are audited.</div></>}
       </main>
     </div>
     <InspectionDialog inspection={inspection} onClose={()=>setInspection(null)}/>

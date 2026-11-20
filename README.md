@@ -1,6 +1,6 @@
-# Cedar Command360
+# iCommand360
 
-**Security enterprise operations & management platform** — a private, in-development product for Cedar Integrated Security, Ghana.
+**iCommand360** is a reusable security-services ERP with company-level data boundaries and independent branding. Cedar Integrated Security (Ghana) is the first pilot tenant; the product itself is not Cedar-branded.
 
 > Current status: Initial vertical slice, **not production-ready**. No CCTV integrations, statutory payroll engine, double-entry accounting, AI assistant, offline sync, or external client portal have been implemented yet. No customer or workforce data should be imported without Cedar's approval and a security/privacy review.
 
@@ -8,6 +8,9 @@
 
 - Django 5.2 API with PostgreSQL schema, model validations, session login, CSRF protection and organisation-level access grants.
 - Organisation, region, client, site, contract, employee, deployment, shift and shift-assignment records.
+- Multi-company appearance: tenant logo, color presets, distinct portal identity and four independently configurable public website layouts.
+- Public company marketing page at `/websites/<slug>` that returns 404 until the tenant administrator explicitly enables publishing; no ERP data is exposed.
+- Management API and empty-data tenant provisioning command; user accounts and permissions remain deliberately administrator-controlled.
 - Incident registry and severity tracking.
 - Read-only invoice, payment, payroll-run, and employee payslip data models and APIs; payment posting and payroll processing are **not yet enabled**.
 - Executive overview based on actual current database records, with workforce, client/site, contract, renewal and receivables aggregates.
@@ -30,6 +33,18 @@ Private PostgreSQL database (127.0.0.1 only)
 
 Django admin is intended for authorized system administration, not as the final client or field officer UX.
 Regional/site/client grants intentionally **do not** provide broad management API access until separately scoped endpoints are built.
+
+## Create a security company
+
+A platform administrator can provision a clean additional organization (no mock employees, clients, invoices or passwords):
+
+```bash
+python manage.py create_tenant --name "Example Security Ltd" --slug example-security --region "Greater Accra" --region-code GAR --template modern
+```
+
+Provision tenant staff accounts and appropriate AccessGrants through the restricted Django administration. Never create accounts with default passwords. Tenant appearance is at `GET/PATCH /api/v1/branding/?organisation_id=<id>`; the public tenant-only marketing payload is at `GET /api/v1/public-websites/<slug>/` (404 until published).
+
+The portal's **Brand & website studio** allows authorized executives to select colors, logos, website templates, service offerings and public contact information, with a live preview. The full Wagtail content management, custom-domain verification, media workflow and public launch are later delivery phases.
 
 ## Run backend in development
 

@@ -93,3 +93,11 @@ class AuditEventAdmin(admin.ModelAdmin):
     def has_add_permission(self, request): return False
     def has_change_permission(self, request, obj=None): return False
     def has_delete_permission(self, request, obj=None): return False
+
+
+@admin.register(models.OrganisationBranding)
+class OrganisationBrandingAdmin(admin.ModelAdmin):
+    list_display = ("organisation", "display_name", "website_template", "website_published")
+    list_filter = ("website_template", "website_published")
+    readonly_fields = ("updated_at",)
+    def has_delete_permission(self, request, obj=None): return False

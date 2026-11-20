@@ -33,6 +33,14 @@ class EnterpriseAccessTests(TestCase):
         self.assertEqual(result.data["results"][0]["name"], "Example Client A")
         self.assertEqual(self.api.get(f"/api/v1/clients/{self.client_b.pk}/").status_code, 404)
 
+    def test_guard_can_see_own_organisation_for_theme_but_not_other(self):
+        self.api.force_authenticate(user=self.field)
+        result = self.api.get("/api/v1/organisations/")
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.data["count"], 1)
+        self.assertEqual(result.data["results"][0]["name"], "Example Security A")
+        self.assertEqual(self.api.get(f"/api/v1/organisations/{self.b.pk}/").status_code, 404)
+
     def test_guard_cannot_view_management_or_create_client(self):
         self.api.force_authenticate(user=self.field)
         self.assertEqual(self.api.get("/api/v1/overview/").status_code, 403)

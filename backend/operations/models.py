@@ -336,3 +336,6 @@ class AuditEvent(models.Model):
     changes = models.JSONField(default=dict)
     class Meta:
         ordering = ["-occurred_at"]
+
+# Organisation-branded multi-company identity, imported for Django model registry.
+from .branding import OrganisationBranding  # noqa: E402
