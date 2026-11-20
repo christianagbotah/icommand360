@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import InspectionDialog, { type Inspection } from "../components/InspectionDialog";
 import AppearanceStudio from "../components/AppearanceStudio";
 import BranchNetwork, { type BranchSummary } from "../components/BranchNetwork";
+import BranchWorkflows from "../components/BranchWorkflows";
 import type { Branding } from "../components/WebsiteCanvas";
 import type { CSSProperties } from "react";
 import {
@@ -34,6 +35,7 @@ const apiBase = "/api/v1";
 const nav: Nav[] = [
   { id: "overview", label: "Command overview", icon: LayoutDashboard, group: "COMMAND" },
   { id: "branches", label: "Branches & head office", icon: Building2, group: "COMMAND" },
+  { id: "workflows", label: "Transfers & invitations", icon: Users, group: "COMMAND" },
   { id: "regions", label: "Operating regions", icon: MapPin, group: "COMMAND" },
   { id: "employees", label: "Workforce", icon: Users, group: "PEOPLE" },
   { id: "deployments", label: "Deployments", icon: HardHat, group: "PEOPLE" },
@@ -309,7 +311,7 @@ export default function Home() {
 
 
   const load=useCallback(async()=>{
-    if(section==="appearance")return;
+    if(section==="appearance" || section==="workflows")return;
     if(!orgId && section!=="my-shifts" && section!=="my-payslips")return;
     setLoading(true);setError("");
     try{
@@ -394,8 +396,8 @@ export default function Home() {
 
   if(booting)return <div className="loading-screen"><Brand/><span className="loading-pulse"/><p>Connecting to secure workspace…</p></div>;
   if(!person)return <Login onSuccess={bootstrap}/>;
-  const title=section==="overview"?"Command overview":section==="appearance"?"Brand & website studio":structure[section]?.title||"Operations";
-  const desc=section==="overview"?"Your enterprise at a glance. Every site, every shift, every decision.":section==="appearance"?"Your company identity, application colors and website design — managed in one place.":structure[section]?.description;
+  const title=section==="overview"?"Command overview":section==="appearance"?"Brand & website studio":section==="workflows"?"Staff mobility & branch access":structure[section]?.title||"Operations";
+  const desc=section==="overview"?"Your enterprise at a glance. Every site, every shift, every decision.":section==="appearance"?"Your company identity, application colors and website design — managed in one place.":section==="workflows"?"Secure cross-branch transfer requests, independent HQ approvals and manager onboarding.":structure[section]?.description;
   const config=structure[section];
   const visible=items.filter(row=>Object.values(row).some(value=>typeof value==="string"&&value.toLowerCase().includes(search.toLowerCase())));
   const currentOrg=organisations.find(o=>o.id===orgId);
@@ -407,6 +409,9 @@ export default function Home() {
   const hasManagementRole=(role:string)=>managementRoles.includes(role);
   const fullAccess=person.is_superuser||hasManagementRole("admin")||hasManagementRole("executive");
   const ownNav=nav.filter(n=>{
+    if(n.id==="workflows")return person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&
+      ["admin","executive","operations","hr"].includes(g.role) &&
+      !g.region_id && !g.site_id && !g.client_id && (!g.branch_id || g.branch_id===branchId));
     if(n.id==="appearance")return canAppearanceEdit;
     if(n.id==="branches"||n.id==="regions")return managementRoles.some(r=>["admin","executive","operations","hr","finance"].includes(r));
     if(n.id==="my-shifts"||n.id==="my-payslips")return true;
@@ -474,6 +479,18 @@ export default function Home() {
           <p>Ask the system administrator to create the organization and assign you an access grant. No company data is loaded by default.</p></section>:
         section==="appearance" && orgId?
           <AppearanceStudio orgId={orgId} initial={branding} editable={canAppearanceEdit} onSaved={(next)=>setBranding(next)}/>:
+        section==="workflows" && orgId?
+          <BranchWorkflows organisationId={orgId} branchId={branchId} currentUsername={person.username}
+            canRequest={person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&
+              ["admin","executive","operations","hr"].includes(g.role) &&
+              !g.region_id && !g.site_id && !g.client_id && (!g.branch_id || g.branch_id===branchId))}
+            canApprove={person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&
+              ["admin","executive","operations","hr"].includes(g.role) &&
+              !g.region_id && !g.site_id && !g.client_id && !g.branch_id)}
+            canInvite={person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&
+              ["admin","executive"].includes(g.role) &&
+              !g.region_id && !g.site_id && !g.client_id && !g.branch_id)}
+          />:
         section==="overview"?
           <>{error?<div className="inline-error"><AlertCircle size={17}/>{error}</div>:null}
           {loading&&!overview?<div className="panel loading-panel">Loading live business indicators…</div>:overview&&<>

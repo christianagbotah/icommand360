@@ -11,6 +11,7 @@ from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 from django.utils import timezone
 from rest_framework import filters, permissions, serializers as drf_serializers, viewsets
+from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
@@ -269,6 +270,15 @@ class EmployeeViewSet(ScopedViewSet):
     module_roles = {"admin", "executive", "hr", "operations"}
     edit_roles = {"admin", "executive", "hr"}
     filterset_fields = ["branch", "role", "status", "region", "organisation"]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter]
+    search_fields = ["employee_number", "first_name", "last_name"]
+
+    def perform_update(self, serializer):
+        current=self.get_object()
+        requested=serializer.validated_data.get("branch",current.branch)
+        if (requested.pk if requested else None)!=current.branch_id:
+            raise ValidationError({"branch":"Use the audited head-office staff transfer approval workflow."})
+        return super().perform_update(serializer)
 
 
 class DeploymentViewSet(ScopedViewSet):

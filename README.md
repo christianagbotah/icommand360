@@ -16,6 +16,9 @@
 - Read-only invoice, payment, payroll-run, and employee payslip data models and APIs; payment posting and payroll processing are **not yet enabled**.
 - Executive overview based on actual current database records, with head-office rollups and branch-specific workforce, client/site, contract, renewal and receivables aggregates.
 - Corporate-only region creation, branch creation/editing, branch-specific staff/contract/incident and financial record registration; cross-branch foreign keys validated on the server.
+- Staff mobility workflow: source branch requests, independent HQ approval/rejection, clearance checks for deployments/shifts/supervision, guard self-service continuity, historic record preservation and audited access changes.
+- Branch manager onboarding: HQ email invitation register, secure single-use tokens, 48-hour expiry, strong-password account creation and branch-specific role grants; feature disabled until verified HTTPS and SMTP are configured.
+- Dedicated staff transfer and manager invitation management screens; private acceptance page at `/join`.
 - Employee self-service API for assigned shifts and **paid** payslips only.
 - Audited create/update/delete on management API endpoints.
 - Mobile-responsive Next.js portal with secure sign-in, listings, search, record forms, regional report and alerts.
@@ -84,4 +87,4 @@ cd ../frontend && pnpm typecheck && pnpm build
 Never expose staging over public HTTP, never hard-code credentials, and never use sample accounts with well-known passwords.
 Before live deployment: domain ownership and HTTPS, MFA and login rate limiting, restricted administrator access, backup restoration drills, security review, audit immutability, more complete RBAC, privacy/data retention policy, client acceptance tests, and regulatory review for Ghana payroll/tax.
 
-See `docs/architecture.md`, `docs/branch-operations.md` and `docs/implementation-roadmap.md`.
+See `docs/architecture.md`, `docs/branch-operations.md`, `docs/branch-workflows.md` and `docs/implementation-roadmap.md`.

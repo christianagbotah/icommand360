@@ -73,3 +73,15 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# Invitations are deliberately disabled until a verified HTTPS portal and SMTP are configured.
+IC_BRANCH_INVITES_ENABLED = os.getenv('IC_BRANCH_INVITES_ENABLED', '0') == '1'
+IC_PORTAL_ORIGIN = os.getenv('IC_PORTAL_ORIGIN', '').rstrip('/')
+EMAIL_BACKEND = os.getenv('IC_EMAIL_BACKEND', 'django.core.mail.backends.smtp.EmailBackend')
+EMAIL_HOST = os.getenv('IC_SMTP_HOST', '')
+EMAIL_PORT = int(os.getenv('IC_SMTP_PORT', '587'))
+EMAIL_HOST_USER = os.getenv('IC_SMTP_USERNAME', '')
+EMAIL_HOST_PASSWORD = os.getenv('IC_SMTP_PASSWORD', '')
+EMAIL_USE_TLS = os.getenv('IC_SMTP_TLS', '1') == '1'
+EMAIL_TIMEOUT = 12
+DEFAULT_FROM_EMAIL = os.getenv('IC_FROM_EMAIL', '')

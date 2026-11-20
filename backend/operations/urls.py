@@ -1,6 +1,6 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
-from . import views, branding_views, branch_reports
+from . import views, branding_views, branch_reports, transfer_views, invitation_views
 
 router = DefaultRouter()
 for prefix, viewset in [
@@ -21,6 +21,12 @@ for prefix, viewset in [
     router.register(prefix, viewset, basename=prefix)
 
 urlpatterns = [
+    path("staff-transfers/", transfer_views.transfers),
+    path("staff-transfer-destinations/", transfer_views.transfer_destinations),
+    path("staff-transfers/<int:pk>/decision/", transfer_views.transfer_decision),
+    path("branch-invitations/", invitation_views.invitations),
+    path("branch-invitations/<uuid:public_id>/revoke/", invitation_views.revoke_invitation),
+    path("branch-invitations/accept/", invitation_views.accept_invitation),
     path("branding/", branding_views.organisation_branding),
     path("public-websites/<slug:slug>/", branding_views.published_website),
     path("me/", views.me),

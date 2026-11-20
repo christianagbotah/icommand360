@@ -109,3 +109,24 @@ class BranchAdmin(admin.ModelAdmin):
     list_filter = ("organisation", "is_head_office", "status")
     search_fields = ("code", "name", "organisation__name")
     def has_delete_permission(self, request, obj=None): return False
+
+
+@admin.register(models.StaffTransfer)
+class StaffTransferAdmin(admin.ModelAdmin):
+    list_display = ('id','organisation','employee','from_branch','to_branch','status','requested_at')
+    list_filter = ('organisation','status')
+    readonly_fields = [field.name for field in models.StaffTransfer._meta.fields]
+    def has_add_permission(self, request): return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False
+
+
+@admin.register(models.BranchInvitation)
+class BranchInvitationAdmin(admin.ModelAdmin):
+    list_display = ('public_id','organisation','branch','email','role','created_at','expires_at','accepted_at')
+    list_filter = ('organisation','role')
+    exclude = ('token_hash',)
+    readonly_fields = ('public_id','organisation','branch','email','role','created_by','created_at','expires_at','accepted_at','revoked_at','accepted_user')
+    def has_add_permission(self, request): return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False

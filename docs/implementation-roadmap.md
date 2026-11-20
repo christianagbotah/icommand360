@@ -60,6 +60,9 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Branch management grants, cross-branch relationship validation and management data isolation.
 - [x] Consolidated HQ dashboard with individual branch summary cards and scope dropdown.
 - [x] Branch-scope regression tests, including inaccessible sibling branches and prohibited branch creation.
-- [ ] Branch manager invitation, account provisioning and approval workflows in the ERP UI.
+- [x] Branch manager **new-user** invitation flow with 48-hour one-time link, scoped account creation and revocation. Email disabled until verified HTTPS/SMTP.
+- [x] HQ-approved permanent staff transfers, operational clearance and audited branch access revocation.
+- [ ] Existing-account branch-role assignment and manager employment/profile linkage.
+- [ ] Future-dated staff moves, temporary secondment, equipment clearance and HR/payroll handover.
 - [ ] Complete branch-level general ledger, procurement, cash advance and inter-branch accounting.
 - [ ] Staff/client transfers with HQ approval, evidence and immutable audit.
