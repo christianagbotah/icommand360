@@ -1,0 +1,19 @@
+# Secrets and runtime state
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+*.sqlite3
+*.log
+.venv/
+node_modules/
+.next/
+dist/
+coverage/
+htmlcov/
+.DS_Store
+staticfiles/
+*.egg-info/
+frontend/.tsbuildinfo
+*.tsbuildinfo

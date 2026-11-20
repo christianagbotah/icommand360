@@ -1,0 +1,39 @@
+# Delivery plan — proposed workstreams
+
+This backlog is a plan, **not a claim that items are implemented**.
+
+## Phase A — In progress (core operations)
+1. Enterprise setup, department/branch/region/site hierarchy and permissions
+2. Employee profiles, job families, rank, next-of-kin and certification register
+3. Client profiles, service agreements, contract rate cards and renewal workflows
+4. Personnel deployment, post assignments and shift planning
+5. Incident register, escalation, corrective action and report exports
+6. CEO dashboard: clients, personnel, regions, supervisors, contract renewals and collections
+
+## Phase B — Service delivery
+7. Guard mobile app with offline-first roster and authenticated check-in/out
+8. Supervisor patrol routes, post inspections, checkpoints, guard tour evidence
+9. Control-room incident command, CCTV integration adapters, alerts and evidence safeguards
+10. Equipment/assets inventory, uniforms, radios, vehicle service and maintenance
+11. Client SLA scorecards, compliance visits and satisfaction surveys
+12. Client self-service portal with restricted site reports and invoices
+
+## Phase C — Finance and people
+13. Payroll engine: allowances, overtime, deductions, taxes, pensions, payslips, approvals and bank export
+14. Client billing: staffing rates, shift exceptions, automatic drafts, invoices, receipts, credit notes and dunning
+15. General ledger, receivables, payables, journal entries, cash/bank reconciliation and trial balance
+16. Purchasing, supplier contracts, inventory valuation and expense approvals
+17. Employee leave, grievances, appraisals, training, recruitment, onboarding and offboarding
+18. Executive profitability by site, client, department and region
+
+## Phase D — AI, integrations, compliance
+19. Permission-aware executive natural-language search of authorized company data
+20. Forecast staffing shortages, expiring documents, contract renewal risks and receivables
+21. Explainable AI incident triage with human approvals and audit
+22. CCTV/security event vendor APIs where explicitly licensed and permitted
+23. Ghana regulatory/legal review for privacy, labour, tax and pensions
+24. Wagtail public website redesign and SEO security remediation
+25. Offline quality assurance, staged client pilot, penetration test, resilience testing and disaster recovery
+
+## CEO demonstration path
+Search a region → filter supervisors → show assigned officers and client sites → view live roster → open contracted rates and upcoming renewals → show outstanding invoice balance → check incidents and site performance. Initial APIs cover parts of this path; billing automation, scoped supervisor access and AI are not implemented yet.

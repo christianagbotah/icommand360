@@ -1,0 +1,95 @@
+from django.contrib import admin
+from . import models
+
+
+@admin.register(models.Organisation)
+class OrganisationAdmin(admin.ModelAdmin):
+    list_display = ("name", "slug")
+    search_fields = ("name",)
+
+
+@admin.register(models.Region)
+class RegionAdmin(admin.ModelAdmin):
+    list_display = ("name", "code", "organisation")
+    list_filter = ("organisation",)
+
+
+@admin.register(models.AccessGrant)
+class AccessGrantAdmin(admin.ModelAdmin):
+    list_display = ("user", "role", "organisation", "region", "site", "client")
+    list_filter = ("organisation", "role")
+    autocomplete_fields = ("user",)
+
+
+@admin.register(models.Client)
+class ClientAdmin(admin.ModelAdmin):
+    list_display = ("name", "organisation", "industry", "status")
+    search_fields = ("name",)
+    list_filter = ("organisation", "status")
+
+
+@admin.register(models.Site)
+class SiteAdmin(admin.ModelAdmin):
+    list_display = ("name", "client", "region", "required_headcount", "status")
+    search_fields = ("name", "code")
+
+
+@admin.register(models.Contract)
+class ContractAdmin(admin.ModelAdmin):
+    list_display = ("contract_number", "client", "status", "starts_on", "ends_on", "monthly_value")
+    list_filter = ("organisation", "status")
+
+
+@admin.register(models.Employee)
+class EmployeeAdmin(admin.ModelAdmin):
+    list_display = ("employee_number", "full_name", "organisation", "role", "region", "status")
+    search_fields = ("employee_number", "first_name", "last_name")
+
+
+@admin.register(models.Deployment)
+class DeploymentAdmin(admin.ModelAdmin):
+    list_display = ("employee", "site", "supervisor", "status", "starts_on")
+
+
+@admin.register(models.Shift)
+class ShiftAdmin(admin.ModelAdmin):
+    list_display = ("site", "starts_at", "ends_at", "supervisor")
+
+
+@admin.register(models.ShiftAssignment)
+class ShiftAssignmentAdmin(admin.ModelAdmin):
+    list_display = ("employee", "shift", "attendance")
+
+
+@admin.register(models.Incident)
+class IncidentAdmin(admin.ModelAdmin):
+    list_display = ("reference", "title", "site", "severity", "status", "occurred_at")
+
+
+@admin.register(models.Invoice)
+class InvoiceAdmin(admin.ModelAdmin):
+    list_display = ("number", "client", "total", "currency", "status", "due_on")
+
+
+@admin.register(models.Payment)
+class PaymentAdmin(admin.ModelAdmin):
+    list_display = ("reference", "invoice", "amount", "received_on")
+
+
+@admin.register(models.PayrollRun)
+class PayrollRunAdmin(admin.ModelAdmin):
+    list_display = ("organisation", "period_month", "status")
+
+
+@admin.register(models.Payslip)
+class PayslipAdmin(admin.ModelAdmin):
+    list_display = ("employee", "payroll_run", "net_pay")
+
+
+@admin.register(models.AuditEvent)
+class AuditEventAdmin(admin.ModelAdmin):
+    list_display = ("occurred_at", "actor", "organisation", "action", "resource", "resource_id")
+    readonly_fields = ("occurred_at", "actor", "organisation", "action", "resource", "resource_id", "changes")
+    def has_add_permission(self, request): return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False

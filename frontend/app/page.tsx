@@ -1,0 +1,451 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import InspectionDialog, { type Inspection } from "../components/InspectionDialog";
+import {
+  Activity, AlertCircle, ArrowDownToLine, ArrowRight, Bell, Building2, CalendarClock,
+  Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, Command,
+  CreditCard, FileCheck2, FileClock, FileText, Fingerprint, Globe2, HardHat, LayoutDashboard,
+  LockKeyhole, LogOut, MapPin, Menu, MoreHorizontal, Plus, RefreshCw, Search, Shield,
+  ShieldCheck, ShieldHalf, Siren, Users, Wallet, X, type LucideIcon
+} from "lucide-react";
+
+type Item = Record<string, unknown>;
+type Person = { username: string; is_superuser: boolean; grants: { organisation_id: number; organisation__name: string; role: string }[]; employee?: Item | null };
+type Organisation = { id: number; name: string; slug: string };
+type Overview = {
+  organisation_id: number; as_of: string;
+  metrics: { clients: number; sites: number; active_staff: number; guards: number; supervisors: number; control_room: number;
+    active_deployments: number; active_contracts: number; open_incidents: number; shifts_today: number; outstanding_receivables: string; currency: string };
+  regions: { id: number; name: string; active_employees: number; active_sites: number }[];
+  renewals: { id: number; client: string; title: string; contract_number: string; ends_on: string }[];
+  incidents: { id: number; title: string; reference: string; status: string; severity: string; site__name: string; occurred_at: string }[];
+};
+type Nav = { id: string; label: string; icon: LucideIcon; group: string; path?: string; readOnly?: boolean };
+type Field = { name: string; label: string; kind?: "select" | "date" | "datetime-local" | "number" | "textarea" | "email"; required?: boolean;
+  choices?: { value: string | number; label: string }[]; ref?: string };
+const apiBase = "/api/v1";
+const nav: Nav[] = [
+  { id: "overview", label: "Command overview", icon: LayoutDashboard, group: "COMMAND" },
+  { id: "employees", label: "Workforce", icon: Users, group: "PEOPLE" },
+  { id: "deployments", label: "Deployments", icon: HardHat, group: "PEOPLE" },
+  { id: "shifts", label: "Shift planning", icon: CalendarClock, group: "PEOPLE" },
+  { id: "clients", label: "Clients", icon: Building2, group: "OPERATIONS" },
+  { id: "sites", label: "Security sites", icon: MapPin, group: "OPERATIONS" },
+  { id: "contracts", label: "Contracts", icon: FileCheck2, group: "OPERATIONS" },
+  { id: "incidents", label: "Incidents", icon: Siren, group: "OPERATIONS" },
+  { id: "invoices", label: "Billing & receivables", icon: CreditCard, group: "FINANCE", readOnly: true },
+  { id: "payroll-runs", label: "Payroll", icon: Wallet, group: "FINANCE", readOnly: true },
+  { id: "my-shifts", label: "My shifts", icon: ClipboardList, group: "SELF SERVICE", readOnly: true },
+  { id: "my-payslips", label: "My payslips", icon: FileText, group: "SELF SERVICE", readOnly: true },
+];
+
+const structure: Record<string, { title: string; description: string; columns: { key: string; title: string }[]; fields?: Field[] }> = {
+  clients: {
+    title: "Client portfolio", description: "Your organization's contracted and prospective customers",
+    columns: [{key:"name",title:"Client"},{key:"industry",title:"Industry"},{key:"contact_person",title:"Contact"},{key:"status",title:"Status"}],
+    fields:[{name:"name",label:"Client name",required:true},{name:"industry",label:"Industry"},{name:"contact_person",label:"Primary contact"},
+      {name:"contact_email",label:"Contact email",kind:"email"},{name:"contact_phone",label:"Contact number"},
+      {name:"status",label:"Client status",kind:"select",choices:[{value:"prospect",label:"Prospect"},{value:"active",label:"Active"},{value:"inactive",label:"Inactive"}]}],
+  },
+  sites: {
+    title: "Managed security sites", description: "The operating locations under Cedar's care",
+    columns:[{key:"code",title:"Site code"},{key:"name",title:"Location"},{key:"client_name",title:"Client"},{key:"region_name",title:"Region"},{key:"required_headcount",title:"Target officers"},{key:"status",title:"Status"}],
+    fields:[{name:"code",label:"Site code",required:true},{name:"name",label:"Site name",required:true},{name:"client",label:"Client",kind:"select",ref:"clients",required:true},
+      {name:"region",label:"Region",kind:"select",ref:"regions",required:true},{name:"address",label:"Physical address",kind:"textarea"},
+      {name:"required_headcount",label:"Required officers",kind:"number"},{name:"status",label:"Status",kind:"select",choices:[{value:"active",label:"Active"},{value:"inactive",label:"Inactive"}]}],
+  },
+  employees: {
+    title: "People & workforce", description: "Find every field officer, supervisor and office team member",
+    columns:[{key:"employee_number",title:"Staff ID"},{key:"full_name",title:"Full name"},{key:"role",title:"Position"},{key:"region_name",title:"Region"},{key:"status",title:"Status"}],
+    fields:[{name:"employee_number",label:"Employee number",required:true},{name:"first_name",label:"First name",required:true},
+      {name:"last_name",label:"Last name",required:true},{name:"phone",label:"Telephone"},{name:"email",label:"Email",kind:"email"},
+      {name:"role",label:"Job function",kind:"select",choices:[
+        {value:"guard",label:"Security officer"},{value:"supervisor",label:"Field supervisor"},{value:"control_room",label:"Control room"},
+        {value:"administration",label:"Administration"},{value:"management",label:"Management"},
+        {value:"technician",label:"Technician"},{value:"other",label:"Other"}]},
+      {name:"region",label:"Region",kind:"select",ref:"regions"},
+      {name:"supervisor",label:"Reporting supervisor",kind:"select",ref:"employees"},
+      {name:"employed_on",label:"Employment date",kind:"date"},
+      {name:"status",label:"Status",kind:"select",choices:[{value:"active",label:"Active"},{value:"leave",label:"On leave"},{value:"suspended",label:"Suspended"},{value:"exited",label:"Exited"}]}],
+  },
+  contracts: {
+    title: "Contract lifecycle", description: "Commercial terms, expiry windows and renewal oversight",
+    columns:[{key:"contract_number",title:"Contract"},{key:"title",title:"Service"},{key:"client_name",title:"Client"},{key:"ends_on",title:"Expiry"},{key:"monthly_value",title:"Monthly value (₵)"},{key:"status",title:"Status"}],
+    fields:[{name:"contract_number",label:"Contract reference",required:true},{name:"title",label:"Contract title",required:true},
+      {name:"client",label:"Client",kind:"select",ref:"clients",required:true},{name:"signed_on",label:"Signed date",kind:"date"},
+      {name:"starts_on",label:"Start date",kind:"date",required:true},{name:"ends_on",label:"End date",kind:"date",required:true},
+      {name:"notice_days",label:"Renewal notice (days)",kind:"number"},{name:"monthly_value",label:"Monthly contract value (₵)",kind:"number"},
+      {name:"status",label:"Contract status",kind:"select",choices:[{value:"draft",label:"Draft"},{value:"active",label:"Active"},
+        {value:"expired",label:"Expired"},{value:"terminated",label:"Terminated"}]}],
+  },
+  deployments: {
+    title: "Field deployments", description: "Know precisely who is working at each client location",
+    columns:[{key:"employee_name",title:"Officer"},{key:"site_name",title:"Assigned site"},{key:"starts_on",title:"From"},{key:"ends_on",title:"Until"},{key:"status",title:"Status"}],
+    fields:[{name:"employee",label:"Employee",kind:"select",ref:"employees",required:true},
+      {name:"site",label:"Site",kind:"select",ref:"sites",required:true},{name:"contract",label:"Contract",kind:"select",ref:"contracts"},
+      {name:"supervisor",label:"Supervisor",kind:"select",ref:"employees"},
+      {name:"starts_on",label:"Start date",kind:"date",required:true},{name:"ends_on",label:"End date",kind:"date"},
+      {name:"monthly_bill_rate",label:"Client billing rate (₵)",kind:"number"},
+      {name:"status",label:"Status",kind:"select",choices:[{value:"scheduled",label:"Scheduled"},{value:"active",label:"Active"},{value:"ended",label:"Ended"}]}]
+  },
+  shifts: {
+    title: "Shift management", description: "Schedule operational coverage and assigned supervisors",
+    columns:[{key:"site_name",title:"Site"},{key:"starts_at",title:"Shift starts"},{key:"ends_at",title:"Shift ends"},{key:"supervisor",title:"Supervisor"}],
+    fields:[{name:"site",label:"Security site",kind:"select",ref:"sites",required:true},
+      {name:"starts_at",label:"Shift begins",kind:"datetime-local",required:true},
+      {name:"ends_at",label:"Shift ends",kind:"datetime-local",required:true},
+      {name:"supervisor",label:"Supervisor",kind:"select",ref:"employees"},{name:"notes",label:"Shift instructions",kind:"textarea"}],
+  },
+  incidents: {
+    title: "Incident command", description: "Log, triage and resolve events at contracted premises",
+    columns:[{key:"reference",title:"Reference"},{key:"title",title:"Incident"},{key:"site_name",title:"Site"},{key:"severity",title:"Priority"},{key:"status",title:"Status"}],
+    fields:[{name:"reference",label:"Incident reference",required:true},{name:"title",label:"Incident title",required:true},
+      {name:"site",label:"Security site",kind:"select",ref:"sites",required:true},{name:"description",label:"What happened?",kind:"textarea",required:true},
+      {name:"occurred_at",label:"Occurred at",kind:"datetime-local",required:true},
+      {name:"severity",label:"Severity",kind:"select",choices:[{value:"low",label:"Low"},{value:"medium",label:"Medium"},{value:"high",label:"High"},{value:"critical",label:"Critical"}]},
+      {name:"status",label:"Status",kind:"select",choices:[{value:"open",label:"Open"},{value:"investigating",label:"Investigating"},{value:"resolved",label:"Resolved"},{value:"closed",label:"Closed"}]}],
+  },
+  invoices: {
+    title: "Billing & receivables", description: "View issued invoices, payment dates and receivables",
+    columns:[{key:"number",title:"Invoice"},{key:"client_name",title:"Client"},{key:"issued_on",title:"Issued"},{key:"due_on",title:"Due"},{key:"total",title:"Amount (₵)"},{key:"status",title:"Status"}],
+  },
+  "payroll-runs": {
+    title: "Payroll administration", description: "Track payroll approval and payment status",
+    columns:[{key:"period_month",title:"Payroll month"},{key:"status",title:"Status"},{key:"organisation",title:"Organization"}],
+  },
+  "my-shifts": {
+    title: "My shifts", description: "Your personal duty roster and attendance",
+    columns:[{key:"site_name",title:"Assigned site"},{key:"starts_at",title:"Start"},{key:"ends_at",title:"End"},{key:"attendance",title:"Attendance"}],
+  },
+  "my-payslips": {
+    title: "My payslips", description: "Your finalized payroll history",
+    columns:[{key:"payroll_run",title:"Pay run"},{key:"basic",title:"Basic (₵)"},{key:"allowances",title:"Allowances (₵)"},{key:"deductions",title:"Deductions (₵)"},{key:"net_pay",title:"Net (₵)"}],
+  },
+};
+
+async function api<T = Item>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${apiBase}${path}`, { credentials:"same-origin", cache:"no-store", ...init,
+    headers: { ...(init?.body ? {"Content-Type":"application/json", "X-CSRFToken":getCookie("csrftoken")} : {}), ...(init?.headers || {}) }});
+  let body: Item | null = null;
+  try { body = await response.json(); } catch {}
+  if (!response.ok) {
+    const detail = body?.detail;
+    if (typeof detail === "string") throw new Error(detail);
+    if (body) throw new Error(Object.entries(body).map(([key,val]) => `${key}: ${Array.isArray(val)?val.join(", "):String(val)}`).join(" • "));
+    throw new Error(`Request failed (${response.status})`);
+  }
+  return body as T;
+}
+function getCookie(name: string): string {
+  if (typeof document === "undefined") return "";
+  const result = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
+  return result ? decodeURIComponent(result[1]) : "";
+}
+function money(value: string | number) {
+  return "₵" + Number(value || 0).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
+}
+function formatCell(val: unknown, key: string) {
+  if (val === undefined || val === null || val === "") return "—";
+  if (key === "monthly_value" || key === "total" || key === "net_pay" || key === "basic" || key === "allowances" || key === "deductions") return money(String(val));
+  if ((key === "starts_at" || key === "ends_at" || key === "occurred_at") && typeof val === "string") return new Date(val).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"});
+  if (key === "status" || key === "severity" || key === "attendance") return String(val).replaceAll("_"," ").replace(/^./,c=>c.toUpperCase());
+  return String(val);
+}
+
+function Brand({small=false}:{small?:boolean}) {
+  return <div className="brand"><div className="brand-symbol"><ShieldHalf size={small?21:26} strokeWidth={1.8}/></div>
+    <div className="brand-text"><strong>CEDAR<span>360</span></strong><small>INTEGRATED SECURITY</small></div></div>;
+}
+function Login({onSuccess}:{onSuccess:()=>Promise<void>}) {
+  const [username,setUsername]=useState("");const [password,setPassword]=useState("");
+  const [busy,setBusy]=useState(false);const [error,setError]=useState("");
+  const submit=async (e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
+    try {await fetch(`${apiBase}/auth/csrf/`,{credentials:"same-origin"});await api("/auth/login/",{method:"POST",body:JSON.stringify({username,password})});await onSuccess();}
+    catch(e){setError(e instanceof Error?e.message:"Sign-in failed");}finally{setBusy(false);}
+  };
+  return <main className="login-screen">
+    <section className="login-story"><div className="login-story-inner"><Brand/><div className="story-main">
+      <div className="eyebrow gold"><span className="eyebrow-dot"/> THE FUTURE OF SECURITY MANAGEMENT</div>
+      <h1>Every person.<br/>Every site.<br/><em>One command.</em></h1>
+      <p>Connected operations, trusted oversight and intelligent decision-making for modern security enterprises.</p>
+      <div className="story-divider"/><div className="story-line"><ShieldCheck size={21}/><span>Enterprise-grade access governance</span></div>
+      <div className="story-line"><Activity size={21}/><span>Live operational visibility from real data</span></div>
+      <div className="story-line"><Globe2 size={21}/><span>Built for Ghana. Designed to scale.</span></div>
+    </div><div className="story-footer">CEDAR COMMAND360 <span>•</span> SECURE ENTERPRISE PLATFORM</div></div></section>
+    <section className="login-form-side"><div className="mobile-brand"><Brand small/></div><div className="login-panel">
+      <div className="login-badge"><LockKeyhole size={16}/> AUTHORIZED PERSONNEL ONLY</div>
+      <h2>Welcome back</h2><p className="muted">Sign in to your secure operations workspace.</p>
+      <form onSubmit={submit}><label>Username<input autoComplete="username" required value={username} onChange={e=>setUsername(e.target.value)} placeholder="Your username"/></label>
+        <label>Password<input autoComplete="current-password" type="password" required value={password} onChange={e=>setPassword(e.target.value)} placeholder="Enter your password"/></label>
+        {error&&<div className="form-error"><CircleAlert size={17}/>{error}</div>}
+        <button className="primary full" type="submit" disabled={busy}>{busy?"Authenticating…":"Secure sign in"}<ArrowRight size={19}/></button>
+      </form>
+      <div className="login-hint"><Fingerprint size={21}/><span>All system access is role-controlled and logged. Contact the Cedar administrator if you need an account.</span></div>
+    </div><p className="login-credit">Cedar Command360 · Private enterprise system</p></section>
+  </main>;
+}
+
+function Dialog({title,children,onClose}:{title:string;children:React.ReactNode;onClose:()=>void}) {
+  useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==="Escape")onClose()};window.addEventListener("keydown",handler);return()=>window.removeEventListener("keydown",handler)},[onClose]);
+  return <div className="modal-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}>
+    <section className="modal" role="dialog" aria-modal="true" aria-label={title}><header className="modal-head"><div><small>RECORD MANAGEMENT</small><h2>{title}</h2></div><button aria-label="Close dialog" className="icon-button" onClick={onClose}><X size={19}/></button></header>{children}</section>
+  </div>;
+}
+function MetricCard({label,value,icon:Icon,sub,className=""}:{label:string;value:string|number;icon:LucideIcon;sub:string;className?:string}) {
+  return <div className={`metric-card ${className}`}><div className="metric-top"><span>{label}</span><div className="metric-icon"><Icon size={20}/></div></div><div className="metric-value">{value}</div><div className="metric-sub">{sub}</div></div>;
+}
+function StatusTag({value}:{value:string}) {
+  const type=["active","paid","present","resolved","closed","approved"].includes(value)?"green":
+    ["critical","overdue","terminated","suspended"].includes(value)?"red":
+    ["high","part_paid","draft","investigating","scheduled"].includes(value)?"amber":"neutral";
+  return <span className={`status ${type}`}><i/>{value.replaceAll("_"," ")}</span>;
+}
+function labelOf(record:Item,resource:string) {
+  if(resource==="employees")return String(record.full_name||record.employee_number);
+  if(resource==="contracts")return String(record.contract_number||record.title);
+  return String(record.name || record.title || record.id);
+}
+function Exports({rows,columns,title}:{rows:Item[];columns:{key:string;title:string}[];title:string}) {
+  const download=()=>{
+    const escape=(value:string)=>'"'+value.replaceAll('"','""')+'"';
+    const csv=[columns.map(c=>escape(c.title)).join(","),...rows.map(r=>columns.map(c=>escape(formatCell(r[c.key],c.key))).join(","))].join("\r\n");
+    const url=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));
+    const a=document.createElement("a");a.href=url;a.download=`cedar-${title.toLowerCase().replaceAll(" ","-")}.csv`;a.click();
+    URL.revokeObjectURL(url);
+  };
+  return <button className="secondary" onClick={download} disabled={!rows.length}><ArrowDownToLine size={16}/> Export visible rows</button>;
+}
+export default function Home() {
+  const [booting,setBooting]=useState(true);
+  const [person,setPerson]=useState<Person|null>(null);
+  const [organisations,setOrganisations]=useState<Organisation[]>([]);
+  const [orgId,setOrgId]=useState<number|null>(null);
+  const [section,setSection]=useState("overview");
+  const [menuOpen,setMenuOpen]=useState(false);
+  const [overview,setOverview]=useState<Overview|null>(null);
+  const [items,setItems]=useState<Item[]>([]);
+  const [page,setPage]=useState(1);
+  const [total,setTotal]=useState(0);
+  const [search,setSearch]=useState("");
+  const [loading,setLoading]=useState(false);
+  const [error,setError]=useState("");
+  const [modal,setModal]=useState<"add"|"edit"|null>(null);
+  const [editing,setEditing]=useState<Item|null>(null);
+  const [values,setValues]=useState<Record<string,string>>({});
+  const [refs,setRefs]=useState<Record<string,Item[]>>({});
+  const [saving,setSaving]=useState(false);
+  const [inspection,setInspection]=useState<Inspection|null>(null);
+
+  const bootstrap=useCallback(async()=>{
+    try{
+      const me=await api<Person>("/me/");
+      setPerson(me);
+      const result=await api<{results:Organisation[]}>("/organisations/");
+      setOrganisations(result.results);
+      setOrgId(previous=>previous&&result.results.some(o=>o.id===previous)?previous:result.results[0]?.id||null);
+    }catch{setPerson(null);}
+    finally{setBooting(false);}
+  },[]);
+  useEffect(()=>{bootstrap()},[bootstrap]);
+
+  const load=useCallback(async()=>{
+    if(!orgId && section!=="my-shifts" && section!=="my-payslips")return;
+    setLoading(true);setError("");
+    try{
+      if(section==="overview"){
+        const response=await api<Overview>(`/overview/?organisation_id=${orgId}`);
+        setOverview(response);
+      } else {
+        const own=section.startsWith("my-");
+        const result=await api<{results:Item[];count:number}|Item[]>(own?`/${section}/`:`/${section}/?organisation=${orgId}&page=${page}`);
+        setItems(Array.isArray(result)?result:result.results);
+        setTotal(Array.isArray(result)?result.length:result.count);
+      }
+    }catch(e){setError(e instanceof Error?e.message:"Unable to retrieve records");}finally{setLoading(false);}
+  },[orgId,section,page]);
+  useEffect(()=>{if(person)load()},[person,load]);
+  useEffect(()=>{setPage(1);setSearch("");setItems([]);setOverview(null)},[section,orgId]);
+
+  const canEdit=useMemo(()=>{
+    if(!person)return false;
+    if(person.is_superuser)return true;
+    const roles=person.grants.filter(g=>g.organisation_id===orgId).map(g=>g.role);
+    const admins=roles.some(r=>r==="admin"||r==="executive");
+    if(admins)return true;
+    if(section==="employees")return roles.includes("hr");
+    if(["clients","sites","deployments","shifts","incidents"].includes(section))return roles.includes("operations");
+    if(section==="contracts")return roles.includes("finance");
+    return false;
+  },[person,orgId,section]);
+
+  const openEditor=async(record?:Item)=>{
+    setError("");setEditing(record||null);setModal(record?"edit":"add");
+    const fields=structure[section]?.fields||[];
+    const defaults:Record<string,string>={};
+    for(const f of fields)defaults[f.name]=record&&record[f.name]!=null?String(record[f.name]):String(f.choices?.[0]?.value||"");
+    setValues(defaults);
+    const resources=[...new Set(fields.map(f=>f.ref).filter(Boolean))] as string[];
+    const results=await Promise.all(resources.map(async r=>{
+      try{const result=await api<{results:Item[]}>(`/${r}/?organisation=${orgId}&page_size=100`);
+        return [r,result.results] as const;}catch{return[r,[]] as const;}}));
+    setRefs(Object.fromEntries(results));
+  };
+  const saveRecord=async(e:React.FormEvent)=>{
+    e.preventDefault();if(!orgId)return;
+    setSaving(true);setError("");
+    const form:Record<string,unknown>={organisation:orgId};
+    for(const f of structure[section]?.fields||[]){
+      const raw=values[f.name]||"";
+      if(!raw){if(editing)form[f.name]=(f.ref||f.kind==="date"||f.kind==="datetime-local")?null:"";continue;}
+      if(f.ref||f.kind==="number")form[f.name]=Number(raw);
+      else if(f.kind==="datetime-local")form[f.name]=new Date(raw).toISOString();
+      else form[f.name]=raw;
+    }
+    try{
+      await api(`/${section}/${editing?`${editing.id}/`:""}`,{
+        method:editing?"PATCH":"POST",body:JSON.stringify(form)
+      });
+      setModal(null);setEditing(null);await load();
+    }catch(e){setError(e instanceof Error?e.message:"Save was unsuccessful");}
+    finally{setSaving(false);}
+  };
+  const inspect=async(kind:"region"|"client",id:number)=>{
+    setError("");
+    try {const data=await api<Item>(kind==="region"?`/region-supervision/?region_id=${id}`:`/client-account/?client_id=${id}`);setInspection({kind,data});}
+    catch(e){setError(e instanceof Error?e.message:"Unable to load details");}
+  };
+  const logout=async()=>{
+    try{await api("/auth/logout/",{method:"POST",body:"{}"});}finally{setPerson(null);setOrganisations([]);setOrgId(null);setSection("overview");}
+  };
+
+  if(booting)return <div className="loading-screen"><Brand/><span className="loading-pulse"/><p>Connecting to secure workspace…</p></div>;
+  if(!person)return <Login onSuccess={bootstrap}/>;
+  const title=section==="overview"?"Command overview":structure[section]?.title||"Operations";
+  const desc=section==="overview"?"Your enterprise at a glance. Every site, every shift, every decision.":structure[section]?.description;
+  const config=structure[section];
+  const visible=items.filter(row=>Object.values(row).some(value=>typeof value==="string"&&value.toLowerCase().includes(search.toLowerCase())));
+  const currentOrg=organisations.find(o=>o.id===orgId);
+  const canCreate=Boolean(config?.fields?.length)&&canEdit&&!["invoices","payroll-runs"].includes(section);
+  const groups=[...new Set(nav.map(n=>n.group))];
+  const orgOption=person.is_superuser||person.grants.some(g=>g.role==="admin"||g.role==="executive");
+  const ownNav=nav.filter(n=>orgOption||(!["overview","clients","sites","contracts","invoices","payroll-runs"].includes(n.id))||n.id.startsWith("my-"));
+
+  return <div className="app-shell">
+    <aside className={`sidebar ${menuOpen?"sidebar-open":""}`}>
+      <div className="sidebar-top"><Brand small/><button className="sidebar-close icon-button" aria-label="Close menu" onClick={()=>setMenuOpen(false)}><X size={20}/></button></div>
+      <div className="workspace-label">YOUR WORKSPACE</div>
+      <div className="workspace-pill"><div className="workspace-mark">C</div><div><strong>{currentOrg?.name||"Cedar Command360"}</strong><small>Enterprise workspace</small></div><ChevronDown size={15}/></div>
+      <nav aria-label="Primary navigation">{groups.map(group=>{
+        const children=ownNav.filter(n=>n.group===group);
+        if(!children.length)return null;
+        return <div className="nav-group" key={group}><div className="nav-label">{group}</div>
+          {children.map(({id,label,icon:Icon})=><button key={id} onClick={()=>{setSection(id);setMenuOpen(false)}} className={`nav-link ${section===id?"active":""}`}>
+            <Icon size={19} strokeWidth={1.8}/><span>{label}</span>{section===id&&<span className="nav-active-dot"/>}
+          </button>)}
+        </div>;
+      })}</nav>
+      <div className="sidebar-bottom"><div className="secure-notice"><ShieldCheck size={19}/><div><strong>Protected environment</strong><span>Role-controlled access</span></div></div>
+        <div className="sidebar-foot"><span>COMMAND360</span><span>FOUNDATION v0.1</span></div></div>
+    </aside>
+    {menuOpen&&<div className="sidebar-overlay" onClick={()=>setMenuOpen(false)}/>}
+    <div className="main-shell">
+      <header className="topbar"><div className="topbar-left"><button className="mobile-toggle icon-button" aria-label="Open menu" onClick={()=>setMenuOpen(true)}><Menu size={22}/></button>
+        <div className="topbar-crumb">WORKSPACE <ChevronRight size={14}/> <strong>{title}</strong></div></div>
+        <div className="topbar-right"><span className="env-chip"><span/> SECURE WORKSPACE</span><span className="topbar-divider"/>
+          <button className="topbar-refresh icon-button" title="Refresh records" onClick={()=>load()}><RefreshCw size={18}/></button>
+          <div className="topbar-user"><span className="avatar">{person.username.slice(0,2).toUpperCase()}</span><div><strong>{person.username}</strong><small>{person.is_superuser?"System administrator":person.grants[0]?.role||"Employee"}</small></div></div>
+          <button className="icon-button" title="Sign out" onClick={logout}><LogOut size={19}/></button></div>
+      </header>
+      <main className="content">
+        <section className="page-header"><div><div className="page-kicker"><span className="live-dot"/> CEDAR ENTERPRISE OPERATIONS</div>
+          <h1>{title}</h1><p>{desc}</p></div>
+          <div className="header-actions">
+            {organisations.length>1&&<select className="org-select" aria-label="Choose organization" value={orgId||""} onChange={e=>setOrgId(Number(e.target.value))}>
+              {organisations.map(org=><option key={org.id} value={org.id}>{org.name}</option>)}</select>}
+            <button className="secondary" onClick={()=>load()}><RefreshCw size={16}/> Refresh</button>
+            {canCreate&&<button className="primary" onClick={()=>openEditor()}><Plus size={17}/> New record</button>}
+          </div>
+        </section>
+        {!orgId&&!section.startsWith("my-")?<section className="empty-state welcome-empty"><Building2 size={35}/><h3>Set up your first organization</h3>
+          <p>Ask the system administrator to create the organization and assign you an access grant. No company data is loaded by default.</p></section>:
+        section==="overview"?
+          <>{error?<div className="inline-error"><AlertCircle size={17}/>{error}</div>:null}
+          {loading&&!overview?<div className="panel loading-panel">Loading live business indicators…</div>:overview&&<>
+            <div className="insight-strip"><div className="insight-icon"><Activity size={22}/></div>
+              <div><strong>Operational intelligence</strong><span>These indicators come directly from the Cedar Command360 database. No synthetic reporting figures.</span></div>
+              <div className="insight-date">AS OF {new Date(overview.as_of).toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"})}</div>
+            </div>
+            <section className="metrics-grid">
+              <MetricCard label="Active workforce" value={overview.metrics.active_staff.toLocaleString()} icon={Users} sub="Currently employed team members" className="highlighted"/>
+              <MetricCard label="Security officers" value={overview.metrics.guards.toLocaleString()} icon={Shield} sub="Active field personnel"/>
+              <MetricCard label="Field supervisors" value={overview.metrics.supervisors.toLocaleString()} icon={HardHat} sub="Active supervisors"/>
+              <MetricCard label="Client organizations" value={overview.metrics.clients.toLocaleString()} icon={Building2} sub="Active clients"/>
+              <MetricCard label="Managed sites" value={overview.metrics.sites.toLocaleString()} icon={MapPin} sub="Operational locations"/>
+              <MetricCard label="Open incidents" value={overview.metrics.open_incidents.toLocaleString()} icon={Siren} sub="Requires response or follow-up"/>
+              <MetricCard label="Active contracts" value={overview.metrics.active_contracts.toLocaleString()} icon={FileCheck2} sub="Signed and in force"/>
+              <MetricCard label="Receivables" value={money(overview.metrics.outstanding_receivables)} icon={Wallet} sub="Issued invoices less payments"/>
+            </section>
+            <div className="dashboard-grid">
+              <section className="panel region-panel"><div className="panel-head"><div><div className="panel-kicker">COVERAGE MAP</div><h2>Workforce by region</h2></div><MapPin size={19}/></div>
+                {overview.regions.length?<div className="regions">{overview.regions.map(r=>{
+                  const maximum=Math.max(1,...overview.regions.map(v=>v.active_employees));
+                  return <div className="region-row" key={r.id}><div className="region-row-top"><span>{r.name}</span><strong>{r.active_employees} <small>staff</small></strong></div>
+                    <div className="progress-track"><div style={{width:`${Math.round(r.active_employees/maximum*100)}%`}}/></div>
+                    <div className="region-meta"><span className="region-sub">{r.active_sites} active site{r.active_sites===1?"":"s"}</span><button className="region-detail" onClick={()=>inspect("region",r.id)}>Supervisors & team <ArrowRight size={13}/></button></div></div>
+                })}</div>:<div className="section-empty"><MapPin size={25}/><strong>No regions configured</strong><span>Regions and operational areas will appear here once added.</span></div>}
+              </section>
+              <section className="panel renewals-panel"><div className="panel-head"><div><div className="panel-kicker">COMMERCIAL OVERSIGHT</div><h2>Contract renewals</h2></div><FileClock size={20}/></div>
+                {overview.renewals.length?<div className="renewals">{overview.renewals.map(c=><div className="renewal-row" key={c.id}>
+                  <div className="renewal-icon"><FileText size={18}/></div><div><strong>{c.client}</strong><span>{c.title}</span></div>
+                  <div className="renewal-date">{new Date(c.ends_on+"T00:00:00").toLocaleDateString("en-GH",{day:"numeric",month:"short"})}</div></div>)}</div>
+                  :<div className="section-empty"><FileCheck2 size={25}/><strong>No renewals due in 60 days</strong><span>Contract expiry alerts are generated from registered dates.</span></div>}
+                <button className="panel-link" onClick={()=>setSection("contracts")}>View contracts <ArrowRight size={17}/></button>
+              </section>
+            </div>
+            <section className="panel incident-panel"><div className="panel-head"><div><div className="panel-kicker">SECURITY COMMAND</div><h2>Open incidents</h2></div><button className="text-button" onClick={()=>setSection("incidents")}>Incident centre <ArrowRight size={16}/></button></div>
+              {overview.incidents.length?<div className="incident-list">{overview.incidents.map(x=><div className="incident-item" key={x.id}>
+                <span className="incident-symbol"><Siren size={18}/></span><div><strong>{x.title}</strong><small>{x.reference} · {x.site__name}</small></div>
+                <StatusTag value={x.severity}/><StatusTag value={x.status}/></div>)}</div>
+                :<div className="section-empty short"><ShieldCheck size={25}/><strong>No outstanding incidents</strong><span>Newly logged events will appear here automatically.</span></div>}
+            </section>
+            <div className="footer-note"><ShieldCheck size={15}/> Data is role-filtered and reflects current records · Financial figures are denominated in Ghana cedis (₵).</div>
+          </>}</>:
+        <><div className="records-toolbar"><label className="search-field"><Search size={18}/><input placeholder="Search visible records…" value={search} onChange={e=>setSearch(e.target.value)}/></label>
+          {config&&<Exports rows={visible} columns={config.columns} title={config.title}/>}
+          <span className="result-count">{total.toLocaleString()} record{total===1?"":"s"}</span>
+        </div>
+        {error&&<div className="inline-error"><AlertCircle size={17}/>{error}</div>}
+        <section className="panel records-panel">
+          <div className="table-scroll"><table><thead><tr>{(config?.columns||[]).map(c=><th key={c.key}>{c.title}</th>)}{canEdit&&config?.fields&&<th className="action-header">Action</th>}</tr></thead>
+            <tbody>{!loading&&visible.map((record,index)=><tr key={String(record.id||index)}>{(config?.columns||[]).map(c=><td key={c.key}>
+              {c.key==="status"||c.key==="severity"||c.key==="attendance"?<StatusTag value={String(record[c.key]||"unknown")}/>:c.key==="name"||c.key==="full_name"||c.key==="title"?<strong>{formatCell(record[c.key],c.key)}</strong>:formatCell(record[c.key],c.key)}
+            </td>)}{canEdit&&config?.fields&&<td className="actions-cell">{section==="clients"&&<button className="table-action account-action" onClick={()=>inspect("client",Number(record.id))}>Account <ArrowRight size={14}/></button>}<button className="table-action" onClick={()=>openEditor(record)}>Edit <ArrowRight size={14}/></button></td>}</tr>)}</tbody></table></div>
+          {loading?<div className="section-empty"><RefreshCw className="spin" size={25}/><strong>Retrieving records…</strong></div>:
+          !visible.length?<div className="section-empty empty-table"><ClipboardList size={29}/><strong>{search?"No matching records":"No records yet"}</strong>
+            <span>{search?"Try another search term.":"Records will appear here when they are created. Your system does not use fictional operational data."}</span>
+            {!search&&canCreate&&<button className="secondary" onClick={()=>openEditor()}><Plus size={16}/> Add first record</button>}</div>:null}
+          {total>30&&!section.startsWith("my-")&&<div className="pagination"><span>Page {page} · {total} total</span>
+            <div><button disabled={page===1} onClick={()=>setPage(p=>p-1)}><ChevronLeft size={17}/></button><button disabled={page*30>=total} onClick={()=>setPage(p=>p+1)}><ChevronRight size={17}/></button></div></div>}
+        </section>
+        <div className="footer-note"><LockKeyhole size={15}/> Access is managed by Cedar. Record changes are audited by the backend.</div></>}
+      </main>
+    </div>
+    <InspectionDialog inspection={inspection} onClose={()=>setInspection(null)}/>
+    {modal&&config?.fields&&<Dialog title={editing?`Edit ${config.title.toLowerCase()}`:`Add ${config.title.toLowerCase()}`} onClose={()=>{setModal(null);setError("")}}>
+      <form className="record-form" onSubmit={saveRecord}><p className="form-intro">Fields are validated on the server. Cross-company records cannot be linked.</p>
+        <div className="form-grid">{config.fields.map(field=><label className={field.kind==="textarea"?"span-two":""} key={field.name}>
+          {field.label}{field.required&&<span className="required">*</span>}
+          {field.kind==="select"?<select required={field.required} value={values[field.name]||""} onChange={e=>setValues({...values,[field.name]:e.target.value})}>
+            <option value="">Select {field.label.toLowerCase()}</option>
+            {(field.choices||(refs[field.ref||""]||[]).map(row=>({value:Number(row.id),label:labelOf(row,field.ref||"")}))).map(c=><option key={c.value} value={c.value}>{c.label}</option>)}
+          </select>:field.kind==="textarea"?<textarea rows={3} required={field.required} value={values[field.name]||""} onChange={e=>setValues({...values,[field.name]:e.target.value})}/>:
+          <input type={field.kind||"text"} required={field.required} step={field.kind==="number"?"any":undefined}
+            value={values[field.name]||""} onChange={e=>setValues({...values,[field.name]:e.target.value})}/>}
+        </label>)}</div>
+        {error&&<div className="form-error"><CircleAlert size={17}/>{error}</div>}
+        <div className="modal-actions"><button className="secondary" type="button" onClick={()=>setModal(null)}>Cancel</button><button className="primary" type="submit" disabled={saving}>{saving?"Saving…":editing?"Save changes":"Create record"}<Check size={17}/></button></div>
+      </form>
+    </Dialog>}
+  </div>;
+}
