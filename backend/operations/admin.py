@@ -16,8 +16,8 @@ class RegionAdmin(admin.ModelAdmin):
 
 @admin.register(models.AccessGrant)
 class AccessGrantAdmin(admin.ModelAdmin):
-    list_display = ("user", "role", "organisation", "region", "site", "client")
-    list_filter = ("organisation", "role")
+    list_display = ("user", "role", "organisation", "branch", "region", "site", "client")
+    list_filter = ("organisation", "role", "branch")
     autocomplete_fields = ("user",)
 
 
@@ -100,4 +100,12 @@ class OrganisationBrandingAdmin(admin.ModelAdmin):
     list_display = ("organisation", "display_name", "website_template", "website_published")
     list_filter = ("website_template", "website_published")
     readonly_fields = ("updated_at",)
+    def has_delete_permission(self, request, obj=None): return False
+
+
+@admin.register(models.Branch)
+class BranchAdmin(admin.ModelAdmin):
+    list_display = ("code", "name", "organisation", "is_head_office", "region", "manager", "status")
+    list_filter = ("organisation", "is_head_office", "status")
+    search_fields = ("code", "name", "organisation__name")
     def has_delete_permission(self, request, obj=None): return False

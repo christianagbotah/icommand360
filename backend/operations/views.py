@@ -15,6 +15,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from . import models, serializers
+from .branch_access import corporate_orgs, managed_branch_ids, management_scopes, dashboard_scope, permitted_branch
 
 
 MANAGEMENT_ROLES = {"admin", "executive", "hr", "finance", "operations"}
@@ -60,25 +61,17 @@ def logout_view(request):
 
 
 def org_ids(user, roles=None):
-    if not user.is_authenticated:
-        return []
-    if user.is_superuser:
-        return list(models.Organisation.objects.values_list("id", flat=True))
-    grants = models.AccessGrant.objects.filter(
-        user=user, region__isnull=True, site__isnull=True, client__isnull=True)
-    if roles:
-        grants = grants.filter(role__in=roles)
-    return list(grants.values_list("organisation_id", flat=True).distinct())
+    # Legacy-compatible alias: *corporate only*. Branch grants never become HQ grants.
+    return corporate_orgs(user, roles)
 
 
 def ensure_org_access(user, organisation_id, roles):
     if organisation_id not in org_ids(user, roles):
-        raise PermissionDenied("Insufficient permission for this organisation.")
+        raise PermissionDenied("Insufficient corporate permission for this organisation.")
 
 
 class ScopedViewSet(viewsets.ModelViewSet):
-    # Broad management endpoints are granted ONLY to organisation-wide roles.
-    # Regional, site, and client grants cannot escalate to full enterprise access.
+    """Scoped branch access, with separate corporate/HQ grants."""
     model = None
     module_roles = FULL_ROLES
     edit_roles = FULL_ROLES
@@ -88,57 +81,111 @@ class ScopedViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         if self.model is None:
             return models.Organisation.objects.none()
-        keys = org_ids(self.request.user, self.module_roles)
-        qs = self.model.objects.all()
+        corporate, branches = management_scopes(self.request.user, self.module_roles)
         if self.model is models.Organisation:
-            return qs.filter(id__in=keys).order_by('-id')
+            return models.Organisation.objects.filter(id__in=corporate).order_by("-id")
+        if self.model is models.Branch:
+            return models.Branch.objects.filter(
+                Q(organisation_id__in=corporate) | Q(id__in=branches)
+            ).distinct().order_by("-id")
+        if self.model is models.Region:
+            related = models.Branch.objects.filter(id__in=branches, region__isnull=False).values_list("region_id",flat=True)
+            other = models.Site.objects.filter(branch_id__in=branches).values_list("region_id",flat=True)
+            return models.Region.objects.filter(
+                Q(organisation_id__in=corporate) | Q(id__in=related) | Q(id__in=other)
+            ).distinct().order_by("-id")
         if self.model is models.ShiftAssignment:
-            return qs.filter(shift__organisation_id__in=keys).select_related("shift", "employee", "shift__site").order_by("-id")
-        return qs.filter(organisation_id__in=keys).order_by('-id')
+            return models.ShiftAssignment.objects.filter(
+                Q(shift__organisation_id__in=corporate) | Q(shift__branch_id__in=branches)
+            ).select_related("shift","employee","shift__site").distinct().order_by("-id")
+        return self.model.objects.filter(
+            Q(organisation_id__in=corporate) | Q(branch_id__in=branches)
+        ).distinct().order_by("-id")
 
-    def get_serializer_context(self):
-        return super().get_serializer_context()
+    def _scope(self, instance):
+        if self.model is models.ShiftAssignment:
+            return instance.shift.organisation_id, instance.shift.branch_id
+        if self.model is models.Branch:
+            return instance.organisation_id, instance.pk
+        if self.model is models.Region:
+            return instance.organisation_id, None
+        return instance.organisation_id, instance.branch_id
 
     def check_write_scope(self, instance, validated_data):
-        allowed = org_ids(self.request.user, self.edit_roles)
-        if not allowed:
-            raise PermissionDenied("You cannot modify these records.")
-        # For updates, don't allow a record to be transferred to another organisation.
-        organisation_id = getattr(instance, "organisation_id", None)
+        org_id, old_branch_id = self._scope(instance)
+        corporate, branches = management_scopes(self.request.user, self.edit_roles)
+        if self.model in (models.Branch, models.Region):
+            if org_id not in corporate:
+                raise PermissionDenied("Only head office may manage branches and regions.")
+        elif org_id not in corporate and old_branch_id not in branches:
+            raise PermissionDenied("This record is outside your branch permissions.")
+        # Explicitly disallow re-parenting other-branch objects, even on PATCH.
         if self.model is models.ShiftAssignment:
-            shift = validated_data.get("shift", getattr(instance, "shift", None))
-            organisation_id = shift.organisation_id if shift else None
-        if self.model is models.Organisation:
-            organisation_id = instance.pk
-        if organisation_id not in allowed:
-            raise PermissionDenied("You cannot modify records in this organisation.")
-        if self.model not in (models.ShiftAssignment, models.Organisation):
-            org = validated_data.get("organisation")
-            if org and org.pk != organisation_id:
-                raise PermissionDenied("Organisation cannot be changed.")
+            updated_shift = validated_data.get("shift", instance.shift)
+            new_org_id,new_branch_id = updated_shift.organisation_id,updated_shift.branch_id
+        elif self.model in (models.Branch, models.Region):
+            new_org_id = validated_data.get("organisation", instance.organisation).pk
+            new_branch_id = instance.pk if self.model is models.Branch else None
+        else:
+            new_org_id = validated_data.get("organisation", instance.organisation).pk
+            new_branch = validated_data.get("branch", instance.branch)
+            new_branch_id = new_branch.pk if new_branch else None
+        if new_org_id != org_id:
+            raise PermissionDenied("Records cannot be transferred between organisations.")
+        if new_branch_id != old_branch_id and org_id not in corporate:
+            raise PermissionDenied("Branch-to-branch transfers require head-office approval.")
 
     @transaction.atomic
     def perform_create(self, serializer):
-        roles = org_ids(self.request.user, self.edit_roles)
-        org = serializer.validated_data.get("organisation")
+        data=serializer.validated_data
+        org = data.get("organisation")
+        branch = data.get("branch")
         if self.model is models.ShiftAssignment:
-            org = serializer.validated_data.get("shift").organisation
-        if org is None or org.pk not in roles:
-            raise PermissionDenied("No permission to create this record.")
-        instance = serializer.save()
-        self._validate_and_audit(instance, "create", serializer.validated_data)
+            shift=data.get("shift")
+            org=shift.organisation
+            branch=shift.branch
+        if org is None:
+            raise ValidationError({"organisation":"Select the owning organisation."})
+        corporate, branches = management_scopes(self.request.user,self.edit_roles)
+        if org.pk not in corporate and not models.Branch.objects.filter(
+            organisation=org, pk__in=branches).exists():
+            raise PermissionDenied("No permission to create records in this organisation.")
+        if self.model in (models.Branch, models.Region):
+            if org.pk not in corporate:
+                raise PermissionDenied("Only head office may create branches and regions.")
+            instance=serializer.save()
+        else:
+            if branch is None:
+                if org.pk in corporate:
+                    branch=models.Branch.objects.filter(
+                        organisation=org, is_head_office=True, status="active").first()
+                else:
+                    owned=models.Branch.objects.filter(id__in=branches,organisation=org)
+                    if owned.count()==1: branch=owned.first()
+            if branch is None:
+                raise ValidationError({"branch":"An operating branch is required."})
+            permitted_branch(self.request.user,branch,org.pk,self.edit_roles)
+            if self.model is models.ShiftAssignment:
+                instance=serializer.save()
+            else:
+                instance=serializer.save(branch=branch)
+        self._validate_and_audit(instance, "create", data)
 
     @transaction.atomic
     def perform_update(self, serializer):
-        current = self.get_object()
-        self.check_write_scope(current, serializer.validated_data)
-        instance = serializer.save()
+        current=self.get_object()
+        self.check_write_scope(current,serializer.validated_data)
+        if self.model not in (models.ShiftAssignment, models.Branch, models.Region):
+            new_branch=serializer.validated_data.get("branch",current.branch)
+            if new_branch:
+                permitted_branch(self.request.user,new_branch,current.organisation_id,self.edit_roles)
+        instance=serializer.save()
         self._validate_and_audit(instance, "update", serializer.validated_data)
 
     @transaction.atomic
     def perform_destroy(self, instance):
         self.check_write_scope(instance, {})
-        organisation_id = instance.shift.organisation_id if self.model is models.ShiftAssignment else instance.organisation_id
+        organisation_id,_ = self._scope(instance)
         models.AuditEvent.objects.create(
             organisation_id=organisation_id, actor=self.request.user,
             action="delete", resource=self.model.__name__, resource_id=str(instance.pk),
@@ -150,7 +197,7 @@ class ScopedViewSet(viewsets.ModelViewSet):
             instance.full_clean()
         except DjangoValidationError as error:
             raise ValidationError(error.message_dict if hasattr(error, "message_dict") else error.messages)
-        organisation_id = instance.shift.organisation_id if self.model is models.ShiftAssignment else instance.organisation_id
+        organisation_id,_=self._scope(instance)
         models.AuditEvent.objects.create(
             organisation_id=organisation_id, actor=self.request.user, action=action,
             resource=self.model.__name__, resource_id=str(instance.pk),
@@ -177,7 +224,19 @@ class RegionViewSet(ScopedViewSet):
     model = models.Region
     serializer_class = serializers.RegionSerializer
     module_roles = MANAGEMENT_ROLES
-    http_method_names = ["get", "head", "options"]
+    edit_roles = FULL_ROLES
+    filterset_fields = ["organisation"]
+    http_method_names = ["get", "post", "patch", "put", "head", "options"]
+
+
+class BranchViewSet(ScopedViewSet):
+    model = models.Branch
+    serializer_class = serializers.BranchSerializer
+    module_roles = MANAGEMENT_ROLES
+    edit_roles = FULL_ROLES
+    filterset_fields = ["organisation","status","is_head_office"]
+    # Never delete organisational structures with historical allocations; deactivate them.
+    http_method_names = ["get", "post", "patch", "put", "head", "options"]
 
 
 class ClientViewSet(ScopedViewSet):
@@ -185,7 +244,7 @@ class ClientViewSet(ScopedViewSet):
     serializer_class = serializers.ClientSerializer
     module_roles = {"admin", "executive", "operations", "finance"}
     edit_roles = {"admin", "executive", "operations"}
-    filterset_fields = ["status", "industry", "organisation"]
+    filterset_fields = ["branch", "status", "industry", "organisation"]
 
 
 class SiteViewSet(ScopedViewSet):
@@ -193,7 +252,7 @@ class SiteViewSet(ScopedViewSet):
     serializer_class = serializers.SiteSerializer
     module_roles = {"admin", "executive", "operations"}
     edit_roles = {"admin", "executive", "operations"}
-    filterset_fields = ["region", "client", "status", "organisation"]
+    filterset_fields = ["branch", "region", "client", "status", "organisation"]
 
 
 class ContractViewSet(ScopedViewSet):
@@ -201,7 +260,7 @@ class ContractViewSet(ScopedViewSet):
     serializer_class = serializers.ContractSerializer
     module_roles = {"admin", "executive", "finance", "operations"}
     edit_roles = {"admin", "executive", "finance"}
-    filterset_fields = ["client", "status", "organisation"]
+    filterset_fields = ["branch", "client", "status", "organisation"]
 
 
 class EmployeeViewSet(ScopedViewSet):
@@ -209,7 +268,7 @@ class EmployeeViewSet(ScopedViewSet):
     serializer_class = serializers.EmployeeSerializer
     module_roles = {"admin", "executive", "hr", "operations"}
     edit_roles = {"admin", "executive", "hr"}
-    filterset_fields = ["role", "status", "region", "organisation"]
+    filterset_fields = ["branch", "role", "status", "region", "organisation"]
 
 
 class DeploymentViewSet(ScopedViewSet):
@@ -217,7 +276,7 @@ class DeploymentViewSet(ScopedViewSet):
     serializer_class = serializers.DeploymentSerializer
     module_roles = {"admin", "executive", "operations"}
     edit_roles = {"admin", "executive", "operations"}
-    filterset_fields = ["site", "employee", "status", "organisation"]
+    filterset_fields = ["branch", "site", "employee", "status", "organisation"]
 
 
 class ShiftViewSet(ScopedViewSet):
@@ -225,7 +284,7 @@ class ShiftViewSet(ScopedViewSet):
     serializer_class = serializers.ShiftSerializer
     module_roles = {"admin", "executive", "operations"}
     edit_roles = {"admin", "executive", "operations"}
-    filterset_fields = ["site", "organisation"]
+    filterset_fields = ["branch", "site", "organisation"]
 
 
 class ShiftAssignmentViewSet(ScopedViewSet):
@@ -241,7 +300,7 @@ class IncidentViewSet(ScopedViewSet):
     serializer_class = serializers.IncidentSerializer
     module_roles = {"admin", "executive", "operations"}
     edit_roles = {"admin", "executive", "operations"}
-    filterset_fields = ["site", "status", "severity", "organisation"]
+    filterset_fields = ["branch", "site", "status", "severity", "organisation"]
 
 
 class InvoiceViewSet(ScopedViewSet):
@@ -249,7 +308,7 @@ class InvoiceViewSet(ScopedViewSet):
     serializer_class = serializers.InvoiceSerializer
     module_roles = {"admin", "executive", "finance"}
     http_method_names = ["get", "head", "options"]
-    filterset_fields = ["organisation", "client", "status"]
+    filterset_fields = ["branch", "organisation", "client", "status"]
 
 
 class PayrollRunViewSet(ScopedViewSet):
@@ -257,14 +316,14 @@ class PayrollRunViewSet(ScopedViewSet):
     serializer_class = serializers.PayrollRunSerializer
     module_roles = {"admin", "executive", "finance", "hr"}
     http_method_names = ["get", "head", "options"]
-    filterset_fields = ["organisation", "status"]
+    filterset_fields = ["branch", "organisation", "status"]
 
 
 @api_view(["GET"])
 def me(request):
     user = request.user
     grants = list(models.AccessGrant.objects.filter(user=user).select_related("organisation").values(
-        "organisation_id", "organisation__name", "role", "region_id", "client_id", "site_id"))
+        "organisation_id", "organisation__name", "role", "branch_id", "region_id", "client_id", "site_id"))
     employee = models.Employee.objects.filter(user=user).first()
     return Response({
         "username": user.get_username(),
@@ -292,144 +351,3 @@ def my_payslips(request):
         qs = models.Payslip.objects.filter(employee=employee, payroll_run__status="paid").order_by(
             "-payroll_run__period_month")[:24]
     return Response(serializers.PayslipSerializer(qs, many=True).data)
-
-
-@api_view(["GET"])
-def overview(request):
-    permitted = org_ids(request.user, MANAGEMENT_ROLES)
-    if not permitted:
-        raise PermissionDenied("Executive overview is restricted to authorised management.")
-    raw = request.query_params.get("organisation_id", "")
-    try:
-        organisation_id = int(raw) if raw else permitted[0]
-    except (ValueError, TypeError):
-        raise ValidationError({"organisation_id": "Must be a valid integer."})
-    if organisation_id not in permitted:
-        raise PermissionDenied("No dashboard access for this organisation.")
-    now = timezone.now()
-    today = timezone.localdate()
-    employees = models.Employee.objects.filter(organisation_id=organisation_id, status="active")
-    sites = models.Site.objects.filter(organisation_id=organisation_id, status="active")
-    incidents = models.Incident.objects.filter(organisation_id=organisation_id, status__in=["open", "investigating"])
-    contracts = models.Contract.objects.filter(organisation_id=organisation_id, status="active")
-    invoices = models.Invoice.objects.filter(
-        organisation_id=organisation_id, status__in=["issued", "part_paid"]).prefetch_related("payments")
-    unpaid = sum((max(Decimal("0"), inv.total - sum((p.amount for p in inv.payments.all()), Decimal("0"))) for inv in invoices), Decimal("0"))
-    upcoming = list(contracts.filter(
-        ends_on__gte=today, ends_on__lte=today + timedelta(days=60)).select_related("client").order_by("ends_on")[:12])
-    region_summary = list(models.Region.objects.filter(organisation_id=organisation_id).annotate(
-        active_employees=Count("employee", filter=Q(employee__status="active"), distinct=True),
-        active_sites=Count("sites", filter=Q(sites__status="active"), distinct=True)
-    ).values("id", "name", "active_employees", "active_sites").order_by("name"))
-    recent_incidents = list(incidents.select_related("site").order_by("-occurred_at").values(
-        "id", "reference", "title", "severity", "status", "site__name", "occurred_at")[:8])
-    return Response({
-        "organisation_id": organisation_id,
-        "as_of": now,
-        "metrics": {
-            "clients": models.Client.objects.filter(organisation_id=organisation_id, status="active").count(),
-            "sites": sites.count(),
-            "active_staff": employees.count(),
-            "guards": employees.filter(role="guard").count(),
-            "supervisors": employees.filter(role="supervisor").count(),
-            "control_room": employees.filter(role="control_room").count(),
-            "active_deployments": models.Deployment.objects.filter(organisation_id=organisation_id, status="active").count(),
-            "active_contracts": contracts.count(),
-            "open_incidents": incidents.count(),
-            "shifts_today": models.Shift.objects.filter(organisation_id=organisation_id, starts_at__date=today).count(),
-            "outstanding_receivables": str(unpaid),
-            "currency": "GHS",
-        },
-        "regions": region_summary,
-        "renewals": [{"id": c.id, "client": c.client.name, "title": c.title, "ends_on": c.ends_on, "contract_number": c.contract_number} for c in upcoming],
-        "incidents": recent_incidents,
-    })
-
-
-@api_view(["GET"])
-def region_supervision(request):
-    """Region management drilldown for organisation-wide authorised operations staff."""
-    try:
-        region_id = int(request.query_params.get("region_id", ""))
-    except (TypeError, ValueError):
-        raise ValidationError({"region_id": "A valid region ID is required."})
-    region = models.Region.objects.filter(
-        id=region_id,
-        organisation_id__in=org_ids(request.user, {"admin", "executive", "operations", "hr"})
-    ).first()
-    if region is None:
-        raise PermissionDenied("Not authorised to inspect this region.")
-    supervisors = models.Employee.objects.filter(
-        organisation=region.organisation, status="active", role="supervisor"
-    ).filter(Q(region=region) | Q(supervised_deployments__site__region=region)).distinct().order_by("last_name")
-    result = []
-    for manager in supervisors:
-        deployments = models.Deployment.objects.filter(
-            organisation=region.organisation, supervisor=manager,
-            site__region=region, status="active"
-        ).select_related("employee", "site", "site__client")
-        direct_reports = models.Employee.objects.filter(
-            organisation=region.organisation, supervisor=manager, status="active", region=region
-        )
-        team = {}
-        for dep in deployments:
-            team[dep.employee_id] = {
-                "id": dep.employee_id, "employee_number": dep.employee.employee_number,
-                "name": dep.employee.full_name, "site": dep.site.name,
-                "client": dep.site.client.name,
-            }
-        for officer in direct_reports:
-            team.setdefault(officer.pk, {"id": officer.pk, "employee_number": officer.employee_number,
-                "name": officer.full_name, "site": None, "client": None})
-        result.append({
-            "id": manager.id, "employee_number": manager.employee_number,
-            "name": manager.full_name, "phone": manager.phone,
-            "active_team_size": len(team), "team": list(team.values())
-        })
-    return Response({
-        "region_id": region.pk, "region": region.name,
-        "supervisor_count": len(result), "supervisors": result,
-    })
-
-
-@api_view(["GET"])
-def client_account(request):
-    """Read-only per-client contracted value, billing/collection and deployment view."""
-    try:
-        client_id = int(request.query_params.get("client_id", ""))
-    except (TypeError, ValueError):
-        raise ValidationError({"client_id": "A valid client ID is required."})
-    client = models.Client.objects.filter(
-        id=client_id,
-        organisation_id__in=org_ids(request.user, {"admin", "executive", "finance"})
-    ).first()
-    if client is None:
-        raise PermissionDenied("Not authorised to inspect this client account.")
-    active_contracts = models.Contract.objects.filter(client=client, status="active")
-    invoice_qs = models.Invoice.objects.filter(client=client).exclude(status__in=["draft", "void"]).prefetch_related("payments")
-    invoiced = Decimal("0")
-    paid = Decimal("0")
-    outstanding = Decimal("0")
-    for invoice in invoice_qs:
-        settled = sum((payment.amount for payment in invoice.payments.all()), Decimal("0"))
-        invoiced += invoice.total
-        paid += settled
-        outstanding += max(Decimal("0"), invoice.total - settled)
-    sites = models.Site.objects.filter(client=client).select_related("region")
-    deployments = models.Deployment.objects.filter(
-        site__client=client, status="active").select_related("site")
-    headcount_by_site = {}
-    for deployment in deployments:
-        headcount_by_site[deployment.site_id] = headcount_by_site.get(deployment.site_id, 0) + 1
-    return Response({
-        "client": {"id": client.id, "name": client.name, "status": client.status},
-        "currency": "GHS",
-        "active_contracts": active_contracts.count(),
-        "monthly_contracted_value": str(active_contracts.aggregate(total=Sum("monthly_value"))["total"] or Decimal("0")),
-        "issued_invoices_total": str(invoiced),
-        "payments_recorded": str(paid),
-        "outstanding": str(outstanding),
-        "sites": [{"id":site.id, "name":site.name, "region":site.region.name,
-                   "required_headcount":site.required_headcount,
-                   "active_deployments":headcount_by_site.get(site.id, 0)} for site in sites],
-    })

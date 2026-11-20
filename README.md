@@ -7,13 +7,15 @@
 ## Implemented foundation
 
 - Django 5.2 API with PostgreSQL schema, model validations, session login, CSRF protection and organisation-level access grants.
-- Organisation, region, client, site, contract, employee, deployment, shift and shift-assignment records.
+- Organisation → Head Office → independently permissioned Branch operating units. Head office has consolidated reporting; branch managers access only assigned branches.
+- Organisation, branch, region, client, site, contract, employee, deployment, shift and shift-assignment records.
 - Multi-company appearance: tenant logo, color presets, distinct portal identity and four independently configurable public website layouts.
 - Public company marketing page at `/websites/<slug>` that returns 404 until the tenant administrator explicitly enables publishing; no ERP data is exposed.
 - Management API and empty-data tenant provisioning command; user accounts and permissions remain deliberately administrator-controlled.
 - Incident registry and severity tracking.
 - Read-only invoice, payment, payroll-run, and employee payslip data models and APIs; payment posting and payroll processing are **not yet enabled**.
-- Executive overview based on actual current database records, with workforce, client/site, contract, renewal and receivables aggregates.
+- Executive overview based on actual current database records, with head-office rollups and branch-specific workforce, client/site, contract, renewal and receivables aggregates.
+- Corporate-only region creation, branch creation/editing, branch-specific staff/contract/incident and financial record registration; cross-branch foreign keys validated on the server.
 - Employee self-service API for assigned shifts and **paid** payslips only.
 - Audited create/update/delete on management API endpoints.
 - Mobile-responsive Next.js portal with secure sign-in, listings, search, record forms, regional report and alerts.
@@ -31,8 +33,8 @@ Django REST API — access policy, validated writes, audit events
 Private PostgreSQL database (127.0.0.1 only)
 ```
 
-Django admin is intended for authorized system administration, not as the final client or field officer UX.
-Regional/site/client grants intentionally **do not** provide broad management API access until separately scoped endpoints are built.
+Django admin is intended for authorized system administration, not as the final client or field officer UX. The Branch.manager personnel field does not grant sign-in rights: an authorized administrator must separately assign a branch-level AccessGrant.
+Regional/site/client grants intentionally **do not** provide broad management API access until separately scoped endpoints are built. Branch-level managerial grants are permitted only on records owned by their branch; the corporate level alone can manage branches or regions.
 
 ## Create a security company
 
@@ -82,4 +84,4 @@ cd ../frontend && pnpm typecheck && pnpm build
 Never expose staging over public HTTP, never hard-code credentials, and never use sample accounts with well-known passwords.
 Before live deployment: domain ownership and HTTPS, MFA and login rate limiting, restricted administrator access, backup restoration drills, security review, audit immutability, more complete RBAC, privacy/data retention policy, client acceptance tests, and regulatory review for Ghana payroll/tax.
 
-See `docs/architecture.md` and `docs/implementation-roadmap.md`.
+See `docs/architecture.md`, `docs/branch-operations.md` and `docs/implementation-roadmap.md`.

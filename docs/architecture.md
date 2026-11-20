@@ -9,7 +9,7 @@ Wagtail is a strong CMS for pages, editorial workflow, publishing and media mana
 
 ## Domain separation
 
-- Organisation → region → client → site → contract → workforce deployment
+- Organisation → head office / branches → regions and security sites → branch-owned clients, contracts, staff and workforce deployments
 - Employee → supervisor hierarchy; site deployment; shift roster and attendance
 - Incident → site, control-room triage, escalation and case lifecycle
 - Contract → billing terms → invoice → recorded payments → financial ledger (later)
@@ -20,9 +20,9 @@ Wagtail is a strong CMS for pages, editorial workflow, publishing and media mana
 
 ## Security boundaries
 
-- No tenant data is returned absent an authorised organisation-wide grant.
-- Supervisor, site, regional and client grants remain explicitly denied on broad endpoints.
-- Cross-organisation record links are validated inside atomic transactions.
+- Tenant data is available only with a role grant for the organisation (corporate) or a specific branch (branch-scoped); branch grants never imply organisation-wide access.
+- Supervisor, site, regional and client grants remain explicitly denied on broad endpoints. Branch managers may use their own branch operational endpoints; only head office can add or change branches and regions.
+- Cross-organisation and cross-branch record links are validated inside atomic transactions.
 - Guards see only their own shift assignments and **paid** payslips.
 - Management API mutations log actor, action, resource and changed field names.
 - No passwords, biometric identifiers, CCTV streams or sensitive evidence are recorded in audit event payloads.
@@ -50,3 +50,7 @@ Each organization has an `OrganisationBranding` record (one-to-one) carrying log
 Theme read/write operations require a tenant grant; company-wide administrator/executive roles alone may edit. Only a deliberately published marketing profile is publicly queryable, returning no people, contracts, payroll or incidents. Company websites are unpublished by default. Domain verification and a content-managed Wagtail site remain future work.
 
 Tenant provisioning runs `create_tenant` and must not seed real or simulated staff/clients or create default passwords. The current database uses scoped foreign keys and authorization checks; **it does not claim physical database-per-tenant isolation**. Before wider commercial SaaS launch, complete systematic tenant cross-boundary authorization tests, audit strengthening, MFA, backup restoration and isolation architecture reviews.
+
+## Branch operations (2026-11-20)
+
+Each organisation has exactly one head-office branch and any number of operating branches. The corporate dashboard can aggregate all branch data or select one branch; branch roles see only authorised records. See `docs/branch-operations.md`.

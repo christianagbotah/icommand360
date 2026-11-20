@@ -1,11 +1,12 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
-from . import views, branding_views
+from . import views, branding_views, branch_reports
 
 router = DefaultRouter()
 for prefix, viewset in [
     ("organisations", views.OrganisationViewSet),
     ("regions", views.RegionViewSet),
+    ("branches", views.BranchViewSet),
     ("clients", views.ClientViewSet),
     ("sites", views.SiteViewSet),
     ("contracts", views.ContractViewSet),
@@ -25,8 +26,8 @@ urlpatterns = [
     path("me/", views.me),
     path("my-shifts/", views.my_shifts),
     path("my-payslips/", views.my_payslips),
-    path("overview/", views.overview),
-    path("region-supervision/", views.region_supervision),
-    path("client-account/", views.client_account),
+    path("overview/", branch_reports.overview),
+    path("region-supervision/", branch_reports.region_supervision),
+    path("client-account/", branch_reports.client_account),
     path("", include(router.urls)),
 ]

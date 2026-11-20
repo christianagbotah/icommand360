@@ -51,3 +51,15 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [ ] CMS-backed public site pages, media library, SEO, blog, multilingual content and contact forms.
 - [ ] White-label mobile identity, push notifications, per-client SMS/email templates.
 - [ ] Tenant-specific backups/restore procedures and independent data isolation assurance.
+
+## Head Office / Branch implementation (2026-11-20)
+
+- [x] Head Office created per organisation with backfill migration preserving preexisting records.
+- [x] Branch CRUD and region creation restricted to head-office executives/admins.
+- [x] Branch-linked clients, sites, personnel, deployments, shifts, incidents, contracts, invoices, payment and payroll registers.
+- [x] Branch management grants, cross-branch relationship validation and management data isolation.
+- [x] Consolidated HQ dashboard with individual branch summary cards and scope dropdown.
+- [x] Branch-scope regression tests, including inaccessible sibling branches and prohibited branch creation.
+- [ ] Branch manager invitation, account provisioning and approval workflows in the ERP UI.
+- [ ] Complete branch-level general ledger, procurement, cash advance and inter-branch accounting.
+- [ ] Staff/client transfers with HQ approval, evidence and immutable audit.

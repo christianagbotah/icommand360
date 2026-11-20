@@ -52,7 +52,7 @@ def organisation_branding(request):
     if request.method == "GET":
         return Response(BrandSerializer(brand).data)
     permitted = request.user.is_superuser or models.AccessGrant.objects.filter(
-        user=request.user, organisation=org, role__in=["admin", "executive"],
+        user=request.user, organisation=org, role__in=["admin", "executive"], branch__isnull=True,
         region__isnull=True, client__isnull=True, site__isnull=True
     ).exists()
     if not permitted:

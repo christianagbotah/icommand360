@@ -208,3 +208,26 @@
 .web-template-command .web-empty-services{background:#172739;border-top-color:#354d62}
 .web-template-command .web-empty-services p{color:#b4c7cf}
 .web-template-executive .web-empty-services{background:#f5f2ec}
+
+/* Head office / independently managed branch network */
+.branch-select{min-width:155px;max-width:240px;border-color:#bad3d2;background:#f9fcfb;color:#235d59;font-weight:800}
+.scope-strip{display:flex;align-items:center;gap:9px;padding:11px 15px;background:white;border:1px solid #e3e9ed;border-radius:10px;margin:-8px 0 20px;font-size:11px;color:#607382}
+.scope-strip svg{color:var(--brand-accent,#0e827d);flex-shrink:0}
+.scope-strip strong{color:#2d4c53}.scope-strip span{margin-left:auto;color:#9baab4;font-size:10px}
+.branch-network{margin-top:20px}
+.branch-network-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:15px;gap:12px}
+.network-title{display:flex;align-items:center;gap:7px;font-size:10px;font-weight:800;color:#8293a0}
+.branch-network-item{border:1px solid #e2e9ed;border-radius:10px;padding:17px;min-width:0;transition:background .2s,border-color .2s}
+.branch-network-item.selected{border-color:var(--brand-accent,#0e827d);background:#f6fbfa}
+.branch-network-heading{display:flex;align-items:center;gap:11px}
+.branch-network-icon{width:36px;height:36px;border-radius:9px;display:grid;place-items:center;color:var(--brand-accent,#0e827d);background:#edf6f4;flex-shrink:0}
+.branch-network-heading>div{min-width:0}
+.branch-network-heading strong{display:block;color:#273d4e;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.branch-network-heading small{display:block;color:#8496a2;font-size:10px;margin-top:4px}
+.branch-network-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px 6px;margin-top:20px}
+.branch-network-stats span{display:flex;align-items:center;gap:6px;min-width:0;color:#647688;font-size:10px;line-height:1.4}
+.branch-network-stats svg{color:#94a8ab;flex-shrink:0}
+.branch-network-item button{display:flex;align-items:center;justify-content:space-between;gap:7px;width:100%;padding:12px 0 0;margin-top:18px;border:0;border-top:1px solid #e6ecee;background:transparent;color:var(--brand-accent,#0e827d);font-size:10px;font-weight:800;text-align:left}
+.branch-network-item button:hover{text-decoration:underline}
+@media(max-width:1180px){.branch-network-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.scope-strip{flex-wrap:wrap;margin:-3px 0 15px}.scope-strip span{margin-left:24px}.branch-network-grid{grid-template-columns:1fr}.branch-select{min-width:160px;flex:1;max-width:100%}.network-title{font-size:9px}}

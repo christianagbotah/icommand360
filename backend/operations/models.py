@@ -28,6 +28,34 @@ class Region(TimeStamped):
     def __str__(self): return self.name
 
 
+class Branch(TimeStamped):
+    """An independent operating unit within one legal organisation."""
+    organisation = models.ForeignKey(Organisation, on_delete=models.PROTECT, related_name="branches")
+    code = models.CharField(max_length=30)
+    name = models.CharField(max_length=160)
+    is_head_office = models.BooleanField(default=False)
+    region = models.ForeignKey(Region, on_delete=models.PROTECT, null=True, blank=True, related_name="branches")
+    manager = models.ForeignKey("Employee", on_delete=models.SET_NULL, null=True, blank=True, related_name="managed_branches")
+    address = models.TextField(blank=True)
+    phone = models.CharField(max_length=45, blank=True)
+    email = models.EmailField(blank=True)
+    status = models.CharField(max_length=12, choices=[("active","Active"),("inactive","Inactive")], default="active")
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["organisation", "code"], name="branch_org_code_unique"),
+            models.UniqueConstraint(fields=["organisation"], condition=models.Q(is_head_office=True), name="one_head_office_per_org"),
+        ]
+        ordering = ["organisation", "-is_head_office", "name"]
+    def clean(self):
+        if self.region_id and self.region.organisation_id != self.organisation_id:
+            raise ValidationError("Branch region belongs to a different organisation")
+        if self.manager_id and (self.manager.organisation_id != self.organisation_id or
+                self.manager.branch_id not in (self.pk, None)):
+            raise ValidationError("Branch manager must belong to this branch")
+    def __str__(self):
+        return f"{self.organisation.name} / {self.name}"
+
+
 class AccessGrant(TimeStamped):
     class Role(models.TextChoices):
         EXECUTIVE = "executive", "Executive"
@@ -42,12 +70,25 @@ class AccessGrant(TimeStamped):
     organisation = models.ForeignKey(Organisation, on_delete=models.CASCADE, related_name="access_grants")
     role = models.CharField(max_length=30, choices=Role.choices)
     # Regional and client-level grants are intentionally NOT given broad management access.
+    branch = models.ForeignKey(Branch, on_delete=models.CASCADE, null=True, blank=True, related_name="access_grants")
     region = models.ForeignKey(Region, on_delete=models.CASCADE, null=True, blank=True)
     client = models.ForeignKey("Client", on_delete=models.CASCADE, null=True, blank=True)
     site = models.ForeignKey("Site", on_delete=models.CASCADE, null=True, blank=True)
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["user", "organisation", "role", "region", "client", "site"], name="grant_scope_unique")]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "organisation", "role", "branch", "region", "client", "site"], name="grant_scope_unique"),
+            models.UniqueConstraint(fields=["user", "organisation", "role"],
+                condition=models.Q(branch__isnull=True, region__isnull=True, client__isnull=True, site__isnull=True),
+                name="one_corporate_grant_per_role"),
+            models.UniqueConstraint(fields=["user", "branch", "role"],
+                condition=models.Q(branch__isnull=False, region__isnull=True, client__isnull=True, site__isnull=True),
+                name="one_branch_grant_per_role"),
+        ]
     def clean(self):
+        if self.branch_id and self.branch.organisation_id != self.organisation_id:
+            raise ValidationError("Grant branch must belong to the organisation")
+        if self.branch_id and (self.region_id or self.client_id or self.site_id):
+            raise ValidationError("Branch-wide grants must not contain region, site or client scopes")
         if self.region_id and self.region.organisation_id != self.organisation_id:
             raise ValidationError("Grant region must belong to the organisation")
         if self.client_id and self.client.organisation_id != self.organisation_id:
@@ -62,6 +103,7 @@ class Client(TimeStamped):
         PROSPECT = "prospect", "Prospect"
         INACTIVE = "inactive", "Inactive"
     organisation = models.ForeignKey(Organisation, on_delete=models.PROTECT, related_name="clients")
+    branch = models.ForeignKey(Branch, on_delete=models.PROTECT, null=True, blank=True, related_name="clients")
     name = models.CharField(max_length=200)
     industry = models.CharField(max_length=100, blank=True)
     contact_person = models.CharField(max_length=160, blank=True)
@@ -70,6 +112,9 @@ class Client(TimeStamped):
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PROSPECT)
     class Meta:
         constraints = [models.UniqueConstraint(fields=["organisation", "name"], name="unique_client_org_name")]
+    def clean(self):
+        if self.branch_id and self.branch.organisation_id != self.organisation_id:
+            raise ValidationError("Client branch belongs to another organisation")
     def __str__(self): return self.name
 
 
@@ -78,6 +123,7 @@ class Site(TimeStamped):
         ACTIVE = "active", "Active"
         INACTIVE = "inactive", "Inactive"
     organisation = models.ForeignKey(Organisation, on_delete=models.PROTECT, related_name="sites")
+    branch = models.ForeignKey(Branch, on_delete=models.PROTECT, null=True, blank=True, related_name="sites")
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="sites")
     region = models.ForeignKey(Region, on_delete=models.PROTECT, related_name="sites")
     code = models.CharField(max_length=30)
@@ -88,6 +134,10 @@ class Site(TimeStamped):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["organisation", "code"], name="unique_site_org_code")]
     def clean(self):
+        if self.branch_id and self.branch.organisation_id != self.organisation_id:
+            raise ValidationError("Site branch belongs to another organisation")
+        if self.branch_id and self.client_id and self.client.branch_id != self.branch_id:
+            raise ValidationError("Site and client must belong to the same branch")
         if self.client_id and self.client.organisation_id != self.organisation_id:
             raise ValidationError("Site client belongs to a different organisation")
         if self.region_id and self.region.organisation_id != self.organisation_id:
@@ -102,6 +152,7 @@ class Contract(TimeStamped):
         EXPIRED = "expired", "Expired"
         TERMINATED = "terminated", "Terminated"
     organisation = models.ForeignKey(Organisation, on_delete=models.PROTECT, related_name="contracts")
+    branch = models.ForeignKey(Branch, on_delete=models.PROTECT, null=True, blank=True, related_name="contracts")
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="contracts")
     contract_number = models.CharField(max_length=60)
     title = models.CharField(max_length=200)
@@ -115,6 +166,10 @@ class Contract(TimeStamped):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["organisation", "contract_number"], name="unique_contract_number")]
     def clean(self):
+        if self.branch_id and self.branch.organisation_id != self.organisation_id:
+            raise ValidationError("Contract branch belongs to another organisation")
+        if self.branch_id and self.client_id and self.client.branch_id != self.branch_id:
+            raise ValidationError("Contract and client must belong to the same branch")
         if self.client_id and self.client.organisation_id != self.organisation_id:
             raise ValidationError("Contract client belongs to a different organisation")
         if self.ends_on and self.starts_on and self.ends_on < self.starts_on:
@@ -139,6 +194,7 @@ class Employee(TimeStamped):
         SUSPENDED = "suspended", "Suspended"
         EXITED = "exited", "Exited"
     organisation = models.ForeignKey(Organisation, on_delete=models.PROTECT, related_name="employees")
+    branch = models.ForeignKey(Branch, on_delete=models.PROTECT, null=True, blank=True, related_name="employees")
     user = models.OneToOneField(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="cedar_employee")
     employee_number = models.CharField(max_length=40)
     first_name = models.CharField(max_length=100)
@@ -153,6 +209,10 @@ class Employee(TimeStamped):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["organisation", "employee_number"], name="unique_employee_number")]
     def clean(self):
+        if self.branch_id and self.branch.organisation_id != self.organisation_id:
+            raise ValidationError("Employee branch belongs to another organisation")
+        if self.branch_id and self.supervisor_id and self.supervisor.branch_id != self.branch_id:
+            raise ValidationError("Reporting supervisor belongs to another branch")
         if self.region_id and self.region.organisation_id != self.organisation_id:
             raise ValidationError("Employee region belongs to a different organisation")
         if self.supervisor_id and self.supervisor.organisation_id != self.organisation_id:
@@ -168,6 +228,7 @@ class Deployment(TimeStamped):
         ENDED = "ended", "Ended"
         SCHEDULED = "scheduled", "Scheduled"
     organisation = models.ForeignKey(Organisation, on_delete=models.PROTECT)
+    branch = models.ForeignKey(Branch, on_delete=models.PROTECT, null=True, blank=True, related_name="deployments")
     site = models.ForeignKey(Site, on_delete=models.PROTECT, related_name="deployments")
     employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name="deployments")
     contract = models.ForeignKey(Contract, on_delete=models.PROTECT, null=True, blank=True)
@@ -179,6 +240,12 @@ class Deployment(TimeStamped):
     class Meta:
         indexes = [models.Index(fields=["organisation", "status"]), models.Index(fields=["site", "status"])]
     def clean(self):
+        if self.branch_id and self.branch.organisation_id != self.organisation_id:
+            raise ValidationError("Deployment branch belongs to another organisation")
+        for linked in ("site", "employee", "contract", "supervisor"):
+            key = linked + "_id"
+            if self.branch_id and getattr(self, key) and getattr(self, linked).branch_id != self.branch_id:
+                raise ValidationError(f"Deployment {linked} belongs to another branch")
         if self.site_id and self.site.organisation_id != self.organisation_id:
             raise ValidationError("Deployment site belongs to a different organisation")
         if self.employee_id and self.employee.organisation_id != self.organisation_id:
@@ -193,6 +260,7 @@ class Deployment(TimeStamped):
 
 class Shift(TimeStamped):
     organisation = models.ForeignKey(Organisation, on_delete=models.PROTECT)
+    branch = models.ForeignKey(Branch, on_delete=models.PROTECT, null=True, blank=True, related_name="shifts")
     site = models.ForeignKey(Site, on_delete=models.PROTECT, related_name="shifts")
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
@@ -201,6 +269,12 @@ class Shift(TimeStamped):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["site", "starts_at"], name="unique_shift_start_site")]
     def clean(self):
+        if self.branch_id and self.branch.organisation_id != self.organisation_id:
+            raise ValidationError("Shift branch belongs to another organisation")
+        if self.branch_id and self.site_id and self.site.branch_id != self.branch_id:
+            raise ValidationError("Shift site belongs to another branch")
+        if self.branch_id and self.supervisor_id and self.supervisor.branch_id != self.branch_id:
+            raise ValidationError("Shift supervisor belongs to another branch")
         if self.site_id and self.site.organisation_id != self.organisation_id:
             raise ValidationError("Shift site belongs to a different organisation")
         if self.supervisor_id and self.supervisor.organisation_id != self.organisation_id:
@@ -225,6 +299,8 @@ class ShiftAssignment(TimeStamped):
     def clean(self):
         if self.shift_id and self.employee_id and self.shift.organisation_id != self.employee.organisation_id:
             raise ValidationError("Assignment employee belongs to a different organisation")
+        if self.shift_id and self.employee_id and self.shift.branch_id and self.employee.branch_id != self.shift.branch_id:
+            raise ValidationError("Shift assignment employee belongs to another branch")
         if self.check_in and self.check_out and self.check_out <= self.check_in:
             raise ValidationError("Check-out must follow check-in")
 
@@ -241,6 +317,7 @@ class Incident(TimeStamped):
         RESOLVED = "resolved", "Resolved"
         CLOSED = "closed", "Closed"
     organisation = models.ForeignKey(Organisation, on_delete=models.PROTECT)
+    branch = models.ForeignKey(Branch, on_delete=models.PROTECT, null=True, blank=True, related_name="incidents")
     site = models.ForeignKey(Site, on_delete=models.PROTECT, related_name="incidents")
     reference = models.CharField(max_length=60)
     title = models.CharField(max_length=220)
@@ -252,6 +329,12 @@ class Incident(TimeStamped):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["organisation", "reference"], name="unique_incident_reference")]
     def clean(self):
+        if self.branch_id and self.branch.organisation_id != self.organisation_id:
+            raise ValidationError("Incident branch belongs to another organisation")
+        if self.branch_id and self.site_id and self.site.branch_id != self.branch_id:
+            raise ValidationError("Incident site belongs to another branch")
+        if self.branch_id and self.reported_by_id and self.reported_by.branch_id != self.branch_id:
+            raise ValidationError("Incident reporter belongs to another branch")
         if self.site_id and self.site.organisation_id != self.organisation_id:
             raise ValidationError("Incident site belongs to a different organisation")
         if self.reported_by_id and self.reported_by.organisation_id != self.organisation_id:
@@ -266,6 +349,7 @@ class Invoice(TimeStamped):
         PAID = "paid", "Paid"
         VOID = "void", "Void"
     organisation = models.ForeignKey(Organisation, on_delete=models.PROTECT)
+    branch = models.ForeignKey(Branch, on_delete=models.PROTECT, null=True, blank=True, related_name="invoices")
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="invoices")
     contract = models.ForeignKey(Contract, on_delete=models.PROTECT, null=True, blank=True)
     number = models.CharField(max_length=60)
@@ -279,6 +363,12 @@ class Invoice(TimeStamped):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["organisation", "number"], name="unique_invoice_number")]
     def clean(self):
+        if self.branch_id and self.branch.organisation_id != self.organisation_id:
+            raise ValidationError("Invoice branch belongs to another organisation")
+        if self.branch_id and self.client_id and self.client.branch_id != self.branch_id:
+            raise ValidationError("Invoice client belongs to another branch")
+        if self.branch_id and self.contract_id and self.contract.branch_id != self.branch_id:
+            raise ValidationError("Invoice contract belongs to another branch")
         if self.client_id and self.client.organisation_id != self.organisation_id:
             raise ValidationError("Invoice client belongs to a different organisation")
         if self.contract_id and (self.contract.organisation_id != self.organisation_id or self.contract.client_id != self.client_id):
@@ -289,6 +379,7 @@ class Invoice(TimeStamped):
 
 class Payment(TimeStamped):
     organisation = models.ForeignKey(Organisation, on_delete=models.PROTECT)
+    branch = models.ForeignKey(Branch, on_delete=models.PROTECT, null=True, blank=True, related_name="payments")
     invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="payments")
     reference = models.CharField(max_length=120)
     received_on = models.DateField()
@@ -296,6 +387,10 @@ class Payment(TimeStamped):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["organisation", "reference"], name="unique_payment_ref")]
     def clean(self):
+        if self.branch_id and self.branch.organisation_id != self.organisation_id:
+            raise ValidationError("Payment branch belongs to another organisation")
+        if self.branch_id and self.invoice_id and self.invoice.branch_id != self.branch_id:
+            raise ValidationError("Payment invoice belongs to another branch")
         if self.invoice_id and self.invoice.organisation_id != self.organisation_id:
             raise ValidationError("Payment invoice belongs to a different organisation")
         if self.amount is not None and self.amount <= Decimal("0"):
@@ -304,10 +399,16 @@ class Payment(TimeStamped):
 
 class PayrollRun(TimeStamped):
     organisation = models.ForeignKey(Organisation, on_delete=models.PROTECT)
+    branch = models.ForeignKey(Branch, on_delete=models.PROTECT, null=True, blank=True, related_name="payrollruns")
     period_month = models.DateField()
     status = models.CharField(max_length=20, choices=[("draft", "Draft"), ("reviewed", "Reviewed"), ("approved", "Approved"), ("paid", "Paid")], default="draft")
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["organisation", "period_month"], name="unique_payroll_period")]
+        constraints = [models.UniqueConstraint(fields=["organisation", "branch", "period_month"], name="unique_payroll_period")]
+
+
+    def clean(self):
+        if self.branch_id and self.branch.organisation_id != self.organisation_id:
+            raise ValidationError("Payroll branch belongs to another organisation")
 
 
 class Payslip(TimeStamped):
@@ -322,6 +423,8 @@ class Payslip(TimeStamped):
     def clean(self):
         if self.payroll_run_id and self.employee_id and self.payroll_run.organisation_id != self.employee.organisation_id:
             raise ValidationError("Payslip employee belongs to a different organisation")
+        if self.payroll_run_id and self.employee_id and self.payroll_run.branch_id and self.employee.branch_id != self.payroll_run.branch_id:
+            raise ValidationError("Payslip employee belongs to another branch")
         if self.net_pay != self.basic + self.allowances - self.deductions:
             raise ValidationError("Payslip arithmetic does not balance")
 

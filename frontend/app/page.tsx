@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import InspectionDialog, { type Inspection } from "../components/InspectionDialog";
 import AppearanceStudio from "../components/AppearanceStudio";
+import BranchNetwork, { type BranchSummary } from "../components/BranchNetwork";
 import type { Branding } from "../components/WebsiteCanvas";
 import type { CSSProperties } from "react";
 import {
@@ -14,10 +15,12 @@ import {
 } from "lucide-react";
 
 type Item = Record<string, unknown>;
-type Person = { username: string; is_superuser: boolean; grants: { organisation_id: number; organisation__name: string; role: string; region_id: number|null; client_id: number|null; site_id: number|null }[]; employee?: Item | null };
+type Person = { username: string; is_superuser: boolean; grants: { organisation_id: number; organisation__name: string; role: string; branch_id: number|null; region_id: number|null; client_id: number|null; site_id: number|null }[]; employee?: Item | null };
 type Organisation = { id: number; name: string; slug: string };
+type Branch = { id:number; organisation:number; name:string; code:string; region:number|null; region_name:string; manager:number|null; manager_name:string; is_head_office:boolean; status:string; address:string; phone:string; email:string };
 type Overview = {
-  organisation_id: number; as_of: string;
+  organisation_id: number; branch_id: number|null; scope: "head_office_consolidated"|"branch"; as_of: string;
+  branches: BranchSummary[];
   metrics: { clients: number; sites: number; active_staff: number; guards: number; supervisors: number; control_room: number;
     active_deployments: number; active_contracts: number; open_incidents: number; shifts_today: number; outstanding_receivables: string; currency: string };
   regions: { id: number; name: string; active_employees: number; active_sites: number }[];
@@ -30,6 +33,8 @@ type Field = { name: string; label: string; kind?: "select" | "date" | "datetime
 const apiBase = "/api/v1";
 const nav: Nav[] = [
   { id: "overview", label: "Command overview", icon: LayoutDashboard, group: "COMMAND" },
+  { id: "branches", label: "Branches & head office", icon: Building2, group: "COMMAND" },
+  { id: "regions", label: "Operating regions", icon: MapPin, group: "COMMAND" },
   { id: "employees", label: "Workforce", icon: Users, group: "PEOPLE" },
   { id: "deployments", label: "Deployments", icon: HardHat, group: "PEOPLE" },
   { id: "shifts", label: "Shift planning", icon: CalendarClock, group: "PEOPLE" },
@@ -45,23 +50,40 @@ const nav: Nav[] = [
 ];
 
 const structure: Record<string, { title: string; description: string; columns: { key: string; title: string }[]; fields?: Field[] }> = {
+  branches: {
+    title:"Branches & head office",description:"Organize autonomous branch operations with consolidated head-office oversight",
+    columns:[{key:"branch_name",title:"Branch"},{key:"code",title:"Branch code"},{key:"name",title:"Operating unit"},
+      {key:"region_name",title:"Region"},{key:"manager_name",title:"Branch manager"},
+      {key:"is_head_office",title:"Office type"},{key:"status",title:"Status"}],
+    fields:[{name:"code",label:"Branch code",required:true},{name:"name",label:"Branch name",required:true},
+      {name:"region",label:"Region",kind:"select",ref:"regions"},
+      {name:"manager",label:"Branch manager",kind:"select",ref:"employees"},
+      {name:"address",label:"Office address",kind:"textarea"},
+      {name:"phone",label:"Phone number"},{name:"email",label:"Email address",kind:"email"},
+      {name:"status",label:"Status",kind:"select",choices:[{value:"active",label:"Active"},{value:"inactive",label:"Inactive"}]}],
+  },
+  regions: {
+    title:"Operating regions",description:"Define the geographical regions available for branch locations and security posts",
+    columns:[{key:"code",title:"Region code"},{key:"name",title:"Region"}],
+    fields:[{name:"code",label:"Region code",required:true},{name:"name",label:"Region name",required:true}],
+  },
   clients: {
     title: "Client portfolio", description: "Your organization's contracted and prospective customers",
-    columns: [{key:"name",title:"Client"},{key:"industry",title:"Industry"},{key:"contact_person",title:"Contact"},{key:"status",title:"Status"}],
+    columns: [{key:"branch_name",title:"Branch"},{key:"name",title:"Client"},{key:"industry",title:"Industry"},{key:"contact_person",title:"Contact"},{key:"status",title:"Status"}],
     fields:[{name:"name",label:"Client name",required:true},{name:"industry",label:"Industry"},{name:"contact_person",label:"Primary contact"},
       {name:"contact_email",label:"Contact email",kind:"email"},{name:"contact_phone",label:"Contact number"},
       {name:"status",label:"Client status",kind:"select",choices:[{value:"prospect",label:"Prospect"},{value:"active",label:"Active"},{value:"inactive",label:"Inactive"}]}],
   },
   sites: {
     title: "Managed security sites", description: "The operating locations and posts under your company's care",
-    columns:[{key:"code",title:"Site code"},{key:"name",title:"Location"},{key:"client_name",title:"Client"},{key:"region_name",title:"Region"},{key:"required_headcount",title:"Target officers"},{key:"status",title:"Status"}],
+    columns:[{key:"branch_name",title:"Branch"},{key:"code",title:"Site code"},{key:"name",title:"Location"},{key:"client_name",title:"Client"},{key:"region_name",title:"Region"},{key:"required_headcount",title:"Target officers"},{key:"status",title:"Status"}],
     fields:[{name:"code",label:"Site code",required:true},{name:"name",label:"Site name",required:true},{name:"client",label:"Client",kind:"select",ref:"clients",required:true},
       {name:"region",label:"Region",kind:"select",ref:"regions",required:true},{name:"address",label:"Physical address",kind:"textarea"},
       {name:"required_headcount",label:"Required officers",kind:"number"},{name:"status",label:"Status",kind:"select",choices:[{value:"active",label:"Active"},{value:"inactive",label:"Inactive"}]}],
   },
   employees: {
     title: "People & workforce", description: "Find every field officer, supervisor and office team member",
-    columns:[{key:"employee_number",title:"Staff ID"},{key:"full_name",title:"Full name"},{key:"role",title:"Position"},{key:"region_name",title:"Region"},{key:"status",title:"Status"}],
+    columns:[{key:"branch_name",title:"Branch"},{key:"employee_number",title:"Staff ID"},{key:"full_name",title:"Full name"},{key:"role",title:"Position"},{key:"region_name",title:"Region"},{key:"status",title:"Status"}],
     fields:[{name:"employee_number",label:"Employee number",required:true},{name:"first_name",label:"First name",required:true},
       {name:"last_name",label:"Last name",required:true},{name:"phone",label:"Telephone"},{name:"email",label:"Email",kind:"email"},
       {name:"role",label:"Job function",kind:"select",choices:[
@@ -75,7 +97,7 @@ const structure: Record<string, { title: string; description: string; columns: {
   },
   contracts: {
     title: "Contract lifecycle", description: "Commercial terms, expiry windows and renewal oversight",
-    columns:[{key:"contract_number",title:"Contract"},{key:"title",title:"Service"},{key:"client_name",title:"Client"},{key:"ends_on",title:"Expiry"},{key:"monthly_value",title:"Monthly value (₵)"},{key:"status",title:"Status"}],
+    columns:[{key:"branch_name",title:"Branch"},{key:"contract_number",title:"Contract"},{key:"title",title:"Service"},{key:"client_name",title:"Client"},{key:"ends_on",title:"Expiry"},{key:"monthly_value",title:"Monthly value (₵)"},{key:"status",title:"Status"}],
     fields:[{name:"contract_number",label:"Contract reference",required:true},{name:"title",label:"Contract title",required:true},
       {name:"client",label:"Client",kind:"select",ref:"clients",required:true},{name:"signed_on",label:"Signed date",kind:"date"},
       {name:"starts_on",label:"Start date",kind:"date",required:true},{name:"ends_on",label:"End date",kind:"date",required:true},
@@ -85,7 +107,7 @@ const structure: Record<string, { title: string; description: string; columns: {
   },
   deployments: {
     title: "Field deployments", description: "Know precisely who is working at each client location",
-    columns:[{key:"employee_name",title:"Officer"},{key:"site_name",title:"Assigned site"},{key:"starts_on",title:"From"},{key:"ends_on",title:"Until"},{key:"status",title:"Status"}],
+    columns:[{key:"branch_name",title:"Branch"},{key:"employee_name",title:"Officer"},{key:"site_name",title:"Assigned site"},{key:"starts_on",title:"From"},{key:"ends_on",title:"Until"},{key:"status",title:"Status"}],
     fields:[{name:"employee",label:"Employee",kind:"select",ref:"employees",required:true},
       {name:"site",label:"Site",kind:"select",ref:"sites",required:true},{name:"contract",label:"Contract",kind:"select",ref:"contracts"},
       {name:"supervisor",label:"Supervisor",kind:"select",ref:"employees"},
@@ -95,7 +117,7 @@ const structure: Record<string, { title: string; description: string; columns: {
   },
   shifts: {
     title: "Shift management", description: "Schedule operational coverage and assigned supervisors",
-    columns:[{key:"site_name",title:"Site"},{key:"starts_at",title:"Shift starts"},{key:"ends_at",title:"Shift ends"},{key:"supervisor",title:"Supervisor"}],
+    columns:[{key:"branch_name",title:"Branch"},{key:"site_name",title:"Site"},{key:"starts_at",title:"Shift starts"},{key:"ends_at",title:"Shift ends"},{key:"supervisor",title:"Supervisor"}],
     fields:[{name:"site",label:"Security site",kind:"select",ref:"sites",required:true},
       {name:"starts_at",label:"Shift begins",kind:"datetime-local",required:true},
       {name:"ends_at",label:"Shift ends",kind:"datetime-local",required:true},
@@ -112,11 +134,11 @@ const structure: Record<string, { title: string; description: string; columns: {
   },
   invoices: {
     title: "Billing & receivables", description: "View issued invoices, payment dates and receivables",
-    columns:[{key:"number",title:"Invoice"},{key:"client_name",title:"Client"},{key:"issued_on",title:"Issued"},{key:"due_on",title:"Due"},{key:"total",title:"Amount (₵)"},{key:"status",title:"Status"}],
+    columns:[{key:"branch_name",title:"Branch"},{key:"number",title:"Invoice"},{key:"client_name",title:"Client"},{key:"issued_on",title:"Issued"},{key:"due_on",title:"Due"},{key:"total",title:"Amount (₵)"},{key:"status",title:"Status"}],
   },
   "payroll-runs": {
     title: "Payroll administration", description: "Track payroll approval and payment status",
-    columns:[{key:"period_month",title:"Payroll month"},{key:"status",title:"Status"},{key:"organisation",title:"Organization"}],
+    columns:[{key:"branch_name",title:"Branch"},{key:"period_month",title:"Payroll month"},{key:"status",title:"Status"},{key:"organisation",title:"Organization"}],
   },
   "my-shifts": {
     title: "My shifts", description: "Your personal duty roster and attendance",
@@ -153,6 +175,7 @@ function formatCell(val: unknown, key: string) {
   if (val === undefined || val === null || val === "") return "—";
   if (key === "monthly_value" || key === "total" || key === "net_pay" || key === "basic" || key === "allowances" || key === "deductions") return money(String(val));
   if ((key === "starts_at" || key === "ends_at" || key === "occurred_at") && typeof val === "string") return new Date(val).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"});
+  if (key === "is_head_office") return val ? "Head office" : "Branch";
   if (key === "status" || key === "severity" || key === "attendance") return String(val).replaceAll("_"," ").replace(/^./,c=>c.toUpperCase());
   return String(val);
 }
@@ -224,6 +247,8 @@ export default function Home() {
   const [booting,setBooting]=useState(true);
   const [person,setPerson]=useState<Person|null>(null);
   const [organisations,setOrganisations]=useState<Organisation[]>([]);
+  const [branches,setBranches]=useState<Branch[]>([]);
+  const [branchId,setBranchId]=useState<number|null>(null);
   const [branding,setBranding]=useState<Branding|null>(null);
   const [orgId,setOrgId]=useState<number|null>(null);
   const [section,setSection]=useState("overview");
@@ -265,37 +290,59 @@ export default function Home() {
   },[person,orgId]);
   useEffect(()=>{refreshBrand()},[refreshBrand]);
 
+  const refreshBranches=useCallback(async()=>{
+    if(!person||!orgId){setBranches([]);setBranchId(null);return;}
+    try{
+      const result=await api<{results:Branch[] }>(`/branches/?organisation=${orgId}`);
+      const permitted=result.results;
+      setBranches(permitted);
+      const headOfficePermission=person.is_superuser||person.grants.some(g=>
+        g.organisation_id===orgId && ["admin","executive","operations","hr","finance"].includes(g.role)
+        && !g.branch_id && !g.region_id && !g.site_id && !g.client_id);
+      setBranchId(previous=>{
+        if(previous && permitted.some(b=>b.id===previous))return previous;
+        return headOfficePermission?null:permitted[0]?.id??null;
+      });
+    }catch{setBranches([]);setBranchId(null);}
+  },[person,orgId]);
+  useEffect(()=>{refreshBranches()},[refreshBranches]);
+
+
   const load=useCallback(async()=>{
     if(section==="appearance")return;
     if(!orgId && section!=="my-shifts" && section!=="my-payslips")return;
     setLoading(true);setError("");
     try{
       if(section==="overview"){
-        const response=await api<Overview>(`/overview/?organisation_id=${orgId}`);
+        const response=await api<Overview>(`/overview/?organisation_id=${orgId}${branchId?"&branch_id="+branchId:""}`);
         setOverview(response);
       } else {
         const own=section.startsWith("my-");
-        const result=await api<{results:Item[];count:number}|Item[]>(own?`/${section}/`:`/${section}/?organisation=${orgId}&page=${page}`);
+        const result=await api<{results:Item[];count:number}|Item[]>(own?`/${section}/`:`/${section}/?organisation=${orgId}&page=${page}${branchId&&!["branches","regions"].includes(section)?"&branch="+branchId:""}`);
         setItems(Array.isArray(result)?result:result.results);
         setTotal(Array.isArray(result)?result.length:result.count);
       }
     }catch(e){setError(e instanceof Error?e.message:"Unable to retrieve records");}finally{setLoading(false);}
-  },[orgId,section,page]);
+  },[orgId,branchId,section,page]);
   useEffect(()=>{if(person)load()},[person,load]);
-  useEffect(()=>{setPage(1);setSearch("");setItems([]);setOverview(null)},[section,orgId]);
+  useEffect(()=>{setPage(1);setSearch("");setItems([]);setOverview(null)},[section,orgId,branchId]);
 
   const canEdit=useMemo(()=>{
     if(!person)return false;
     if(person.is_superuser)return true;
-    const roles=person.grants.filter(g=>g.organisation_id===orgId
+    const corp=person.grants.filter(g=>g.organisation_id===orgId
+      && !g.branch_id && !g.region_id && !g.client_id && !g.site_id).map(g=>g.role);
+    if(section==="branches"||section==="regions")return corp.includes("admin")||corp.includes("executive");
+    const scoped=person.grants.filter(g=>g.organisation_id===orgId && branchId && g.branch_id===branchId
       && !g.region_id && !g.client_id && !g.site_id).map(g=>g.role);
+    const roles=[...new Set([...corp,...scoped])];
     const admins=roles.some(r=>r==="admin"||r==="executive");
     if(admins)return true;
     if(section==="employees")return roles.includes("hr");
     if(["clients","sites","deployments","shifts","incidents"].includes(section))return roles.includes("operations");
     if(section==="contracts")return roles.includes("finance");
     return false;
-  },[person,orgId,section]);
+  },[person,orgId,branchId,section]);
 
   const openEditor=async(record?:Item)=>{
     setError("");setEditing(record||null);setModal(record?"edit":"add");
@@ -305,7 +352,8 @@ export default function Home() {
     setValues(defaults);
     const resources=[...new Set(fields.map(f=>f.ref).filter(Boolean))] as string[];
     const results=await Promise.all(resources.map(async r=>{
-      try{const result=await api<{results:Item[]}>(`/${r}/?organisation=${orgId}&page_size=100`);
+      try{const ownerBranch=editing?Number(editing.branch||branchId||0):branchId;
+        const result=await api<{results:Item[]}>(`/${r}/?organisation=${orgId}&page_size=100${ownerBranch&&r!=="regions"?"&branch="+ownerBranch:""}`);
         return [r,result.results] as const;}catch{return[r,[]] as const;}}));
     setRefs(Object.fromEntries(results));
   };
@@ -313,6 +361,11 @@ export default function Home() {
     e.preventDefault();if(!orgId)return;
     setSaving(true);setError("");
     const form:Record<string,unknown>={organisation:orgId};
+    if(!["branches","regions"].includes(section)){
+      const target=editing?.branch?Number(editing.branch):branchId;
+      if(!target){setSaving(false);setError("Please choose an operating branch before creating a record.");return;}
+      form.branch=target;
+    }
     for(const f of structure[section]?.fields||[]){
       const raw=values[f.name]||"";
       if(!raw){if(editing)form[f.name]=(f.ref||f.kind==="date"||f.kind==="datetime-local")?null:"";continue;}
@@ -330,13 +383,13 @@ export default function Home() {
   };
   const inspect=async(kind:"region"|"client",id:number)=>{
     setError("");
-    try {const data=await api<Item>(kind==="region"?`/region-supervision/?region_id=${id}`:`/client-account/?client_id=${id}`);setInspection({kind,data});}
+    try {const data=await api<Item>(kind==="region"?`/region-supervision/?region_id=${id}&organisation_id=${orgId}${branchId?"&branch_id="+branchId:""}`:`/client-account/?client_id=${id}`);setInspection({kind,data});}
     catch(e){setError(e instanceof Error?e.message:"Unable to load details");}
   };
   const canAppearanceEdit=Boolean(person?.is_superuser || person?.grants.some(g=>g.organisation_id===orgId
-    && (g.role==="admin"||g.role==="executive") && !g.region_id && !g.site_id && !g.client_id));
+    && (g.role==="admin"||g.role==="executive") && !g.branch_id && !g.region_id && !g.site_id && !g.client_id));
   const logout=async()=>{
-    try{await api("/auth/logout/",{method:"POST",body:"{}"});}finally{setPerson(null);setOrganisations([]);setOrgId(null);setBranding(null);setSection("overview");}
+    try{await api("/auth/logout/",{method:"POST",body:"{}"});}finally{setPerson(null);setOrganisations([]);setBranches([]);setBranchId(null);setOrgId(null);setBranding(null);setSection("overview");}
   };
 
   if(booting)return <div className="loading-screen"><Brand/><span className="loading-pulse"/><p>Connecting to secure workspace…</p></div>;
@@ -346,14 +399,16 @@ export default function Home() {
   const config=structure[section];
   const visible=items.filter(row=>Object.values(row).some(value=>typeof value==="string"&&value.toLowerCase().includes(search.toLowerCase())));
   const currentOrg=organisations.find(o=>o.id===orgId);
-  const canCreate=Boolean(config?.fields?.length)&&canEdit&&!["invoices","payroll-runs"].includes(section);
+  const canCreate=Boolean(config?.fields?.length)&&canEdit&&(["branches","regions"].includes(section)||branchId!=null)&&!["invoices","payroll-runs"].includes(section);
   const groups=[...new Set(nav.map(n=>n.group))];
   const managementRoles=person.grants.filter(g=>g.organisation_id===orgId
-    && !g.region_id && !g.site_id && !g.client_id).map(g=>g.role);
+    && !g.region_id && !g.site_id && !g.client_id
+    && (!g.branch_id || g.branch_id===branchId)).map(g=>g.role);
   const hasManagementRole=(role:string)=>managementRoles.includes(role);
   const fullAccess=person.is_superuser||hasManagementRole("admin")||hasManagementRole("executive");
   const ownNav=nav.filter(n=>{
     if(n.id==="appearance")return canAppearanceEdit;
+    if(n.id==="branches"||n.id==="regions")return managementRoles.some(r=>["admin","executive","operations","hr","finance"].includes(r));
     if(n.id==="my-shifts"||n.id==="my-payslips")return true;
     if(fullAccess)return true;
     if(n.id==="overview")return ["finance","operations","hr"].some(hasManagementRole);
@@ -386,7 +441,7 @@ export default function Home() {
         </div>;
       })}</nav>
       <div className="sidebar-bottom"><div className="secure-notice"><ShieldCheck size={19}/><div><strong>Protected environment</strong><span>Role-controlled access</span></div></div>
-        <div className="sidebar-foot"><span>COMMAND360</span><span>FOUNDATION v0.1</span></div></div>
+        <div className="sidebar-foot"><span>COMMAND360</span><span>FOUNDATION v0.2</span></div></div>
     </aside>
     {menuOpen&&<div className="sidebar-overlay" onClick={()=>setMenuOpen(false)}/>}
     <div className="main-shell">
@@ -403,6 +458,14 @@ export default function Home() {
           <div className="header-actions">
             {organisations.length>1&&<select className="org-select" aria-label="Choose organization" value={orgId||""} onChange={e=>setOrgId(Number(e.target.value))}>
               {organisations.map(org=><option key={org.id} value={org.id}>{org.name}</option>)}</select>}
+            {branches.length>0&&<select className="org-select branch-select" aria-label="Select operating branch" value={branchId??"all"}
+              onChange={e=>setBranchId(e.target.value==="all"?null:Number(e.target.value))}>
+              {person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&
+                ["executive","admin","operations","finance","hr"].includes(g.role) &&
+                !g.branch_id && !g.region_id && !g.site_id && !g.client_id)?
+                <option value="all">All branches · HQ</option>:null}
+              {branches.map(b=><option key={b.id} value={b.id}>{b.is_head_office?"🏢 ":""}{b.name}</option>)}
+            </select>}
             <button className="secondary" onClick={()=>load()}><RefreshCw size={16}/> Refresh</button>
             {canCreate&&<button className="primary" onClick={()=>openEditor()}><Plus size={17}/> New record</button>}
           </div>
@@ -418,6 +481,12 @@ export default function Home() {
               <div><strong>Operational intelligence</strong><span>These indicators come from the private operational database. No synthetic reporting figures.</span></div>
               <div className="insight-date">AS OF {new Date(overview.as_of).toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"})}</div>
             </div>
+            <div className="scope-strip"><Building2 size={16}/>
+              <strong>{overview.scope==="head_office_consolidated"?"Head office · Consolidated across branches":
+                branches.find(b=>b.id===overview.branch_id)?.name||"Branch workspace"}</strong>
+              <span>{overview.scope==="head_office_consolidated"?"Company-wide view":
+                "This view contains only this branch's operations"}</span>
+            </div>
             <section className="metrics-grid">
               <MetricCard label="Active workforce" value={overview.metrics.active_staff.toLocaleString()} icon={Users} sub="Currently employed team members" className="highlighted"/>
               <MetricCard label="Security officers" value={overview.metrics.guards.toLocaleString()} icon={Shield} sub="Active field personnel"/>
@@ -428,6 +497,8 @@ export default function Home() {
               <MetricCard label="Active contracts" value={overview.metrics.active_contracts.toLocaleString()} icon={FileCheck2} sub="Signed and in force"/>
               <MetricCard label="Receivables" value={money(overview.metrics.outstanding_receivables)} icon={Wallet} sub="Issued invoices less payments"/>
             </section>
+            {overview.scope==="head_office_consolidated"&&<BranchNetwork branches={overview.branches}
+              selected={branchId} onSelect={(id)=>setBranchId(id)}/>}
             <div className="dashboard-grid">
               <section className="panel region-panel"><div className="panel-head"><div><div className="panel-kicker">COVERAGE MAP</div><h2>Workforce by region</h2></div><MapPin size={19}/></div>
                 {overview.regions.length?<div className="regions">{overview.regions.map(r=>{
