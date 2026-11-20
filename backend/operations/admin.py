@@ -130,3 +130,23 @@ class BranchInvitationAdmin(admin.ModelAdmin):
     def has_add_permission(self, request): return False
     def has_change_permission(self, request, obj=None): return False
     def has_delete_permission(self, request, obj=None): return False
+
+
+@admin.register(models.BranchBudget)
+class BranchBudgetAdmin(admin.ModelAdmin):
+    list_display = ("organisation","branch","category","period_month","ceiling","active")
+    list_filter = ("organisation","branch","period_month","active")
+    readonly_fields = [field.name for field in models.BranchBudget._meta.fields]
+    def has_add_permission(self,request): return False
+    def has_change_permission(self,request,obj=None): return False
+    def has_delete_permission(self,request,obj=None): return False
+
+
+@admin.register(models.ExpenseRequest)
+class ExpenseRequestAdmin(admin.ModelAdmin):
+    list_display = ("organisation","branch","vendor","amount","status","requested_at")
+    list_filter = ("organisation","status","branch")
+    readonly_fields = [field.name for field in models.ExpenseRequest._meta.fields]
+    def has_add_permission(self,request): return False
+    def has_change_permission(self,request,obj=None): return False
+    def has_delete_permission(self,request,obj=None): return False

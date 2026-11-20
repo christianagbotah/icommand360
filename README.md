@@ -88,3 +88,9 @@ Never expose staging over public HTTP, never hard-code credentials, and never us
 Before live deployment: domain ownership and HTTPS, MFA and login rate limiting, restricted administrator access, backup restoration drills, security review, audit immutability, more complete RBAC, privacy/data retention policy, client acceptance tests, and regulatory review for Ghana payroll/tax.
 
 See `docs/architecture.md`, `docs/branch-operations.md`, `docs/branch-workflows.md` and `docs/implementation-roadmap.md`.
+
+### Branch governance milestone
+
+- HQ can provision additional branch-scoped roles to **existing tenant-associated accounts** and revoke branch grants through a separate audited screen. This does not expose global users or allow administrators to alter their own privileges.
+- Monthly operating budgets are branch/category-specific. HQ sets/adjusts/freeze limits; branches submit spending requests; independent HQ approval checks remaining budget capacity with row locks; external settlement is separately recorded with a unique reference.
+- These controls are **operational approval workflows**, not general-ledger accounting or bank/Hubtel disbursement. See `docs/branch-finance-access.md` for the data model, permissions and pending production gates.

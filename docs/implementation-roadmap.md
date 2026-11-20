@@ -66,3 +66,14 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [ ] Future-dated staff moves, temporary secondment, equipment clearance and HR/payroll handover.
 - [ ] Complete branch-level general ledger, procurement, cash advance and inter-branch accounting.
 - [ ] Staff/client transfers with HQ approval, evidence and immutable audit.
+
+## Branch governance and financial controls (November 2026)
+
+- [x] Existing-company-account role assignment and revocation for scoped branch management.
+- [x] Branch/category/month budgets with controlled HQ creation, ceilings, and freeze/adjust workflows.
+- [x] Branch spending requests, separate HQ approval, anti-overspend locks and audit history.
+- [x] External payment reference recording requiring a separate approving vs settlement officer.
+- [ ] Vendor procurement, PO-to-expense matching, receipt/document attachments and advance settlement.
+- [ ] Full chart of accounts, journal engine, tax handling, period locking, bank reconciliation and accounts payable.
+- [ ] Live Hubtel/bank disbursement only after production integrations, identity verification and automated settlement checks.
+- [ ] Paginated and searchable enterprise account directory with MFA/SSO provisioning and formal account deactivation policies.

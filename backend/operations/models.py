@@ -443,3 +443,4 @@ class AuditEvent(models.Model):
 # Organisation-branded multi-company identity, imported for Django model registry.
 from .branding import OrganisationBranding  # noqa: E402
 from .workflows_models import StaffTransfer, BranchInvitation  # noqa: E402
+from .finance_models import BranchBudget, ExpenseRequest  # noqa: E402

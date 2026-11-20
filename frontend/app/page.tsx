@@ -5,6 +5,8 @@ import InspectionDialog, { type Inspection } from "../components/InspectionDialo
 import AppearanceStudio from "../components/AppearanceStudio";
 import BranchNetwork, { type BranchSummary } from "../components/BranchNetwork";
 import BranchWorkflows from "../components/BranchWorkflows";
+import BranchFinance from "../components/BranchFinance";
+import BranchAccessStudio from "../components/BranchAccessStudio";
 import type { Branding } from "../components/WebsiteCanvas";
 import type { CSSProperties } from "react";
 import {
@@ -44,10 +46,12 @@ const nav: Nav[] = [
   { id: "sites", label: "Security sites", icon: MapPin, group: "OPERATIONS" },
   { id: "contracts", label: "Contracts", icon: FileCheck2, group: "OPERATIONS" },
   { id: "incidents", label: "Incidents", icon: Siren, group: "OPERATIONS" },
+  { id: "finances", label: "Budgets & expenses", icon: Wallet, group: "FINANCE" },
   { id: "invoices", label: "Billing & receivables", icon: CreditCard, group: "FINANCE", readOnly: true },
   { id: "payroll-runs", label: "Payroll", icon: Wallet, group: "FINANCE", readOnly: true },
   { id: "my-shifts", label: "My shifts", icon: ClipboardList, group: "SELF SERVICE", readOnly: true },
   { id: "my-payslips", label: "My payslips", icon: FileText, group: "SELF SERVICE", readOnly: true },
+  { id: "access", label: "Manage branch access", icon: Fingerprint, group: "SETTINGS" },
   { id: "appearance", label: "Brand & website studio", icon: Palette, group: "SETTINGS" },
 ];
 
@@ -311,7 +315,7 @@ export default function Home() {
 
 
   const load=useCallback(async()=>{
-    if(section==="appearance" || section==="workflows")return;
+    if(["appearance","workflows","finances","access"].includes(section))return;
     if(!orgId && section!=="my-shifts" && section!=="my-payslips")return;
     setLoading(true);setError("");
     try{
@@ -396,8 +400,8 @@ export default function Home() {
 
   if(booting)return <div className="loading-screen"><Brand/><span className="loading-pulse"/><p>Connecting to secure workspace…</p></div>;
   if(!person)return <Login onSuccess={bootstrap}/>;
-  const title=section==="overview"?"Command overview":section==="appearance"?"Brand & website studio":section==="workflows"?"Staff mobility & branch access":structure[section]?.title||"Operations";
-  const desc=section==="overview"?"Your enterprise at a glance. Every site, every shift, every decision.":section==="appearance"?"Your company identity, application colors and website design — managed in one place.":section==="workflows"?"Secure cross-branch transfer requests, independent HQ approvals and manager onboarding.":structure[section]?.description;
+  const title=section==="overview"?"Command overview":section==="appearance"?"Brand & website studio":section==="workflows"?"Staff mobility & branch access":section==="finances"?"Operating budgets & expenses":section==="access"?"Branch user permissions":structure[section]?.title||"Operations";
+  const desc=section==="overview"?"Your enterprise at a glance. Every site, every shift, every decision.":section==="appearance"?"Your company identity, application colors and website design — managed in one place.":section==="workflows"?"Secure cross-branch transfer requests, independent HQ approvals and manager onboarding.":section==="finances"?"Allocate monthly spending limits, approve branch expenses and record external settlements.":section==="access"?"Manage roles of existing company accounts with audited head-office permission changes.":structure[section]?.description;
   const config=structure[section];
   const visible=items.filter(row=>Object.values(row).some(value=>typeof value==="string"&&value.toLowerCase().includes(search.toLowerCase())));
   const currentOrg=organisations.find(o=>o.id===orgId);
@@ -412,6 +416,10 @@ export default function Home() {
     if(n.id==="workflows")return person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&
       ["admin","executive","operations","hr"].includes(g.role) &&
       !g.region_id && !g.site_id && !g.client_id && (!g.branch_id || g.branch_id===branchId));
+    if(n.id==="access")return person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&
+      ["admin","executive"].includes(g.role) && !g.branch_id && !g.region_id && !g.site_id && !g.client_id);
+    if(n.id==="finances")return person.is_superuser||managementRoles.some(r=>
+      ["admin","executive","finance","operations"].includes(r));
     if(n.id==="appearance")return canAppearanceEdit;
     if(n.id==="branches"||n.id==="regions")return managementRoles.some(r=>["admin","executive","operations","hr","finance"].includes(r));
     if(n.id==="my-shifts"||n.id==="my-payslips")return true;
@@ -491,7 +499,19 @@ export default function Home() {
               ["admin","executive"].includes(g.role) &&
               !g.region_id && !g.site_id && !g.client_id && !g.branch_id)}
           />:
-        section==="overview"?
+        section==="finances" && orgId?
+          <BranchFinance organisationId={orgId} branchId={branchId} branches={branches} username={person.username}
+            canManageBudgets={person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&
+              ["admin","executive","finance"].includes(g.role) &&
+              !g.branch_id && !g.region_id && !g.site_id && !g.client_id)}
+            canApprove={person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&
+              ["admin","executive","finance"].includes(g.role) &&
+              !g.branch_id && !g.region_id && !g.site_id && !g.client_id)}
+            canRequest={person.is_superuser||managementRoles.some(r=>
+              ["admin","executive","finance","operations"].includes(r))}/>
+        :section==="access" && orgId?
+          <BranchAccessStudio organisationId={orgId} branches={branches} currentUsername={person.username}/>
+        :section==="overview"?
           <>{error?<div className="inline-error"><AlertCircle size={17}/>{error}</div>:null}
           {loading&&!overview?<div className="panel loading-panel">Loading live business indicators…</div>:overview&&<>
             <div className="insight-strip"><div className="insight-icon"><Activity size={22}/></div>

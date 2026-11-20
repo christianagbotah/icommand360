@@ -290,3 +290,56 @@
 .join-footer{font-size:10px;color:#92acb9;margin-top:28px;letter-spacing:.4px}
 @media(max-width:1100px){.workflow-columns{grid-template-columns:1fr}}
 @media(max-width:700px){.workflow-panel-top{padding:16px}.workflow-form{padding:16px}.workflow-transfer-list{padding:8px 12px}.workflow-transfer{padding:13px}.workflow-refresh{font-size:0!important;gap:0!important}.workflow-refresh svg{width:18px}.join-panel{padding:27px 24px}.join-panel h1{font-size:23px}}
+
+/* iCommand360 branch financial control and corporate access governance */
+.finance-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.finance-stat{background:#fff;border:1px solid #e1e9ee;border-radius:12px;padding:19px 21px;min-width:0;display:flex;flex-direction:column;gap:9px}
+.finance-stat span{font-size:11px;font-weight:700;color:#8799a5}
+.finance-stat strong{font-size:23px;letter-spacing:-.7px;color:#233f52;white-space:nowrap}
+.finance-stat small{font-size:10px;color:#a1afb7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.finance-tabs{display:flex;flex-wrap:wrap;align-items:center}
+.finance-filters{display:flex;align-items:center;gap:8px;margin-left:auto}
+.finance-filters input{max-width:155px;min-width:135px;border:1px solid #dce7eb;border-radius:7px;padding:8px;color:#536b79;background:#fff;font-size:11px}
+.finance-filters button{padding:8px 10px;display:flex;align-items:center;justify-content:center;color:#5b7684;background:transparent;border:1px solid #e0e9ec;border-radius:7px;font-size:11px;font-weight:700}
+.finance-budget-list,.finance-expense-list{padding:12px 18px;max-height:670px;overflow:auto}
+.finance-budget-row{background:#fff;border:1px solid #e3ecef;border-radius:10px;padding:18px;margin:9px 0}
+.finance-budget-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.finance-budget-head>div{display:flex;flex-direction:column;gap:6px;min-width:0}
+.finance-budget-head strong{font-size:12px;color:#30475a}
+.finance-budget-head small{font-size:10px;color:#94a3ad}
+.finance-budget-bar{margin:17px 0 9px;height:7px;border-radius:6px;background:#e9f0f2;overflow:hidden}
+.finance-budget-bar>div{height:100%;background:var(--brand-accent,#0e827d);border-radius:6px}
+.finance-budget-money{display:flex;justify-content:space-between;gap:10px;color:#8697a1;font-size:10px}
+.finance-budget-money span{display:flex;gap:5px;flex-wrap:wrap}
+.finance-budget-money strong{color:#4a626f;font-size:11px}
+.finance-budget-bottom{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:13px;border-top:1px solid #edf2f4;font-size:10px;color:#8597a2}
+.finance-budget-bottom button,.finance-row-actions button{background:#edf7f5;color:var(--brand-accent,#0e827d);border:1px solid #dbebe6;border-radius:7px;padding:7px 10px;display:flex;align-items:center;gap:6px;font-size:10px;font-weight:800}
+.finance-expense-amount{display:block;color:#2c4759;font-size:18px;margin-top:14px}
+.finance-row-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px}
+.finance-check{display:flex!important;flex-direction:row!important;gap:12px!important;align-items:center;font-weight:600!important}
+.finance-check input{width:17px!important;height:17px!important;flex-shrink:0}
+.access-user-summary{display:flex;align-items:center;gap:11px;padding:13px;background:#f5f9fa;border-radius:8px;color:var(--brand-accent,#0e827d)}
+.access-user-summary div{display:flex;flex-direction:column;gap:5px}
+.access-user-summary strong{font-size:12px;color:#345362}
+.access-user-summary small{font-size:10px;color:#8b9ea9}
+.access-directory-head{display:flex;gap:10px;padding:18px 20px 8px}
+.access-directory-head .search-field{flex:1;min-width:0}
+.access-directory-head .search-field input{width:100%}
+.access-directory-head .secondary{min-width:39px;padding:9px}
+.access-directory{max-height:650px;overflow:auto;padding:8px 20px 20px}
+.access-user-card{border:1px solid #e4eaf0;border-radius:10px;padding:16px;margin:10px 0;background:#fff}
+.access-person{display:flex;align-items:center;gap:12px}
+.access-avatar{display:grid;place-items:center;flex-shrink:0;width:39px;height:39px;border-radius:10px;color:#176e73;background:#e6f3f1;font-weight:800;font-size:12px}
+.access-person>div{min-width:0;flex:1;display:flex;flex-direction:column;gap:5px}
+.access-person strong{font-size:12px;color:#2d4658}
+.access-person small{font-size:10px;color:#94a4b0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.access-you{border-radius:20px;background:#f0f4f7;padding:5px 9px;font-size:10px;color:#687a8a;font-weight:800}
+.access-grants{display:flex;flex-wrap:wrap;gap:7px;margin-top:13px}
+.access-grant{display:flex;gap:7px;align-items:center;background:#f5f9fa;border:1px solid #e2edf0;border-radius:8px;padding:8px 9px}
+.access-grant div{display:flex;flex-direction:column;gap:4px}
+.access-grant strong{font-size:9px;letter-spacing:.4px;color:#3c6470}
+.access-grant span{font-size:10px;color:#8ba2ab}
+.access-grant button{display:grid;place-items:center;padding:3px;color:#9d6767;background:transparent;border:0}
+.access-nogrants{font-size:10px;color:#a2afb8;padding:6px 0}
+@media(max-width:1250px){.finance-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){.finance-summary{gap:9px}.finance-stat{padding:13px}.finance-stat strong{font-size:17px}.finance-stat span{font-size:10px}.finance-tabs{align-items:stretch}.finance-tabs>button{padding:11px 9px}.finance-filters{width:100%;margin:6px 0 10px}.finance-filters input{flex:1}.finance-budget-list,.finance-expense-list,.access-directory{padding:10px}.finance-budget-row{padding:13px}.finance-budget-bottom{align-items:flex-start;flex-wrap:wrap}.finance-row-actions{justify-content:flex-start}.access-directory-head{padding:12px 10px 4px}.access-user-card{padding:12px}}
