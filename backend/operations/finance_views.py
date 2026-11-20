@@ -26,9 +26,10 @@ def budget_exposure(budget_id):
     expenses=models.ExpenseRequest.objects.filter(
         budget_id=budget_id,status__in=COMMITTED
     ).aggregate(total=Sum("amount"))["total"] or Decimal("0")
-    purchase_orders=models.PurchaseOrder.objects.filter(
-        budget_id=budget_id,status="approved"
-    ).aggregate(total=Sum("budget_committed"))["total"] or Decimal("0")
+    ordered=models.PurchaseOrder.objects.filter(
+        budget_id=budget_id,status__in=("approved","closed")
+    ).aggregate(original=Sum("budget_committed"),released=Sum("budget_released"))
+    purchase_orders=(ordered["original"] or Decimal("0"))-(ordered["released"] or Decimal("0"))
     return expenses,purchase_orders
 
 
@@ -66,7 +67,7 @@ def _po_posted_totals(budget_ids):
     return posted
 
 
-def _budget_data(budget, committed=None, pending=None, po_committed=None, po_pending=None, po_accrued=None):
+def _budget_data(budget, committed=None, pending=None, po_committed=None, po_pending=None, po_accrued=None, po_released=None):
     if committed is None or po_committed is None:
         expense_commitment,purchase_commitment=budget_exposure(budget.pk)
         if committed is None:committed=expense_commitment+purchase_commitment
@@ -78,13 +79,19 @@ def _budget_data(budget, committed=None, pending=None, po_committed=None, po_pen
         po_pending=models.PurchaseOrder.objects.filter(budget=budget,status="pending").aggregate(
             total=Sum("budget_committed"))["total"] or Decimal("0")
     if po_accrued is None:po_accrued=_po_posted_totals([budget.pk]).get(budget.pk,Decimal("0"))
+    if po_released is None:
+        release_stats=models.PurchaseOrder.objects.filter(
+            budget_id=budget.pk,status="closed"
+        ).aggregate(total=Sum("budget_released"))
+        po_released=release_stats["total"] or Decimal("0")
     return {
         "id":budget.pk,"organisation":budget.organisation_id,"branch":budget.branch_id,
         "branch_name":budget.branch.name,"category":budget.category,
         "period_month":budget.period_month,"ceiling":str(budget.ceiling),
         "committed":f"{committed:.2f}","pending":f"{pending+po_pending:.2f}",
         "po_committed":f"{po_committed:.2f}","expense_committed":f"{committed-po_committed:.2f}",
-        "po_pending":f"{po_pending:.2f}",
+        "po_pending":f"{po_pending:.2f}", "po_released":f"{po_released:.2f}",
+        "po_original_authorised":f"{po_committed+po_released:.2f}",
         "po_accrued":f"{po_accrued:.2f}",
         "po_unbilled":f"{po_committed-po_accrued:.2f}",
         "available":f"{budget.ceiling-committed:.2f}",
@@ -140,12 +147,17 @@ def budgets(request):
             if row["status"] in COMMITTED:item["committed"]+=row["total"]
             if row["status"]=="pending":item["pending"]+=row["total"]
         purchase_totals=models.PurchaseOrder.objects.filter(budget_id__in=[b.pk for b in entries]).values(
-            "budget_id","status").annotate(total=Sum("budget_committed"))
+            "budget_id","status").annotate(
+                total=Sum("budget_committed"),released=Sum("budget_released")
+            )
         for row in purchase_totals:
             item=aggregated.setdefault(row["budget_id"],{"committed":Decimal("0"),"pending":Decimal("0")})
-            if row["status"]=="approved":
-                item["committed"]+=row["total"]
-                item["po_committed"]=row["total"]
+            if row["status"] in ("approved","closed"):
+                effective=row["total"]-row["released"]
+                item["committed"]+=effective
+                item["po_committed"]=item.get("po_committed",Decimal("0"))+effective
+                if row["status"]=="closed":
+                    item["po_released"]=item.get("po_released",Decimal("0"))+row["released"]
             if row["status"]=="pending":
                 item["po_pending"]=row["total"]
         accruals=_po_posted_totals([b.pk for b in entries])
@@ -155,6 +167,7 @@ def budgets(request):
             po_committed=aggregated.get(b.pk,{}).get("po_committed",Decimal("0")),
             po_pending=aggregated.get(b.pk,{}).get("po_pending",Decimal("0")),
             po_accrued=accruals.get(b.pk,Decimal("0")),
+            po_released=aggregated.get(b.pk,{}).get("po_released",Decimal("0")),
         ) for b in entries])
     org_id=_org_id(request.data.get("organisation"))
     if org_id not in corporate_orgs(request.user,FINANCE_ROLES):

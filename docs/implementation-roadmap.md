@@ -125,3 +125,14 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Preserve original PO commitments across accruals and supplier credit corrections without a duplicated budget charge.
 - [ ] Approved PO close/partial variation, release of genuinely unused authorization, cross-month carry forward, and cost-center line allocation.
 - [ ] Cross-source duplicate detection for separate ExpenseRequest and purchase order entry of the same intended payment.
+
+
+## Approved purchase order close-out and release of unused commitments
+
+- [x] Audited request-and-HQ-decision workflow for final closure, with mandatory evidence reference and distinct requester, PO author, original approver and closure approver.
+- [x] Prevent closure while delivery verifications or supplier invoices remain pending; terminal closure blocks new purchase receipts and supplier invoices.
+- [x] Retain budget for verified received goods/services and posted supplier liability, even after billing credit notes; release only unsupported undelivered balance.
+- [x] Immutable original PO authorization, separately constrained released value, retained commitment and detailed closure decision snapshots.
+- [x] Live branch budget reporting and purchasing workspace show original, retained and released PO values without double-counting supplier invoice accruals.
+- [ ] Signed evidence file upload, physical inventory returns, PO variation/carry-forward and exceptional correction with dual accounting review.
+- [ ] Supplier payments and bank reconciliation, independent UAT and production security signoff.

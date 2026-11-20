@@ -35,6 +35,7 @@ class PurchaseOrder(models.Model):
     class Status(models.TextChoices):
         PENDING = "pending", "Awaiting HQ approval"
         APPROVED = "approved", "Approved for fulfilment"
+        CLOSED = "closed", "Fulfilment closed, unused budget released"
         REJECTED = "rejected", "Rejected"
         CANCELLED = "cancelled", "Cancelled"
     organisation = models.ForeignKey("operations.Organisation", on_delete=models.PROTECT, related_name="purchase_orders")
@@ -46,6 +47,12 @@ class PurchaseOrder(models.Model):
     budget = models.ForeignKey("operations.BranchBudget", null=True, blank=True,
         on_delete=models.PROTECT, related_name="purchase_orders")
     budget_committed = models.DecimalField(max_digits=15, decimal_places=2, default=Decimal("0.00"))
+    budget_released = models.DecimalField(max_digits=15, decimal_places=2, default=Decimal("0.00"))
+    closed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="closed_purchase_orders"
+    )
+    closed_at = models.DateTimeField(null=True, blank=True)
     number = models.CharField(max_length=65)
     purpose = models.TextField(max_length=800)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
@@ -56,7 +63,12 @@ class PurchaseOrder(models.Model):
     decision_note = models.CharField(max_length=500, blank=True)
     class Meta:
         ordering = ("-created_at", "-pk")
-        constraints = [models.UniqueConstraint(fields=("organisation","number"), name="proc_po_number_org_unique")]
+        constraints = [
+            models.UniqueConstraint(fields=("organisation","number"), name="proc_po_number_org_unique"),
+            models.CheckConstraint(condition=Q(budget_released__gte=0), name="proc_po_release_nonnegative"),
+            models.CheckConstraint(condition=Q(budget_released__lte=models.F("budget_committed")),
+                name="proc_po_release_within_original"),
+        ]
     def clean(self):
         if self.branch_id and self.branch.organisation_id != self.organisation_id:
             raise ValidationError("Purchase order branch belongs to a different company")
@@ -69,6 +81,10 @@ class PurchaseOrder(models.Model):
             raise ValidationError("Purchase budget must belong to the same company and operating branch")
         if self.budget_committed is not None and self.budget_committed < 0:
             raise ValidationError("Budget commitment cannot be negative")
+        if self.budget_released is not None and (
+            self.budget_released < 0 or self.budget_released > self.budget_committed
+        ):
+            raise ValidationError("Released budget must remain between zero and original commitment")
 
 
 class PurchaseOrderLine(models.Model):

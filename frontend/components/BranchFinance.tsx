@@ -3,8 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowRight, Building2, Check, CheckCircle2, CircleAlert, Clock3, CreditCard, FileCheck2, LockKeyhole, Plus, RefreshCw, ShieldCheck, Wallet, X } from "lucide-react";
 
 type Branch={id:number;name:string;is_head_office:boolean;status:string};
-type Budget={id:number;organisation:number;branch:number;branch_name:string;category:string;period_month:string;ceiling:string;committed:string;pending:string;available:string;active:boolean;po_committed:string;po_pending:string;expense_committed:string;po_accrued:string;po_unbilled:string};
-type PurchaseCommitment={id:number;branch:number;budget:number|null;number:string;purpose:string;status:string;supplier_name:string;budget_committed:string;total:string};
+type Budget={id:number;organisation:number;branch:number;branch_name:string;category:string;period_month:string;ceiling:string;committed:string;pending:string;available:string;active:boolean;po_committed:string;po_pending:string;expense_committed:string;po_accrued:string;po_unbilled:string;po_released:string;po_original_authorised:string};
+type PurchaseCommitment={id:number;branch:number;budget:number|null;number:string;purpose:string;status:string;supplier_name:string;budget_committed:string;budget_released:string;budget_reserved:string;total:string};
 type Expense={id:number;organisation:number;branch:number;branch_name:string;budget:number;category:string;period_month:string;amount:string;vendor:string;purpose:string;document_reference:string;status:string;requested_by:string;requested_at:string;decided_by:string|null;decided_at:string|null;decision_note:string;settled_by:string|null;settled_at:string|null;external_payment_reference:string};
 type Props={organisationId:number;branchId:number|null;branches:Branch[];canManageBudgets:boolean;canApprove:boolean;canRequest:boolean;username:string};
 const categories:[string,string][]=[
@@ -151,16 +151,19 @@ export default function BranchFinance({organisationId,branchId,branches,canManag
               <div style={{width:`${Math.min(100,Number(b.committed)/Math.max(.01,Number(b.ceiling))*100)}%`}}/></div>
             <div className="finance-budget-money"><span>Committed <strong>{money(b.committed)}</strong></span><span>Limit <strong>{money(b.ceiling)}</strong></span></div>
             <div className="finance-budget-breakdown">
-              <span>Purchase orders <strong>{money(b.po_committed)}</strong></span>
+              <span>Purchase orders retained <strong>{money(b.po_committed)}</strong></span>
+              <span>Original PO authorizations <strong>{money(b.po_original_authorised)}</strong></span>
+              <span>Released by approved closures <strong>{money(b.po_released)}</strong></span>
               <span>Approved expense allocations <strong>{money(b.expense_committed)}</strong></span>
               <span>POs awaiting approval <strong>{money(b.po_pending)}</strong></span>
               <span>PO invoices accrued in GL, net of credits <strong>{money(b.po_accrued)}</strong></span>
               <span>Committed PO value not yet invoiced <strong>{money(b.po_unbilled)}</strong></span>
             </div>
-            {orders.filter(o=>o.budget===b.id&&["approved","pending"].includes(o.status)).slice(0,5).map(o=>
+            {orders.filter(o=>o.budget===b.id&&["approved","pending","closed"].includes(o.status)).slice(0,5).map(o=>
               <div key={o.id} className="finance-budget-linked-po">
                 <span>{o.number} · {o.supplier_name}</span>
-                <strong>{o.status==="approved"?"Committed":"Pending"} {money(o.budget_committed)}</strong>
+                <strong>{o.status==="closed"?"Closed · retained":o.status==="approved"?"Committed":"Pending"} {money(o.status==="closed"?o.budget_reserved:o.budget_committed)}
+                  {o.status==="closed"&&<> · released {money(o.budget_released)}</>}</strong>
               </div>)}
             <div className="finance-budget-bottom"><span>Available {money(b.available)} · Pending {money(b.pending)}</span>
               {canManageBudgets&&<button type="button" onClick={()=>{setAdjust(b);setAdjustCeiling(b.ceiling);setAdjustActive(b.active);setError("")}}>Adjust <ArrowRight size={14}/></button>}

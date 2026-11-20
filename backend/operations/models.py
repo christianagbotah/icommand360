@@ -447,3 +447,4 @@ from .finance_models import BranchBudget, ExpenseRequest  # noqa: E402
 from .ledger_models import LedgerAccount, AccountingPeriod, JournalEntry, JournalLine  # noqa: E402
 from .procurement_models import Supplier, PurchaseOrder, PurchaseOrderLine, GoodsReceipt, GoodsReceiptLine, SupplierInvoice, SupplierInvoiceLine  # noqa: E402
 from .credit_models import SupplierCreditNote, SupplierCreditLine  # noqa: E402
+from .closure_models import PurchaseOrderClosure  # noqa: E402

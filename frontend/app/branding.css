@@ -502,3 +502,17 @@
 .finance-budget-linked-po>span{overflow-wrap:anywhere}
 .finance-budget-linked-po strong{white-space:nowrap;font-size:10px;color:#416d69}
 @media(max-width:650px){.proc-budget-status{flex-direction:column}.proc-budget-status>span{min-width:0}.finance-budget-linked-po{flex-wrap:wrap}}
+
+/* Source-linked purchase order closeout and independent HQ budget release */
+.purchase-closure-studio{display:flex;flex-direction:column;gap:14px;min-width:0}
+.proc-close-breakdown{background:#f3f8f6;border:1px solid #deebe7;padding:12px 14px;border-radius:11px;display:flex;flex-direction:column;gap:10px}
+.proc-close-breakdown>div:not(.proc-close-line){display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:7px;font-size:11px;color:#6b8289;border-bottom:1px solid #e2eae7;padding-bottom:7px}
+.proc-close-breakdown>div:last-child{border-bottom:0;padding-bottom:0}
+.proc-close-breakdown strong{font-size:12px;font-weight:800;color:#2d635a}
+.proc-close-breakdown small{line-height:1.6;color:#82969b;font-size:10px}
+.proc-close-line{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:10px;color:#657f84;padding:7px 0;border-top:1px dotted #d5e5df}
+.proc-close-line span{max-width:65%;overflow-wrap:anywhere}
+.purchase-closure-studio .workflow-form textarea{resize:vertical}
+.purchase-closure-studio .proc-actions button{display:inline-flex;align-items:center;gap:7px}
+.purchase-closure-studio .proc-credit-metric strong{font-variant-numeric:tabular-nums}
+@media(max-width:700px){.proc-close-breakdown{padding:11px}.proc-close-line span{max-width:100%}}

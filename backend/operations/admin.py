@@ -283,3 +283,15 @@ class SupplierCreditLineAuditAdmin(admin.ModelAdmin):
     def has_add_permission(self, request): return False
     def has_change_permission(self, request, obj=None): return False
     def has_delete_permission(self, request, obj=None): return False
+
+@admin.register(models.PurchaseOrderClosure)
+class PurchaseOrderClosureAuditAdmin(admin.ModelAdmin):
+    """Read-only immutable trail for HQ-approved purchase order closures."""
+    list_display = ("order", "organisation", "branch", "status", "released_commitment",
+                    "submitted_by", "decided_by")
+    list_filter = ("organisation", "status", "branch")
+    search_fields = ("order__number", "reason", "evidence_reference")
+    readonly_fields = [field.name for field in models.PurchaseOrderClosure._meta.fields]
+    def has_add_permission(self, request): return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False

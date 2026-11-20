@@ -127,3 +127,11 @@ See `docs/architecture.md`, `docs/branch-operations.md`, `docs/branch-workflows.
 - Budget cards separate total PO reservations, approved expense allocations, pending demand and **net posted supplier invoice accruals**. Posting an invoice does not count the same purchase twice; supplier credits adjust accounting accruals but do not silently release original PO commitments.
 - New POs must select an active budget when the branch has any monthly allocation; an unconfigured branch remains visibly **unbudgeted** until HQ configures one. No bank/MoMo payout or actual purchase is implied by budget approval.
 - See `docs/purchase-order-budget-commitments.md` for enforcement scope, multi-branch rules and outstanding PO-release controls.
+
+
+### Audited PO close-out and unused-budget release
+
+- Authorized branch buyers can request final closure of an already approved purchase order with a documented reason and evidence reference. A **separate** HQ officer, neither its original author nor original approver, must approve the final release.
+- The system retains the greater of independently verified delivery value and the approved supplier payable (net of source-linked credits) **per original PO line**. Only unused purchasing authorization is released; original approvals, physical receiving records, ledger journals and budget history remain immutable.
+- Closed orders block new receiving/invoicing. Budget dashboards distinguish **original authorization**, **retained amount**, and **released amount**; posted supplier credit notes do not automatically release physically received goods.
+- No bank/MoMo payments, supplier refunds, or GL journal reversals occur when closing. See `docs/purchase-order-closeout-and-budget-release.md`.

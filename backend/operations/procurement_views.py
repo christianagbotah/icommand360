@@ -76,6 +76,10 @@ def order_data(po):
             "budget":po.budget_id,"budget_category":po.budget.category if po.budget_id else None,
             "budget_month":po.budget.period_month.isoformat() if po.budget_id else None,
             "budget_committed":f"{po.budget_committed:.2f}",
+            "budget_released":f"{po.budget_released:.2f}",
+            "budget_reserved":f"{po.budget_committed-po.budget_released:.2f}",
+            "closed_by":po.closed_by.username if po.closed_by_id else None,
+            "closed_at":po.closed_at.isoformat() if po.closed_at else None,
             "purpose":po.purpose,"status":po.status,"created_by":po.created_by.username,
             "created_at":po.created_at,"decided_by":po.decided_by.username if po.decided_by_id else None,
             "decision_note":po.decision_note,"total":f"{sum((x.total for x in items),Decimal('0')):.2f}",
@@ -120,7 +124,7 @@ def invoice_data(i, credited_total=None):
 
 def _order_qs():
     return models.PurchaseOrder.objects.select_related(
-        "branch","supplier","created_by","decided_by","budget"
+        "branch","supplier","created_by","decided_by","budget","closed_by"
     ).prefetch_related("lines__debit_account")
 
 
