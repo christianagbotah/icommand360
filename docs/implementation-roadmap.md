@@ -77,3 +77,16 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [ ] Full chart of accounts, journal engine, tax handling, period locking, bank reconciliation and accounts payable.
 - [ ] Live Hubtel/bank disbursement only after production integrations, identity verification and automated settlement checks.
 - [ ] Paginated and searchable enterprise account directory with MFA/SSO provisioning and formal account deactivation policies.
+
+
+## Company general ledger and monthly financial close
+
+- [x] Multi-tenant company chart of accounts with account type / parent validation, head-office creation and optional starter security-company account template.
+- [x] Branch-attributed journals with balanced two-sided lines, decimal money, account validation and unique company references.
+- [x] Two-person draft-to-post authority, immutable published ledger lines and reasoned reverse/void flows.
+- [x] HQ monthly accounting periods with no posting to locked periods, and no closure until pending drafts are resolved.
+- [x] Posted-only trial balance, branch operating-income summaries, HQ consolidation and CSV export.
+- [ ] Supplier management, purchase orders, goods receipts, supplier invoices, staff reimbursements and invoice matching.
+- [ ] Idempotent source event posting for verified AR, AP, invoices, receipts and payroll.
+- [ ] General ledger trial balance account opening, period close reconciliation, audited year-end roll-forward, balance sheet, cash flow and statutory reporting.
+- [ ] Multi-currency tenants and exchange-rate revaluation for markets beyond the Ghana cedi.

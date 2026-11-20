@@ -150,3 +150,46 @@ class ExpenseRequestAdmin(admin.ModelAdmin):
     def has_add_permission(self,request): return False
     def has_change_permission(self,request,obj=None): return False
     def has_delete_permission(self,request,obj=None): return False
+
+
+# Ledger is append-only through the approval API, including for platform superusers.
+# Django admin lists are audit-only so no UI can mutate posted financial history.
+@admin.register(models.LedgerAccount)
+class LedgerAccountAdmin(admin.ModelAdmin):
+    list_display = ("organisation", "code", "name", "type", "posting_allowed", "active")
+    list_filter = ("organisation", "type")
+    search_fields = ("code", "name")
+    readonly_fields = [field.name for field in models.LedgerAccount._meta.fields]
+    def has_add_permission(self, request): return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False
+
+
+@admin.register(models.AccountingPeriod)
+class AccountingPeriodAdmin(admin.ModelAdmin):
+    list_display = ("organisation", "month", "locked_at", "locked_by")
+    list_filter = ("organisation",)
+    readonly_fields = [field.name for field in models.AccountingPeriod._meta.fields]
+    def has_add_permission(self, request): return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False
+
+
+@admin.register(models.JournalEntry)
+class JournalEntryAdmin(admin.ModelAdmin):
+    list_display = ("organisation", "branch", "entry_date", "reference", "status", "created_by", "posted_by", "reversal_of")
+    list_filter = ("organisation", "status", "branch")
+    search_fields = ("reference", "description")
+    readonly_fields = [field.name for field in models.JournalEntry._meta.fields]
+    def has_add_permission(self, request): return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False
+
+
+@admin.register(models.JournalLine)
+class JournalLineAdmin(admin.ModelAdmin):
+    list_display = ("journal", "line_number", "account", "debit", "credit")
+    readonly_fields = [field.name for field in models.JournalLine._meta.fields]
+    def has_add_permission(self, request): return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False

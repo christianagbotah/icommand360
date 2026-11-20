@@ -343,3 +343,62 @@
 .access-nogrants{font-size:10px;color:#a2afb8;padding:6px 0}
 @media(max-width:1250px){.finance-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:650px){.finance-summary{gap:9px}.finance-stat{padding:13px}.finance-stat strong{font-size:17px}.finance-stat span{font-size:10px}.finance-tabs{align-items:stretch}.finance-tabs>button{padding:11px 9px}.finance-filters{width:100%;margin:6px 0 10px}.finance-filters input{flex:1}.finance-budget-list,.finance-expense-list,.access-directory{padding:10px}.finance-budget-row{padding:13px}.finance-budget-bottom{align-items:flex-start;flex-wrap:wrap}.finance-row-actions{justify-content:flex-start}.access-directory-head{padding:12px 10px 4px}.access-user-card{padding:12px}}
+
+/* General ledger: controlled posting, accounting reports and branch consolidation */
+.ledger-root{min-width:0}
+.ledger-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px}
+.ledger-kpis .finance-stat{padding:18px 20px}
+.ledger-kpis .finance-stat strong{font-size:21px}
+.ledger-tabs{align-items:center;flex-wrap:wrap}
+.ledger-tabs button{white-space:nowrap}
+.ledger-tabs .workflow-refresh{margin-left:auto}
+.ledger-report-control{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#fff;border:1px solid #e2eaee;padding:16px 19px;border-radius:11px}
+.ledger-report-control label{display:flex;align-items:center;gap:10px;color:#677f8d;font-weight:800;font-size:11px}
+.ledger-report-control input{color:#405c6b;background:#fff;border:1px solid #dce5ec;border-radius:7px;padding:8px 9px;font-size:11px;min-width:0}
+.ledger-basis{display:flex;align-items:center;gap:8px;color:#82969f;font-size:11px;line-height:1.5;margin-left:auto;max-width:460px}
+.ledger-basis svg{flex-shrink:0;color:#178f80}
+.ledger-report{overflow:hidden}
+.ledger-report .table-scroll{max-height:420px;overflow:auto}
+.ledger-report-actions{display:flex;align-items:center;gap:8px}
+.ledger-report-actions .secondary,.ledger-report .workflow-panel-top .secondary{padding:8px 12px;font-size:10px}
+.ledger-money{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ledger-total{background:#f3f8f8;font-weight:800}
+.ledger-total td{color:#253e4c;font-weight:800}
+.ledger-columns{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.ledger-form .ledger-fields-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+.ledger-form .ledger-fields-two label{min-width:0}
+.ledger-lines-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px}
+.ledger-lines-heading strong{color:#344d5d;font-size:12px}
+.ledger-lines-heading button{font-size:11px;padding:7px 10px}
+.ledger-lines{display:flex;flex-direction:column;gap:10px}
+.ledger-line{padding:14px;border-radius:10px;border:1px solid #dfe8ed;background:#fbfdfd;display:flex;flex-direction:column;gap:11px}
+.ledger-line-head{display:flex;align-items:center;justify-content:space-between;color:#9baab4;font-size:10px;letter-spacing:.7px}
+.ledger-line-head button{color:#b25e66;border:0;background:none;display:grid;place-items:center;padding:2px}
+.ledger-line .ledger-fields-two{gap:10px}
+.ledger-balance-preview{display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between;padding:13px 15px;border:1px solid #f0d7d7;background:#fef7f5;border-radius:8px;color:#ad6960;font-size:11px}
+.ledger-balance-preview strong{font-size:11px}
+.ledger-balance-preview.balanced{background:#edf8f3;color:#237f61;border-color:#d6ece0}
+.ledger-journal-list,.ledger-account-list,.ledger-period-list{padding:12px 17px;overflow-y:auto;max-height:720px}
+.ledger-journal .ledger-entry-amount{font-size:19px;font-weight:800;color:#2c5260;display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:12px}
+.ledger-entry-amount span{font-size:10px;font-weight:500;color:#8fa1ae}
+.ledger-journal-lines{display:flex;flex-direction:column;gap:0;border-radius:8px;border:1px solid #e4ebee;overflow:hidden;margin-top:10px}
+.ledger-journal-lines>div{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:11px;padding:10px;background:#f8fbfc;border-bottom:1px solid #e4ebee;font-size:10px;color:#607888}
+.ledger-journal-lines>div:last-child{border-bottom:0}
+.ledger-journal-lines>div span:nth-child(n+2){white-space:nowrap;font-variant-numeric:tabular-nums}
+.ledger-entry-actions{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:11px}
+.ledger-entry-actions button{border:1px solid #d8e9e4;border-radius:7px;color:#0e827d;background:#f0f8f6;padding:8px 10px;display:flex;align-items:center;gap:6px;font-size:10px;font-weight:800}
+.ledger-entry-actions button:last-child:not(:first-child){color:#a76b66;background:#fff5f3;border-color:#f2e1de}
+.ledger-account{display:flex;align-items:center;gap:12px;padding:14px 8px;border-bottom:1px solid #edf2f3}
+.ledger-account>strong{color:#176c70;font-size:11px;min-width:50px}
+.ledger-account>div{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.ledger-account>div strong{font-size:11px;color:#304a5d}
+.ledger-account>div small{font-size:10px;color:#9aaaae}
+.ledger-account>.workflow-status{flex-shrink:0}
+.ledger-period{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ledger-period>div{display:flex;align-items:center;gap:13px;min-width:0}
+.ledger-period>div>strong{font-size:13px;color:#365464}
+.ledger-period>p{font-size:11px;color:#849ba5;flex:1}
+.ledger-period .secondary{font-size:10px;white-space:nowrap;padding:9px 12px}
+@media(max-width:1150px){.ledger-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ledger-columns{grid-template-columns:1fr}}
+@media(max-width:700px){.ledger-kpis{gap:8px}.ledger-kpis .finance-stat{padding:13px}.ledger-kpis .finance-stat strong{font-size:16px}.ledger-kpis .finance-stat span{font-size:10px}.ledger-report-control{padding:13px;gap:8px}.ledger-report-control label{flex:1;flex-wrap:wrap;gap:6px}.ledger-report-control input{width:100%}.ledger-basis{margin-left:0;max-width:none}.ledger-tabs{gap:0}.ledger-tabs>button{font-size:10px;padding:10px 9px}.ledger-tabs .workflow-refresh{margin:0}.ledger-form .ledger-fields-two{grid-template-columns:1fr 1fr}.ledger-report .workflow-panel-top{align-items:flex-start}.ledger-report-actions{flex-wrap:wrap;justify-content:flex-end}.ledger-journal-list,.ledger-account-list,.ledger-period-list{padding:8px 12px}.ledger-journal-lines>div{grid-template-columns:1fr 1fr}.ledger-journal-lines>div span:first-child{grid-column:span 2}.ledger-entry-amount{font-size:16px}}
+@media(max-width:390px){.ledger-kpis .finance-stat strong{font-size:14px}.ledger-tabs>button{padding:9px 7px}.ledger-form .ledger-fields-two{grid-template-columns:1fr}}

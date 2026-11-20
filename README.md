@@ -94,3 +94,12 @@ See `docs/architecture.md`, `docs/branch-operations.md`, `docs/branch-workflows.
 - HQ can provision additional branch-scoped roles to **existing tenant-associated accounts** and revoke branch grants through a separate audited screen. This does not expose global users or allow administrators to alter their own privileges.
 - Monthly operating budgets are branch/category-specific. HQ sets/adjusts/freeze limits; branches submit spending requests; independent HQ approval checks remaining budget capacity with row locks; external settlement is separately recorded with a unique reference.
 - These controls are **operational approval workflows**, not general-ledger accounting or bank/Hubtel disbursement. See `docs/branch-finance-access.md` for the data model, permissions and pending production gates.
+
+
+### Head-office general ledger foundation
+
+- A tenant-scoped **double-entry ledger** is now implemented with company chart of accounts, a safe additive starter security-company chart, branch-specific journal drafts and independently authorized posting.
+- HQ controls accounting periods and irreversible month locking; post-publication journal mutations are disallowed. Reversals generate equal and opposite correction journals with immutable historical records.
+- Trial balance and period income statement consolidate posted balances across branches or filter to an authorized operating branch; CSV reports display Ghana cedis (₵).
+- Source transactions from invoices, expenses, payroll and bank receipts **are not automatically posted** until mapping, idempotency, reconciliation and statutory accounting gates are completed.
+- See `docs/general-ledger.md` for permissions, protected APIs and a clear list of production limitations.

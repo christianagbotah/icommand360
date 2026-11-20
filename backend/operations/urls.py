@@ -1,6 +1,6 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
-from . import views, branding_views, branch_reports, transfer_views, invitation_views, access_management, finance_views
+from . import views, branding_views, branch_reports, transfer_views, invitation_views, access_management, finance_views, ledger_views
 
 router = DefaultRouter()
 for prefix, viewset in [
@@ -21,6 +21,16 @@ for prefix, viewset in [
     router.register(prefix, viewset, basename=prefix)
 
 urlpatterns = [
+    path("ledger-accounts/", ledger_views.accounts),
+    path("ledger-accounts/starter/", ledger_views.seed_accounts),
+    path("ledger-periods/", ledger_views.periods),
+    path("ledger-periods/<int:pk>/lock/", ledger_views.lock_period),
+    path("ledger-journals/", ledger_views.journals),
+    path("ledger-journals/<int:pk>/post/", ledger_views.post_journal),
+    path("ledger-journals/<int:pk>/void/", ledger_views.void_journal),
+    path("ledger-journals/<int:pk>/reverse/", ledger_views.reverse_journal),
+    path("ledger-trial-balance/", ledger_views.trial_balance),
+    path("ledger-income-statement/", ledger_views.income_statement),
     path("branch-users/", access_management.branch_users),
     path("branch-user-access/", access_management.grant_branch_access),
     path("branch-user-access/<int:pk>/", access_management.revoke_branch_access),
