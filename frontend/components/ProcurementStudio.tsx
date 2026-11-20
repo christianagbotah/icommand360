@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import SupplierCreditsStudio from "./SupplierCreditsStudio";
 import PurchaseOrderClosuresStudio from "./PurchaseOrderClosuresStudio";
+import SupplierPaymentPlansStudio from "./SupplierPaymentPlansStudio";
 import {
   ArrowRight, BadgeCheck, Boxes, Building2, Check, CheckCircle2, ChevronDown,
   CircleAlert, ClipboardCheck, FileCheck2, FileText, LockKeyhole, PackageCheck,
@@ -44,7 +45,7 @@ async function api<T>(path:string,init?:RequestInit):Promise<T>{
 function labelStatus(status:string){return status.replaceAll("_"," ").replace(/^./,c=>c.toUpperCase())}
 
 export default function ProcurementStudio({organisationId,branchId,branches,username,canHQ,canBuy,canReceive,canFinance}:Props){
-  const [tab,setTab]=useState<"orders"|"receipts"|"invoices"|"suppliers"|"credits"|"aging"|"closures">("orders");
+  const [tab,setTab]=useState<"orders"|"receipts"|"invoices"|"suppliers"|"credits"|"aging"|"closures"|"payment_plans">("orders");
   const [suppliers,setSuppliers]=useState<Supplier[]>([]);
   const [orders,setOrders]=useState<Order[]>([]);
   const [budgets,setBudgets]=useState<Budget[]>([]);
@@ -215,9 +216,10 @@ export default function ProcurementStudio({organisationId,branchId,branches,user
     <div className="studio-tabs procurement-tabs">
       {([["orders","Purchase orders",ShoppingCart],["receipts","Goods & services received",PackageCheck],
         ["invoices","Supplier invoices",Receipt],["credits","Supplier credit notes",FileMinus2],
-        ["aging","Payables ageing",Clock3],["closures","PO closures",ClipboardCheck],
+        ["aging","Payables ageing",Clock3],["payment_plans","Payment plans",Wallet],
+        ["closures","PO closures",ClipboardCheck],
         ["suppliers","Supplier directory",Building2]] as const).filter(([name])=>
-        !["invoices","credits","aging"].includes(name)||canFinance).map(([name,label,Icon])=>
+        !["invoices","credits","aging","payment_plans"].includes(name)||canFinance).map(([name,label,Icon])=>
         <button key={name} className={tab===name?"selected":""} onClick={()=>setTab(name)}><Icon size={16}/>{label}</button>)}
       <button className="procurement-refresh" type="button" onClick={()=>reload()} title="Refresh records"><RefreshCw size={16}/>{loading?"Loading…":"Refresh"}</button>
     </div>
@@ -226,6 +228,9 @@ export default function ProcurementStudio({organisationId,branchId,branches,user
     {tab==="closures"&&
       <PurchaseOrderClosuresStudio organisationId={organisationId} branchId={branchId}
         username={username} canHQ={canHQ} canBuy={canBuy} onChanged={()=>void reload()}/>}
+    {tab==="payment_plans"&&canFinance&&
+      <SupplierPaymentPlansStudio organisationId={organisationId} branchId={branchId}
+        username={username} canHQ={canHQ} canFinance={canFinance} onChanged={()=>void reload()}/>}
     {(tab==="credits"||tab==="aging")&&canFinance&&
       <SupplierCreditsStudio organisationId={organisationId} branchId={branchId} username={username}
         view={tab} canHQ={canHQ} onChanged={()=>void reload()}/>}

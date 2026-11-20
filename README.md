@@ -135,3 +135,10 @@ See `docs/architecture.md`, `docs/branch-operations.md`, `docs/branch-workflows.
 - The system retains the greater of independently verified delivery value and the approved supplier payable (net of source-linked credits) **per original PO line**. Only unused purchasing authorization is released; original approvals, physical receiving records, ledger journals and budget history remain immutable.
 - Closed orders block new receiving; late supplier invoices may still be posted strictly against previously verified deliveries and PO prices. Budget dashboards distinguish **original authorization**, **retained amount**, and **released amount**; posted supplier credit notes do not automatically release physically received goods.
 - No bank/MoMo payments, supplier refunds, or GL journal reversals occur when closing. See `docs/purchase-order-closeout-and-budget-release.md`.
+
+### Source-linked supplier payment instructions (no fund movement)
+
+- Finance may prepare invoice-by-invoice remittance plans, requiring independent HQ approval and supplier/branch/organisation isolation. A plan reserves only *future scheduling capacity*, not cash or a GL settlement.
+- The same invoice cannot be overallocated across two approved instructions. Subsequent supplier credit notes automatically invalidate approved plans that exceed the revised AP balance.
+- The audited UI appears under **Purchasing & Payables → Payment plans**, with clear **NOT PAID** states. Unpaid supplier ageing remains unchanged until an independently evidenced and posted payment workflow is developed.
+- Details: `docs/supplier-remittance-plans.md`. This capability is private staging only.

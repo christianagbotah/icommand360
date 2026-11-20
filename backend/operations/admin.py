@@ -295,3 +295,23 @@ class PurchaseOrderClosureAuditAdmin(admin.ModelAdmin):
     def has_add_permission(self, request): return False
     def has_change_permission(self, request, obj=None): return False
     def has_delete_permission(self, request, obj=None): return False
+
+
+@admin.register(models.SupplierPaymentPlan)
+class SupplierPaymentPlanAuditAdmin(admin.ModelAdmin):
+    list_display = ("reference","organisation","branch","supplier","channel","status","planned_date","submitted_by","decided_by")
+    list_filter = ("organisation","branch","status","channel")
+    search_fields = ("reference","supplier__name")
+    readonly_fields = [field.name for field in models.SupplierPaymentPlan._meta.fields]
+    def has_add_permission(self,request): return False
+    def has_change_permission(self,request,obj=None): return False
+    def has_delete_permission(self,request,obj=None): return False
+
+
+@admin.register(models.SupplierPaymentAllocation)
+class SupplierPaymentAllocationAuditAdmin(admin.ModelAdmin):
+    list_display = ("plan","invoice","amount")
+    readonly_fields = [field.name for field in models.SupplierPaymentAllocation._meta.fields]
+    def has_add_permission(self,request): return False
+    def has_change_permission(self,request,obj=None): return False
+    def has_delete_permission(self,request,obj=None): return False

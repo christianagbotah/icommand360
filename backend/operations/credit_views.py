@@ -272,6 +272,38 @@ def credit_decision(request, pk):
         credit.decision_note = reason
         credit.save(update_fields=["status", "journal", "decided_by", "decided_at", "decision_note"])
         audit(credit.organisation_id, request.user, decision, "SupplierCreditNote", credit.pk, changes)
+        if decision == "approve":
+            # Approved supplier-payment *instructions* are not cash settlements.
+            # If a source credit reduces the liability below its scheduled
+            # amount, withdraw conflicting instruction approvals atomically and
+            # require finance to prepare an entirely new, accurate plan.
+            gross = sum((
+                line.total for line in credit.invoice.lines.select_related("order_line").all()
+            ), ZERO)
+            credited = models.SupplierCreditLine.objects.filter(
+                invoice_line__invoice=credit.invoice, note__status="approved"
+            ).aggregate(total=Sum("posted_amount"))["total"] or ZERO
+            planned = models.SupplierPaymentAllocation.objects.filter(
+                invoice=credit.invoice, plan__status="approved"
+            ).aggregate(total=Sum("amount"))["total"] or ZERO
+            remaining = gross - credited
+            if remaining < ZERO:
+                raise ValidationError({"ledger": "Credit correction exceeded original supplier payable."})
+            if planned > remaining:
+                affected = list(models.SupplierPaymentPlan.objects.filter(
+                    status="approved", allocations__invoice=credit.invoice
+                ).distinct().values_list("pk", flat=True))
+                models.SupplierPaymentPlan.objects.filter(
+                    pk__in=affected
+                ).update(status="requires_review")
+                for plan_id in affected:
+                    audit(credit.organisation_id, request.user, "invalidate", "SupplierPaymentPlan", plan_id, {
+                        "supplier_credit_id": credit.pk,
+                        "invoice_id": credit.invoice_id,
+                        "remaining_payable": f"{remaining:.2f}",
+                        "approved_plan_total_before_invalidation": f"{planned:.2f}",
+                        "reason": "Source supplier credit changed AP liability; no external payment occurred"
+                    })
     return Response(credit_data(_credit_queryset().get(pk=pk)))
 
 
@@ -279,8 +311,9 @@ def credit_decision(request, pk):
 def payable_aging(request):
     """Unpaid supplier AP invoice balances, net of posted credit notes.
 
-    No payment allocations exist in this milestone. As-of balances include
-    invoices/credits whose journal posting dates are on or before cutoff.
+    Supplier payment *plans* are not cash payments. As-of unpaid balances
+    continue to show posted AP invoices net of approved credit notes only,
+    regardless of planned or approved remittance instructions.
     """
     visible = scoped_rows(request, models.SupplierInvoice, request.query_params, FINANCE_ROLES)
     cutoff = day(request.query_params.get("as_of", timezone.localdate().isoformat()), "as_of")
@@ -326,7 +359,7 @@ def payable_aging(request):
         })
     return Response({
         "organisation": integer(request.query_params.get("organisation"), "organisation"),
-        "as_of": cutoff.isoformat(), "basis": "posted_supplier_ap_less_posted_credits_no_payments",
+        "as_of": cutoff.isoformat(),  "basis": "posted_supplier_ap_less_posted_credits_no_payments",
         "currency": "GHS",  # code for integrations; UI uses ₵
         "invoices": rows,
         "totals": {**{key: f"{value:.2f}" for key, value in summary.items()},

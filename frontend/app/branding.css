@@ -516,3 +516,16 @@
 .purchase-closure-studio .proc-actions button{display:inline-flex;align-items:center;gap:7px}
 .purchase-closure-studio .proc-credit-metric strong{font-variant-numeric:tabular-nums}
 @media(max-width:700px){.proc-close-breakdown{padding:11px}.proc-close-line span{max-width:100%}}
+
+/* Source-invoice supplier remittance instructions. These never imply payment execution. */
+.payment-plan-studio .proc-credit-header strong{font-weight:800}
+.payment-plan-invoices{display:grid;gap:9px;max-height:420px;overflow:auto;padding:4px 1px}
+.payment-plan-invoice{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid #d9e6e3;background:#f8fbfa;border-radius:11px}
+.payment-plan-invoice>div{flex:1;min-width:0;display:grid;gap:4px}
+.payment-plan-invoice strong{font-size:13px;color:#234d49;overflow-wrap:anywhere}
+.payment-plan-invoice small{color:#6b8580;font-size:11px;line-height:1.4}
+.payment-plan-invoice label{display:grid;gap:6px;min-width:136px;max-width:182px;font-size:11px;color:#537c71}
+.payment-plan-invoice input{width:100%;min-width:0;max-width:100%;padding:9px 10px;border-radius:8px;background:#fff;border:1px solid #cbdcd6;color:#1a3935}
+.payment-plan-studio .proc-card p{overflow-wrap:anywhere}
+.payment-plan-studio .proc-audit{overflow-wrap:anywhere}
+@media(max-width:700px){.payment-plan-invoice{align-items:stretch;flex-direction:column;gap:9px}.payment-plan-invoice label{max-width:none;min-width:0}.payment-plan-studio .proc-actions{flex-wrap:wrap}}

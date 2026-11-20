@@ -136,3 +136,13 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Live branch budget reporting and purchasing workspace show original, retained and released PO values without double-counting supplier invoice accruals.
 - [ ] Signed evidence file upload, physical inventory returns, PO variation/carry-forward and exceptional correction with dual accounting review.
 - [ ] Supplier payments and bank reconciliation, independent UAT and production security signoff.
+
+## Supplier payment instruction and AP allocation controls
+
+- [x] Multi-invoice, same-supplier and same-branch payment plans tied to posted AP and independently approved by HQ.
+- [x] Source-PO-serialized invoice capacity checks protect against two concurrent approvals overscheduling the same payable.
+- [x] Source supplier credits invalidate only the payment instructions that have become overallocated; preserve the source credit and accrual journals.
+- [x] Finance-only, responsive payment-plans UI with pending/approved/rejected/cancelled/requires-review states and explicit NOT PAID disclosure.
+- [x] Preserve factual supplier-payables ageing and prohibit bank/ledger paid status until independently evidenced settlement.
+- [ ] Real external bank/MoMo transaction reference matching, statement import, balanced cash/AP journal posting, and payment reconciliation under separate independent controls.
+- [ ] Evidence attachment storage and tamper-evident audit verification for authorized payments.
