@@ -1,6 +1,6 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
-from . import views, branding_views, branch_reports, transfer_views, invitation_views, access_management, finance_views, ledger_views, procurement_views
+from . import views, branding_views, branch_reports, transfer_views, invitation_views, access_management, finance_views, ledger_views, procurement_views, credit_views
 
 router = DefaultRouter()
 for prefix, viewset in [
@@ -21,6 +21,9 @@ for prefix, viewset in [
     router.register(prefix, viewset, basename=prefix)
 
 urlpatterns = [
+    path("supplier-credits/", credit_views.credit_notes),
+    path("supplier-credits/<int:pk>/decision/", credit_views.credit_decision),
+    path("supplier-payables-aging/", credit_views.payable_aging),
     path("procurement-accounts/", procurement_views.procurement_accounts),
     path("suppliers/", procurement_views.suppliers),
     path("suppliers/<int:pk>/", procurement_views.supplier_detail),

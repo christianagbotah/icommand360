@@ -90,8 +90,14 @@ def receipt_data(r):
             } for x in items]}
 
 
-def invoice_data(i):
+def invoice_data(i, credited_total=None):
     items=list(i.lines.all())
+    credits=credited_total
+    if credits is None:
+        credits=models.SupplierCreditLine.objects.filter(
+            note__invoice=i,note__status="approved"
+        ).aggregate(total=Sum("posted_amount"))["total"] or Decimal("0")
+    gross=sum((item.total for item in items),Decimal("0"))
     return {"id":i.pk,"organisation":i.organisation_id,"branch":i.branch_id,"branch_name":i.branch.name,
             "supplier":i.supplier_id,"supplier_name":i.supplier.name,
             "order":i.order_id,"order_number":i.order.number,
@@ -99,9 +105,10 @@ def invoice_data(i):
             "invoice_date":i.invoice_date,"due_date":i.due_date,"status":i.status,
             "submitted_by":i.submitted_by.username,"decided_by":i.decided_by.username if i.decided_by_id else None,
             "journal":i.journal_id,"decision_note":i.decision_note,
-            "total":f"{sum((x.total for x in items),Decimal('0')):.2f}",
+            "total":f"{gross:.2f}", "credited_total":f"{credits:.2f}",
+            "net_payable":f"{gross-credits:.2f}",
             "lines":[{
-                "order_line":x.order_line_id,"description":x.order_line.description,"quantity":f"{x.quantity:.3f}",
+                "id":x.pk,"order_line":x.order_line_id,"description":x.order_line.description,"quantity":f"{x.quantity:.3f}",
                 "unit":x.order_line.unit,"unit_price":f"{x.order_line.unit_price:.2f}",
                 "total":f"{x.total:.2f}","debit_account":x.order_line.debit_account_id,
             } for x in items]}
@@ -299,7 +306,14 @@ def goods_receipt_decision(request,pk):
 def supplier_invoices(request):
     if request.method=="GET":
         qs=scoped_rows(request,models.SupplierInvoice,request.query_params,FINANCE)
-        return Response([invoice_data(x) for x in _invoice_qs().filter(pk__in=qs.values("pk"))[:200]])
+        records=list(_invoice_qs().filter(pk__in=qs.values("pk"))[:200])
+        # One grouped AP-credit query prevents per-invoice aggregate queries.
+        total_rows=models.SupplierCreditLine.objects.filter(
+            note__invoice_id__in=[record.pk for record in records],
+            note__status="approved"
+        ).values("note__invoice_id").annotate(total=Sum("posted_amount"))
+        credits={row["note__invoice_id"]:row["total"] for row in total_rows}
+        return Response([invoice_data(record,credits.get(record.pk,Decimal("0"))) for record in records])
     po_id=integer(request.data.get("order"),"order")
     raw=_line_input(request.data.get("lines"),"lines")
     with transaction.atomic():
@@ -392,11 +406,17 @@ def supplier_invoice_decision(request,pk):
                 accepted=models.GoodsReceiptLine.objects.filter(
                     order_line=item.order_line,receipt__status="verified"
                 ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
-                already=models.SupplierInvoiceLine.objects.filter(
+                approved_invoices=models.SupplierInvoiceLine.objects.filter(
                     order_line=item.order_line,invoice__status="approved"
                 ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
-                if item.quantity+already>accepted:
-                    raise ValidationError({"match":f"Three-way match failed: line {item.order_line.line_number} has {accepted-already:.3f} received but unbilled, invoice requests {item.quantity:.3f}."})
+                approved_credits=models.SupplierCreditLine.objects.filter(
+                    invoice_line__order_line=item.order_line,note__status="approved"
+                ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+                consumed=approved_invoices-approved_credits
+                if consumed<0:
+                    raise ValidationError({"match":"AP source reconciliation failed: credited quantity exceeds approved billing."})
+                if item.quantity+consumed>accepted:
+                    raise ValidationError({"match":f"Three-way match failed: line {item.order_line.line_number} has {accepted-consumed:.3f} received but unbilled, invoice requests {item.quantity:.3f}."})
                 debit_account=item.order_line.debit_account
                 if debit_account.organisation_id!=po.organisation_id or not debit_account.active or not debit_account.posting_allowed or debit_account.type not in ("asset","expense"):
                     raise ValidationError({"account":"PO debit account is not an active asset or expense posting account."})

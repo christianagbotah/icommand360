@@ -103,3 +103,15 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [ ] Supplier credit notes, invoice corrections, tax invoices, return-to-vendor workflows.
 - [ ] Verified supplier payments and bank reconciliations; supplier ageing and AP statement.
 - [ ] Production evidence attachments, bulk imports and browser-based operating UAT.
+
+
+## Source-linked supplier credits and AP ageing
+
+- [x] Tenant/branch scoped supplier billing-quantity credits with independent head-office decision, audit events and original invoice retention.
+- [x] Exactly-once AP-reducing journal entry, preserving original asset/expense and liability accounts with immutable double-entry financial history.
+- [x] Credit-aware PO three-way matching so corrected supplier invoices can reuse credited (previously verified) billing quantities without duplicating liabilities.
+- [x] Open-period posting requirements, locked-period safety, over-credit limits and protection against generic reversing of both source-linked AP invoice and credit journals.
+- [x] Cutoff-date supplier payables ageing and branch/consolidated overdue amounts net of posted credits, CSV download and accurate no-bank-payment disclaimers.
+- [ ] Supplier tax credit notes, VAT/withholding reconciliation, inventory return/inspection and price-only credits.
+- [ ] Verified bank disbursement allocation to payables and bank statement reconciliation.
+- [ ] Purchase-order budget reservations, three-way-match evidence uploads and approval delegations.

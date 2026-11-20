@@ -261,3 +261,25 @@ class SupplierInvoiceLineAuditAdmin(admin.ModelAdmin):
     def has_add_permission(self,request): return False
     def has_change_permission(self,request,obj=None): return False
     def has_delete_permission(self,request,obj=None): return False
+
+
+@admin.register(models.SupplierCreditNote)
+class SupplierCreditNoteAuditAdmin(admin.ModelAdmin):
+    """Financial corrections are sourced/approved through audited APIs, never edited here."""
+    list_display = ("supplier_credit_number", "organisation", "branch", "supplier", "invoice",
+                    "status", "journal", "submitted_by", "decided_by")
+    list_filter = ("organisation", "status", "branch")
+    search_fields = ("supplier_credit_number", "invoice__supplier_invoice_number")
+    readonly_fields = [field.name for field in models.SupplierCreditNote._meta.fields]
+    def has_add_permission(self, request): return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False
+
+
+@admin.register(models.SupplierCreditLine)
+class SupplierCreditLineAuditAdmin(admin.ModelAdmin):
+    list_display = ("note", "invoice_line", "quantity", "posted_amount")
+    readonly_fields = [field.name for field in models.SupplierCreditLine._meta.fields]
+    def has_add_permission(self, request): return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False

@@ -111,3 +111,12 @@ See `docs/architecture.md`, `docs/branch-operations.md`, `docs/branch-workflows.
 - HQ finance invoice authorization checks cumulative verified receipts and previously approved invoice allocations, then creates exactly one balanced, immutable `JournalEntry` linked to the supplier invoice: debit the selected expense/asset codes; credit the approved company accounts-payable liability account. Repeated authorization cannot double-post.
 - The workflow accrues a **payable**; it never disburses a bank/MoMo payment, assumes tax treatment, or marks a supplier paid. Approved supplier journals cannot be manually reversed until controlled credit-note processing is implemented.
 - See `docs/procurement-and-payables.md` for permissions, constraints, scope and remaining production gates.
+
+
+### Source-linked supplier credit notes and unpaid AP ageing
+
+- Supplier-issued **quantity correction credit notes** may be proposed by authorized finance users against approved supplier invoices. A separate HQ finance officer independently approves or rejects each one.
+- Posted credit notes create an immutable **balanced liability reduction**: debit original accounts payable, credit original expense/asset cost lines, linked to the source note. Original invoice and journal remain intact.
+- Matching protects against double credit and restores only the billing allocation of credited quantities for corrected supplier invoice re-issue. No inventory return, price-only concession, tax credit or cash refund is implied.
+- Payables ageing presents accrued supplier invoice balances **net of posted credits**, sliced by branch and due-date category, with CSV export. Until payment allocations and bank reconciliation exist, these are *unsettled accounting accruals*, not verified unpaid balances.
+- See `docs/supplier-credits-and-ap-aging.md` for controls and remaining finance production work.

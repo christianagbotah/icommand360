@@ -1,9 +1,10 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import SupplierCreditsStudio from "./SupplierCreditsStudio";
 import {
   ArrowRight, BadgeCheck, Boxes, Building2, Check, CheckCircle2, ChevronDown,
   CircleAlert, ClipboardCheck, FileCheck2, FileText, LockKeyhole, PackageCheck,
-  Plus, Receipt, RefreshCw, ShieldCheck, ShoppingCart, Truck, Wallet, X,
+  Plus, Receipt, RefreshCw, ShieldCheck, ShoppingCart, Truck, Wallet, X, FileMinus2, Clock3,
 } from "lucide-react";
 
 type Branch={id:number;name:string;status:string;is_head_office:boolean};
@@ -13,10 +14,10 @@ type POLine={id:number;line_number:number;description:string;unit:string;quantit
 type Order={id:number;organisation:number;branch:number;branch_name:string;supplier:number;supplier_name:string;number:string;purpose:string;status:string;created_by:string;created_at:string;decided_by:string|null;decision_note:string;total:string;lines:POLine[]};
 type ReceiptLine={order_line:number;description:string;quantity:string;unit:string};
 type Delivery={id:number;organisation:number;branch:number;branch_name:string;order:number;order_number:string;number:string;status:string;received_on:string;notes:string;received_by:string;verified_by:string|null;decision_note:string;lines:ReceiptLine[]};
-type InvoiceLine={order_line:number;description:string;quantity:string;unit:string;unit_price:string;total:string;debit_account:number};
+type InvoiceLine={id:number;order_line:number;description:string;quantity:string;unit:string;unit_price:string;total:string;debit_account:number};
 type Invoice={id:number;organisation:number;branch:number;branch_name:string;supplier:number;supplier_name:string;order:number;order_number:string;
   supplier_invoice_number:string;invoice_date:string;due_date:string;status:string;submitted_by:string;decided_by:string|null;journal:number|null;
-  decision_note:string;total:string;lines:InvoiceLine[]};
+  decision_note:string;total:string;credited_total:string;net_payable:string;lines:InvoiceLine[]};
 type Props={organisationId:number;branchId:number|null;branches:Branch[];username:string;
   canHQ:boolean;canBuy:boolean;canReceive:boolean;canFinance:boolean};
 type Decision={kind:"po";id:number;action:"approve"|"reject"|"cancel";label:string}|{kind:"receipt";id:number;action:"verify"|"reject";label:string}|{kind:"invoice";id:number;action:"approve"|"reject";label:string};
@@ -40,7 +41,7 @@ async function api<T>(path:string,init?:RequestInit):Promise<T>{
 function labelStatus(status:string){return status.replaceAll("_"," ").replace(/^./,c=>c.toUpperCase())}
 
 export default function ProcurementStudio({organisationId,branchId,branches,username,canHQ,canBuy,canReceive,canFinance}:Props){
-  const [tab,setTab]=useState<"orders"|"receipts"|"invoices"|"suppliers">("orders");
+  const [tab,setTab]=useState<"orders"|"receipts"|"invoices"|"suppliers"|"credits"|"aging">("orders");
   const [suppliers,setSuppliers]=useState<Supplier[]>([]);
   const [orders,setOrders]=useState<Order[]>([]);
   const [receipts,setReceipts]=useState<Delivery[]>([]);
@@ -201,13 +202,17 @@ export default function ProcurementStudio({organisationId,branchId,branches,user
     </div>
     <div className="studio-tabs procurement-tabs">
       {([["orders","Purchase orders",ShoppingCart],["receipts","Goods & services received",PackageCheck],
-        ["invoices","Supplier invoices",Receipt],["suppliers","Supplier directory",Building2]] as const).filter(([name])=>
-        name!=="invoices"||canFinance).map(([name,label,Icon])=>
+        ["invoices","Supplier invoices",Receipt],["credits","Supplier credit notes",FileMinus2],
+        ["aging","Payables ageing",Clock3],["suppliers","Supplier directory",Building2]] as const).filter(([name])=>
+        !["invoices","credits","aging"].includes(name)||canFinance).map(([name,label,Icon])=>
         <button key={name} className={tab===name?"selected":""} onClick={()=>setTab(name)}><Icon size={16}/>{label}</button>)}
       <button className="procurement-refresh" type="button" onClick={()=>reload()} title="Refresh records"><RefreshCw size={16}/>{loading?"Loading…":"Refresh"}</button>
     </div>
     {error&&<div className="form-error workflow-note"><CircleAlert size={17}/>{error}</div>}
     {success&&<div className="studio-success workflow-note"><CheckCircle2 size={17}/>{success}</div>}
+    {(tab==="credits"||tab==="aging")&&canFinance&&
+      <SupplierCreditsStudio organisationId={organisationId} branchId={branchId} username={username}
+        view={tab} canHQ={canHQ} onChanged={()=>void reload()}/>}
     {tab==="suppliers"&&<div className="workflow-columns">
       <section className="panel workflow-panel">
         <div className="workflow-panel-top"><h3><Plus size={19}/>{editingSupplier?"Edit company supplier":"Register company supplier"}</h3><span>HQ ADMINISTRATION</span></div>
@@ -334,7 +339,9 @@ export default function ProcurementStudio({organisationId,branchId,branches,user
           <div className="proc-card-head"><strong>{i.supplier_invoice_number}</strong><span className={`workflow-status ${i.status==="approved"?"approved":i.status==="pending"?"pending":"rejected"}`}>{labelStatus(i.status)}</span></div>
           <small>{i.supplier_name} · PO {i.order_number} · {i.branch_name}</small>
           <div className="proc-card-detail">Supplier invoice {i.invoice_date} · Due {i.due_date} · Submitted by {i.submitted_by}</div>
-          <div className="proc-price"><strong>{money(i.total)}</strong><button type="button" onClick={()=>setExpanded(expanded===`inv${i.id}`?null:`inv${i.id}`)}><ChevronDown size={15}/> {i.lines.length} lines</button></div>
+          <div className="proc-price"><strong>{money(i.status==="approved"?i.net_payable:i.total)}</strong><button type="button" onClick={()=>setExpanded(expanded===`inv${i.id}`?null:`inv${i.id}`)}><ChevronDown size={15}/> {i.lines.length} lines</button></div>
+          {i.status==="approved"&&Number(i.credited_total)>0&&<div className="proc-audit">
+            Original {money(i.total)} · Credited {money(i.credited_total)} · Net payable {money(i.net_payable)}</div>}
           {expanded===`inv${i.id}`&&<div className="proc-detail-lines">{i.lines.map(l=><div key={l.order_line}><span>{l.description} · {l.quantity} {l.unit}</span><strong>{money(l.total)}</strong></div>)}</div>}
           {i.status==="pending"&&canHQ&&i.submitted_by!==username&&<div className="proc-actions">
             <button onClick={()=>openDecision("invoice",i.id,"approve",i.supplier_invoice_number)}><BadgeCheck size={14}/> Match & post AP</button>

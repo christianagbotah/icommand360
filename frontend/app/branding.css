@@ -451,3 +451,42 @@
 @media(max-width:1250px){.procurement-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){.procurement-stats{gap:8px}.procurement-stat{padding:12px 10px;grid-template-columns:31px minmax(0,1fr);column-gap:9px}.procurement-stat-icon{width:31px;height:31px}.procurement-stat-icon svg{width:16px}.procurement-stat>span:nth-child(2){font-size:10px}.procurement-stat>strong{font-size:18px}.procurement-tabs{gap:0}.procurement-tabs>button{font-size:10px;padding:11px 8px}.procurement-tabs .procurement-refresh{margin-left:0}.proc-list{padding:9px}.proc-card{padding:12px}.proc-form-grid{grid-template-columns:1fr 1fr}.proc-form-grid.proc-qty-grid{grid-template-columns:1fr 1fr}.proc-form-grid.proc-qty-grid label:last-child{grid-column:span 2}.proc-card-head>strong{font-size:12px}.proc-detail-lines>div{flex-wrap:wrap}}
 @media(max-width:380px){.proc-form-grid{grid-template-columns:1fr}.proc-form-grid.proc-qty-grid{grid-template-columns:1fr}.proc-form-grid.proc-qty-grid label:last-child{grid-column:span 1}.proc-order-total strong{font-size:14px}}
+
+/* Supplier credit notes, source-linked AP correction and responsive payable ageing */
+.supplier-credit-studio{display:flex;flex-direction:column;gap:14px;min-width:0}
+.proc-credit-header{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;background:#fff;border:1px solid #e2e9ee;border-radius:12px;padding:17px 20px}
+.proc-credit-header h3{font-size:15px;font-weight:800;color:#294655;margin:0 0 6px}
+.proc-credit-header p{font-size:11px;line-height:1.65;color:#758c98;max-width:750px}
+.proc-credit-refresh{display:flex;align-items:center;gap:6px;flex-shrink:0;font-size:10px;padding:9px 12px}
+.proc-credit-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.proc-credit-metric{display:flex;flex-direction:column;gap:9px;padding:16px;background:#fff;border:1px solid #e3eaf0;border-radius:10px}
+.proc-credit-metric span{font-size:11px;color:#8799a5;font-weight:650}
+.proc-credit-metric strong{font-size:21px;font-weight:900;color:#345866;line-height:1.25}
+.proc-credit-studio .proc-price span{color:#849aa5;font-size:10px}
+.proc-match-editor small{color:#8a9da8;font-size:10px;line-height:1.65}
+.proc-aging-control{display:flex;align-items:center;flex-wrap:wrap;gap:12px;background:#fff;border:1px solid #e0e9ee;padding:14px 17px;border-radius:10px}
+.proc-aging-control>label{display:flex;align-items:center;gap:9px;font-size:11px;font-weight:800;color:#69838e}
+.proc-aging-control input{background:#fff;border:1px solid #dce6e8;border-radius:7px;padding:9px;font-size:11px;color:#435f6c}
+.proc-aging-control>span{display:flex;align-items:center;gap:7px;font-size:10px;color:#8199a6;line-height:1.55;flex:1}
+.proc-aging-control>span svg{color:#3c8c81;flex-shrink:0}
+.proc-aging-control button{font-size:10px;padding:9px 12px;white-space:nowrap}
+.proc-aging-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.proc-aging-kpis>div,.proc-aging-kpis>button{display:flex;flex-direction:column;text-align:left;gap:8px;min-width:0;border:1px solid #e0e9ed;border-radius:10px;background:#fff;padding:15px}
+.proc-aging-kpis>div{grid-column:span 1;background:#e8f6f2;border-color:#daebe6}
+.proc-aging-kpis span{font-size:10px;color:#8298a3;font-weight:800}
+.proc-aging-kpis strong{font-size:18px;color:#345562;font-weight:850;letter-spacing:-.3px}
+.proc-aging-kpis small{font-size:9px;color:#659287}
+.proc-aging-kpis>button.active{border-color:#268e81;background:#e9f7f3;box-shadow:0 0 0 1px #268e81 inset}
+.proc-aging-kpis>button:hover{border-color:#9acdc3}
+.proc-aging-report{min-width:0;overflow:hidden}
+.proc-aging-report .table-scroll{overflow:auto;max-height:600px}
+.proc-aging-report .table-scroll table{width:100%;min-width:880px}
+.proc-aging-report tbody td:first-child strong{font-size:11px;display:block;color:#3c5d6b}
+.proc-aging-report tbody td:first-child small{font-size:10px;color:#8298a5;display:block;margin-top:4px}
+.proc-aging-report thead th{font-size:10px}
+.proc-aging-report tbody td{font-size:11px;color:#607b88}
+.proc-aging-footnote{display:flex;align-items:flex-start;gap:9px;padding:14px 17px;font-size:10px;line-height:1.55;background:#f6faf9;color:#698b8e}
+.proc-aging-footnote svg{flex-shrink:0;color:#408c7f}
+@media(max-width:1100px){.proc-aging-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:720px){.proc-credit-header{padding:14px;flex-direction:column;gap:9px}.proc-credit-summary{gap:8px}.proc-credit-metric{padding:12px}.proc-credit-metric strong{font-size:15px}.proc-credit-metric span{font-size:9px}.proc-aging-control{padding:12px}.proc-aging-control>span{flex-basis:100%}.proc-aging-kpis{gap:7px}.proc-aging-kpis>div,.proc-aging-kpis>button{padding:12px}.proc-aging-kpis strong{font-size:14px}}
+@media(max-width:430px){.proc-credit-summary{grid-template-columns:1fr 1fr}.proc-credit-summary>.proc-credit-metric:first-child{grid-column:span 2}.proc-aging-kpis strong{font-size:13px}}
