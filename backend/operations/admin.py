@@ -193,3 +193,71 @@ class JournalLineAdmin(admin.ModelAdmin):
     def has_add_permission(self, request): return False
     def has_change_permission(self, request, obj=None): return False
     def has_delete_permission(self, request, obj=None): return False
+
+
+@admin.register(models.Supplier)
+class SupplierAuditAdmin(admin.ModelAdmin):
+    list_display = ("organisation","code","name","active","created_by")
+    list_filter = ("organisation","active")
+    search_fields = ("code","name")
+    readonly_fields = [f.name for f in models.Supplier._meta.fields]
+    def has_add_permission(self,request): return False
+    def has_change_permission(self,request,obj=None): return False
+    def has_delete_permission(self,request,obj=None): return False
+
+
+@admin.register(models.PurchaseOrder)
+class PurchaseOrderAuditAdmin(admin.ModelAdmin):
+    list_display = ("number","organisation","branch","supplier","status","created_by","decided_by")
+    list_filter = ("organisation","status","branch")
+    readonly_fields = [f.name for f in models.PurchaseOrder._meta.fields]
+    def has_add_permission(self,request): return False
+    def has_change_permission(self,request,obj=None): return False
+    def has_delete_permission(self,request,obj=None): return False
+
+
+@admin.register(models.PurchaseOrderLine)
+class PurchaseOrderLineAuditAdmin(admin.ModelAdmin):
+    list_display = ("order","line_number","description","quantity","unit_price","debit_account")
+    readonly_fields = [f.name for f in models.PurchaseOrderLine._meta.fields]
+    def has_add_permission(self,request): return False
+    def has_change_permission(self,request,obj=None): return False
+    def has_delete_permission(self,request,obj=None): return False
+
+
+@admin.register(models.GoodsReceipt)
+class GoodsReceiptAuditAdmin(admin.ModelAdmin):
+    list_display = ("number","organisation","branch","order","status","received_by","verified_by")
+    list_filter = ("organisation","status","branch")
+    readonly_fields = [f.name for f in models.GoodsReceipt._meta.fields]
+    def has_add_permission(self,request): return False
+    def has_change_permission(self,request,obj=None): return False
+    def has_delete_permission(self,request,obj=None): return False
+
+
+@admin.register(models.GoodsReceiptLine)
+class GoodsReceiptLineAuditAdmin(admin.ModelAdmin):
+    list_display = ("receipt","order_line","quantity")
+    readonly_fields = [f.name for f in models.GoodsReceiptLine._meta.fields]
+    def has_add_permission(self,request): return False
+    def has_change_permission(self,request,obj=None): return False
+    def has_delete_permission(self,request,obj=None): return False
+
+
+@admin.register(models.SupplierInvoice)
+class SupplierInvoiceAuditAdmin(admin.ModelAdmin):
+    list_display = ("supplier_invoice_number","organisation","branch","order","status","journal","submitted_by","decided_by")
+    list_filter = ("organisation","status","branch")
+    readonly_fields = [f.name for f in models.SupplierInvoice._meta.fields]
+    def has_add_permission(self,request): return False
+    def has_change_permission(self,request,obj=None): return False
+    def has_delete_permission(self,request,obj=None): return False
+
+
+@admin.register(models.SupplierInvoiceLine)
+class SupplierInvoiceLineAuditAdmin(admin.ModelAdmin):
+    list_display = ("invoice","order_line","quantity")
+    readonly_fields = [f.name for f in models.SupplierInvoiceLine._meta.fields]
+    def has_add_permission(self,request): return False
+    def has_change_permission(self,request,obj=None): return False
+    def has_delete_permission(self,request,obj=None): return False

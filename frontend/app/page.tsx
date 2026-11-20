@@ -8,12 +8,13 @@ import BranchWorkflows from "../components/BranchWorkflows";
 import BranchFinance from "../components/BranchFinance";
 import BranchAccessStudio from "../components/BranchAccessStudio";
 import LedgerStudio from "../components/LedgerStudio";
+import ProcurementStudio from "../components/ProcurementStudio";
 import type { Branding } from "../components/WebsiteCanvas";
 import type { CSSProperties } from "react";
 import {
   Activity, AlertCircle, ArrowDownToLine, ArrowRight, Bell, Building2, CalendarClock,
   Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, Command,
-  CreditCard, FileCheck2, FileClock, FileText, Fingerprint, Globe2, HardHat, LayoutDashboard, BookOpen,
+  CreditCard, FileCheck2, FileClock, FileText, Fingerprint, Globe2, HardHat, LayoutDashboard, BookOpen, ShoppingCart,
   LockKeyhole, LogOut, MapPin, Menu, MoreHorizontal, Palette, Plus, RefreshCw, Search, Shield,
   ShieldCheck, ShieldHalf, Siren, Users, Wallet, X, type LucideIcon
 } from "lucide-react";
@@ -47,6 +48,7 @@ const nav: Nav[] = [
   { id: "sites", label: "Security sites", icon: MapPin, group: "OPERATIONS" },
   { id: "contracts", label: "Contracts", icon: FileCheck2, group: "OPERATIONS" },
   { id: "incidents", label: "Incidents", icon: Siren, group: "OPERATIONS" },
+  { id: "procurement", label: "Purchasing & payables", icon: ShoppingCart, group: "FINANCE" },
   { id: "finances", label: "Budgets & expenses", icon: Wallet, group: "FINANCE" },
   { id: "ledger", label: "General ledger & reports", icon: BookOpen, group: "FINANCE" },
   { id: "invoices", label: "Billing & receivables", icon: CreditCard, group: "FINANCE", readOnly: true },
@@ -317,7 +319,7 @@ export default function Home() {
 
 
   const load=useCallback(async()=>{
-    if(["appearance","workflows","finances","access","ledger"].includes(section))return;
+    if(["appearance","workflows","finances","access","ledger","procurement"].includes(section))return;
     if(!orgId && section!=="my-shifts" && section!=="my-payslips")return;
     setLoading(true);setError("");
     try{
@@ -402,8 +404,8 @@ export default function Home() {
 
   if(booting)return <div className="loading-screen"><Brand/><span className="loading-pulse"/><p>Connecting to secure workspace…</p></div>;
   if(!person)return <Login onSuccess={bootstrap}/>;
-  const title=section==="overview"?"Command overview":section==="appearance"?"Brand & website studio":section==="workflows"?"Staff mobility & branch access":section==="finances"?"Operating budgets & expenses":section==="access"?"Branch user permissions":section==="ledger"?"General ledger & financial reports":structure[section]?.title||"Operations";
-  const desc=section==="overview"?"Your enterprise at a glance. Every site, every shift, every decision.":section==="appearance"?"Your company identity, application colors and website design — managed in one place.":section==="workflows"?"Secure cross-branch transfer requests, independent HQ approvals and manager onboarding.":section==="finances"?"Allocate monthly spending limits, approve branch expenses and record external settlements.":section==="access"?"Manage roles of existing company accounts with audited head-office permission changes.":section==="ledger"?"Balanced journals, monthly period controls, trial balances, and independent branch results.":structure[section]?.description;
+  const title=section==="overview"?"Command overview":section==="appearance"?"Brand & website studio":section==="workflows"?"Staff mobility & branch access":section==="finances"?"Operating budgets & expenses":section==="access"?"Branch user permissions":section==="ledger"?"General ledger & financial reports":section==="procurement"?"Purchasing & supplier payables":structure[section]?.title||"Operations";
+  const desc=section==="overview"?"Your enterprise at a glance. Every site, every shift, every decision.":section==="appearance"?"Your company identity, application colors and website design — managed in one place.":section==="workflows"?"Secure cross-branch transfer requests, independent HQ approvals and manager onboarding.":section==="finances"?"Allocate monthly spending limits, approve branch expenses and record external settlements.":section==="access"?"Manage roles of existing company accounts with audited head-office permission changes.":section==="ledger"?"Balanced journals, monthly period controls, trial balances, and independent branch results.":section==="procurement"?"Supplier management, independent purchase approvals, delivery verification, invoice matching and controlled accounts payable.":structure[section]?.description;
   const config=structure[section];
   const visible=items.filter(row=>Object.values(row).some(value=>typeof value==="string"&&value.toLowerCase().includes(search.toLowerCase())));
   const currentOrg=organisations.find(o=>o.id===orgId);
@@ -424,6 +426,8 @@ export default function Home() {
       ["admin","executive","finance","operations"].includes(r));
     if(n.id==="ledger")return person.is_superuser||managementRoles.some(r=>
       ["admin","executive","finance"].includes(r));
+    if(n.id==="procurement")return person.is_superuser||managementRoles.some(r=>
+      ["admin","executive","finance","operations"].includes(r));
     if(n.id==="appearance")return canAppearanceEdit;
     if(n.id==="branches"||n.id==="regions")return managementRoles.some(r=>["admin","executive","operations","hr","finance"].includes(r));
     if(n.id==="my-shifts"||n.id==="my-payslips")return true;
@@ -515,6 +519,14 @@ export default function Home() {
               ["admin","executive","finance","operations"].includes(r))}/>
         :section==="access" && orgId?
           <BranchAccessStudio organisationId={orgId} branches={branches} currentUsername={person.username}/>
+        :section==="procurement" && orgId?
+          <ProcurementStudio organisationId={orgId} branchId={branchId} branches={branches} username={person.username}
+            canHQ={person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&
+              ["admin","executive","finance"].includes(g.role) &&
+              !g.branch_id && !g.region_id && !g.site_id && !g.client_id)}
+            canBuy={person.is_superuser||managementRoles.some(r=>["admin","executive","operations","finance"].includes(r))}
+            canReceive={person.is_superuser||managementRoles.some(r=>["admin","executive","operations"].includes(r))}
+            canFinance={person.is_superuser||managementRoles.some(r=>["admin","executive","finance"].includes(r))}/>
         :section==="ledger" && orgId?
           <LedgerStudio organisationId={orgId} branchId={branchId} branches={branches} username={person.username}
             canManage={person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&

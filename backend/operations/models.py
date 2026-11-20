@@ -445,3 +445,4 @@ from .branding import OrganisationBranding  # noqa: E402
 from .workflows_models import StaffTransfer, BranchInvitation  # noqa: E402
 from .finance_models import BranchBudget, ExpenseRequest  # noqa: E402
 from .ledger_models import LedgerAccount, AccountingPeriod, JournalEntry, JournalLine  # noqa: E402
+from .procurement_models import Supplier, PurchaseOrder, PurchaseOrderLine, GoodsReceipt, GoodsReceiptLine, SupplierInvoice, SupplierInvoiceLine  # noqa: E402

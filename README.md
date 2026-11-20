@@ -103,3 +103,11 @@ See `docs/architecture.md`, `docs/branch-operations.md`, `docs/branch-workflows.
 - Trial balance and period income statement consolidate posted balances across branches or filter to an authorized operating branch; CSV reports display Ghana cedis (₵).
 - Source transactions from invoices, expenses, payroll and bank receipts **are not automatically posted** until mapping, idempotency, reconciliation and statutory accounting gates are completed.
 - See `docs/general-ledger.md` for permissions, protected APIs and a clear list of production limitations.
+
+
+### Purchasing, supplier controls and accounts-payable accruals
+
+- Private staging includes HQ-managed company suppliers and branch-scoped purchase orders, independent HQ purchase approval, branch goods/service receipt recording with separate operational verification, and supplier invoices matched to PO prices and verified delivered quantities.
+- HQ finance invoice authorization checks cumulative verified receipts and previously approved invoice allocations, then creates exactly one balanced, immutable `JournalEntry` linked to the supplier invoice: debit the selected expense/asset codes; credit the approved company accounts-payable liability account. Repeated authorization cannot double-post.
+- The workflow accrues a **payable**; it never disburses a bank/MoMo payment, assumes tax treatment, or marks a supplier paid. Approved supplier journals cannot be manually reversed until controlled credit-note processing is implemented.
+- See `docs/procurement-and-payables.md` for permissions, constraints, scope and remaining production gates.

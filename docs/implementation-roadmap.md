@@ -90,3 +90,16 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [ ] Idempotent source event posting for verified AR, AP, invoices, receipts and payroll.
 - [ ] General ledger trial balance account opening, period close reconciliation, audited year-end roll-forward, balance sheet, cash flow and statutory reporting.
 - [ ] Multi-currency tenants and exchange-rate revaluation for markets beyond the Ghana cedi.
+
+
+## Supplier procurement and source-linked AP accounting
+
+- [x] Company-scoped supplier creation, controlled edits, activation and retention of historical orders.
+- [x] Branch purchase orders and coded line items with independent HQ approvals.
+- [x] Independent goods/service receipt evidence and quantity-overrun prevention.
+- [x] Supplier invoice validation against original purchase orders and independently verified quantities.
+- [x] Exactly-once matched supplier invoice accrual with atomically linked balanced double-entry general ledger posting.
+- [ ] Purchase budget encumbrances and spend-to-PO controls.
+- [ ] Supplier credit notes, invoice corrections, tax invoices, return-to-vendor workflows.
+- [ ] Verified supplier payments and bank reconciliations; supplier ageing and AP statement.
+- [ ] Production evidence attachments, bulk imports and browser-based operating UAT.

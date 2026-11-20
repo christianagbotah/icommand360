@@ -371,6 +371,8 @@ def reverse_journal(request,pk):
         original=models.JournalEntry.objects.select_for_update().get(pk=pk)
         if original.status!="posted":
             raise ValidationError({"journal":"Only an unreversed posted journal can be reversed."})
+        if models.SupplierInvoice.objects.filter(journal=original,status="approved").exists():
+            raise ValidationError({"journal":"Supplier payable postings must be corrected with a credit-note workflow; general manual reversal would desynchronize accounts payable."})
         if entered_date < original.entry_date:
             raise ValidationError({"entry_date":"A reversing entry cannot precede the original journal date."})
         if original.posted_by_id==request.user.pk:
