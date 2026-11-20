@@ -1,6 +1,6 @@
 """Audited, source-linked closure requests for already-approved purchase orders.
 
-Closing permanently stops new receiving and supplier invoice intake. Budget
+Closing permanently stops new receiving. Later invoices may match verified old receipts only. Budget
 release cannot exceed the portion neither verified nor approved as billed.
 """
 from decimal import Decimal

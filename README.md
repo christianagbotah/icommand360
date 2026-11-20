@@ -133,5 +133,5 @@ See `docs/architecture.md`, `docs/branch-operations.md`, `docs/branch-workflows.
 
 - Authorized branch buyers can request final closure of an already approved purchase order with a documented reason and evidence reference. A **separate** HQ officer, neither its original author nor original approver, must approve the final release.
 - The system retains the greater of independently verified delivery value and the approved supplier payable (net of source-linked credits) **per original PO line**. Only unused purchasing authorization is released; original approvals, physical receiving records, ledger journals and budget history remain immutable.
-- Closed orders block new receiving/invoicing. Budget dashboards distinguish **original authorization**, **retained amount**, and **released amount**; posted supplier credit notes do not automatically release physically received goods.
+- Closed orders block new receiving; late supplier invoices may still be posted strictly against previously verified deliveries and PO prices. Budget dashboards distinguish **original authorization**, **retained amount**, and **released amount**; posted supplier credit notes do not automatically release physically received goods.
 - No bank/MoMo payments, supplier refunds, or GL journal reversals occur when closing. See `docs/purchase-order-closeout-and-budget-release.md`.

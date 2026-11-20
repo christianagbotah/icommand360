@@ -130,7 +130,7 @@ Search a region → filter supervisors → show assigned officers and client sit
 ## Approved purchase order close-out and release of unused commitments
 
 - [x] Audited request-and-HQ-decision workflow for final closure, with mandatory evidence reference and distinct requester, PO author, original approver and closure approver.
-- [x] Prevent closure while delivery verifications or supplier invoices remain pending; terminal closure blocks new purchase receipts and supplier invoices.
+- [x] Prevent closure while delivery verifications or supplier invoices remain pending; terminal closure blocks new purchase receipts while strictly matched late invoices for pre-closure verified deliveries remain payable.
 - [x] Retain budget for verified received goods/services and posted supplier liability, even after billing credit notes; release only unsupported undelivered balance.
 - [x] Immutable original PO authorization, separately constrained released value, retained commitment and detailed closure decision snapshots.
 - [x] Live branch budget reporting and purchasing workspace show original, retained and released PO values without double-counting supplier invoice accruals.

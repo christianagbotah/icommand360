@@ -106,7 +106,7 @@ export default function PurchaseOrderClosuresStudio({organisationId,branchId,use
   return <div className="purchase-closure-studio">
     <section className="proc-credit-header">
       <div><h3>Close purchase orders and release unused allocations</h3>
-        <p>A closure permanently ends receiving and new supplier invoice intake on a purchase order. Only the portion unsupported by verified deliveries and posted supplier invoices can be released. Original commitments and accounting history remain preserved.</p>
+        <p>Closure permanently ends new receiving on a purchase order. Late invoices remain possible only for independently verified, pre-closure deliveries. Only the portion unsupported by verified deliveries and posted supplier invoices can be released. Original commitments and accounting history remain preserved.</p>
       </div>
       <button className="secondary proc-credit-refresh" onClick={()=>void load()} disabled={loading}>
         <RefreshCw size={15}/>{loading?"Refreshing…":"Refresh"}
@@ -209,7 +209,7 @@ export default function PurchaseOrderClosuresStudio({organisationId,branchId,use
             <div><span>Value to retain</span><strong>{money(review.item.preview.retained_value)}</strong></div>
           </div>:<div className="form-error"><CircleAlert size={16}/> No reconciled closure preview is available. Resolve outstanding receipts or invoices first.</div>}
           <div className="workflow-footnote"><LockKeyhole size={16}/>
-            Approval is final and prevents further receiving or supplier invoice submission. All amounts are recalculated on the server; the original PO and ledger entries are preserved.
+            Approval permanently stops new delivery. Later supplier bills must match previously verified deliveries; no additional quantities can be received. All amounts are recalculated on the server; the original PO and ledger entries are preserved.
           </div>
           <label>HQ review note {review.decision==="reject"?"(required)":""}
             <textarea rows={3} maxLength={500} minLength={review.decision==="reject"?8:undefined}

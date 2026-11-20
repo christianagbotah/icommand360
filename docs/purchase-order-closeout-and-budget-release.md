@@ -33,7 +33,7 @@ On approval:
 - The retained commitment is exactly `budget_committed − budget_released`.
 - The closure-request audit snapshot records original, retained and released commitment, evidence reference, reason and the separate approving officer.
 - Repeating the same approved closure decision is idempotent; a second request cannot release the funds twice.
-- New goods receipts and new supplier invoices are refused for closed orders. Pending receipts/invoices cannot be approved or verified after closure because their approval paths require an open approved PO.
+- New goods receipts cannot be created or verified for a closed order. **Late supplier invoices are allowed only against delivery quantities independently verified before closure**, and their cumulative net amounts must remain within those verified quantities' agreed value. The backend repeats quantity and amount matching before invoice approval. A closed PO without any verified receipt cannot be invoiced. Outstanding supplier invoices must be decided before the initial closure; new invoices received afterward are independently matched and approved through the normal AP process.
 - Original verified receipts, approved supplier invoices, supplier credit notes, AP journals and accounting-period controls are **untouched**. No bank payment/refund or journal reversal is created.
 
 ## Branch budget calculations
@@ -45,7 +45,7 @@ On approval:
     po_original_authorised = po_committed + po_released
     available = budget_ceiling − committed_purchase_orders − approved_or_externally_settled_expense_allocations
 
-A closed PO with fully verified receipt remains **fully retained** even when invoicing is incomplete. A partially delivered PO releases only the undelivered portion. The budget register shows original PO authorization, retained commitments, approved releases, invoices accrued in the general ledger, and amounts not yet invoiced.
+A closed PO with fully verified receipt remains **fully retained** even when invoicing is incomplete. Late supplier invoice processing records the liability against that retained amount without increasing or releasing the original budget authorization. A partially delivered PO releases only the undelivered portion. The budget register shows original PO authorization, retained commitments, approved releases, invoices accrued in the general ledger, and amounts not yet invoiced.
 
 **No double charging:** Matching and posting a supplier invoice does not incur a second budget commitment for the same PO. Approved supplier credit notes adjust the AP accrual figure but do not release original physical-delivery commitments.
 

@@ -346,6 +346,38 @@ def goods_receipt_decision(request,pk):
     return Response(receipt_data(_receipt_qs().get(pk=pk)))
 
 
+def verify_invoice_line_match(item):
+    """Locked three-way match by quantity AND money, preventing split-line cent overaccrual.
+
+    A late invoice on a closed purchase order can only bill previously verified
+    goods/services; no new receipt can be entered once the PO has closed.
+    """
+    accepted=models.GoodsReceiptLine.objects.filter(
+        order_line=item.order_line,receipt__status="verified"
+    ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+    approved_lines=list(models.SupplierInvoiceLine.objects.filter(
+        order_line=item.order_line,invoice__status="approved"
+    ).select_related("order_line"))
+    billed_qty=sum((line.quantity for line in approved_lines),Decimal("0"))
+    billed_amount=sum((line.total for line in approved_lines),Decimal("0"))
+    approved_credits=models.SupplierCreditLine.objects.filter(
+        invoice_line__order_line=item.order_line,note__status="approved"
+    ).aggregate(quantity=Sum("quantity"),amount=Sum("posted_amount"))
+    credited_qty=approved_credits["quantity"] or Decimal("0")
+    credited_amount=approved_credits["amount"] or Decimal("0")
+    consumed=billed_qty-credited_qty
+    if consumed<0 or billed_amount<credited_amount:
+        raise ValidationError({"match":"AP source reconciliation failed: approved supplier credits exceed prior approved billing."})
+    if item.quantity+consumed>accepted:
+        raise ValidationError({"match":f"Three-way match failed: line {item.order_line.line_number} has {accepted-consumed:.3f} received but unbilled, invoice requests {item.quantity:.3f}."})
+    accepted_amount=(accepted*item.order_line.unit_price).quantize(CENT,rounding=ROUND_HALF_UP)
+    if accepted>0 and accepted_amount<CENT:
+        accepted_amount=CENT
+    permitted_amount=min(accepted_amount,item.order_line.total)
+    if billed_amount-credited_amount+item.total>permitted_amount:
+        raise ValidationError({"match":f"Three-way value match failed: PO line {item.order_line.line_number} cannot accrue more than its verified delivery value of {permitted_amount:.2f}."})
+
+
 @api_view(["GET","POST"])
 def supplier_invoices(request):
     if request.method=="GET":
@@ -364,7 +396,8 @@ def supplier_invoices(request):
         po=models.PurchaseOrder.objects.select_for_update().filter(pk=po_id).first()
         if not po:raise ValidationError({"order":"Purchase order not found."})
         permitted(request,po.organisation_id,po.branch_id,FINANCE)
-        if po.status!="approved":raise ValidationError({"order":"Supplier invoices require an approved purchase order."})
+        if po.status not in ("approved","closed"):
+            raise ValidationError({"order":"Supplier invoices require an approved or formally closed purchase order."})
         order_lines={line.pk:line for line in po.lines.all()}
         invoice=models.SupplierInvoice(
             organisation=po.organisation,branch=po.branch,supplier=po.supplier,order=po,
@@ -394,6 +427,11 @@ def supplier_invoices(request):
         claimed=positive(request.data["claimed_total"],"claimed_total")
         if total!=claimed:
             raise ValidationError({"claimed_total":f"Invoice does not match purchase order prices: {total:.2f}."})
+        if po.status=="closed":
+            # Late invoices are permitted ONLY for old, already-verified
+            # receipt quantities and values. The PO is locked by this transaction.
+            for item in invoice.lines.select_related("order_line").all():
+                verify_invoice_line_match(item)
         audit(po.organisation_id,request.user,"submit","SupplierInvoice",invoice.pk,
             {"order_id":po.pk,"branch_id":po.branch_id,"number":invoice.supplier_invoice_number,
              "total":f"{total:.2f}","supplier_claimed_total":f"{claimed:.2f}"})
@@ -441,26 +479,14 @@ def supplier_invoice_decision(request,pk):
         if decision=="approve" and invoice.submitted_by_id==request.user.pk:
             raise PermissionDenied("Invoice submitter cannot approve their own payable.")
         if decision=="approve":
-            if po.status!="approved":raise ValidationError({"order":"Purchase order is not approved."})
+            if po.status not in ("approved","closed"):
+                raise ValidationError({"order":"Purchase order must have been approved or formally closed."})
             if invoice.branch.status!="active":raise ValidationError({"branch":"Operating branch is inactive."})
             lines=list(invoice.lines.select_related("order_line__debit_account").all())
             # Verified delivery / service acceptance must be sufficient and
             # unmatched by prior APPROVED invoices for each PO line.
             for item in lines:
-                accepted=models.GoodsReceiptLine.objects.filter(
-                    order_line=item.order_line,receipt__status="verified"
-                ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
-                approved_invoices=models.SupplierInvoiceLine.objects.filter(
-                    order_line=item.order_line,invoice__status="approved"
-                ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
-                approved_credits=models.SupplierCreditLine.objects.filter(
-                    invoice_line__order_line=item.order_line,note__status="approved"
-                ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
-                consumed=approved_invoices-approved_credits
-                if consumed<0:
-                    raise ValidationError({"match":"AP source reconciliation failed: credited quantity exceeds approved billing."})
-                if item.quantity+consumed>accepted:
-                    raise ValidationError({"match":f"Three-way match failed: line {item.order_line.line_number} has {accepted-consumed:.3f} received but unbilled, invoice requests {item.quantity:.3f}."})
+                verify_invoice_line_match(item)
                 debit_account=item.order_line.debit_account
                 if debit_account.organisation_id!=po.organisation_id or not debit_account.active or not debit_account.posting_allowed or debit_account.type not in ("asset","expense"):
                     raise ValidationError({"account":"PO debit account is not an active asset or expense posting account."})

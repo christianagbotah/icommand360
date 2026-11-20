@@ -106,7 +106,8 @@ export default function ProcurementStudio({organisationId,branchId,branches,user
   const selectedBudgetRecord=currentBranchBudgets.find(b=>String(b.id)===poBudget);
   const eligibleOrders=orders.filter(o=>o.status==="approved");
   const selectedDeliveryOrder=eligibleOrders.find(o=>String(o.id)===deliveryOrder);
-  const selectedInvoiceOrder=eligibleOrders.find(o=>String(o.id)===invoiceOrder);
+  const eligibleInvoiceOrders=orders.filter(o=>["approved","closed"].includes(o.status));
+  const selectedInvoiceOrder=eligibleInvoiceOrders.find(o=>String(o.id)===invoiceOrder);
   const estimatedPO=orderLines.reduce((v,x)=>v+(Number(x.quantity||0)*Number(x.unit_price||0)),0);
   const expectedInvoice=selectedInvoiceOrder?.lines.reduce((v,x)=>v+
     Math.round(Number(invoiceQuantities[x.id]||0)*Number(x.unit_price)*100)/100,0)||0;
@@ -355,9 +356,9 @@ export default function ProcurementStudio({organisationId,branchId,branches,user
     {tab==="invoices"&&canFinance&&<div className="workflow-columns">
       <section className="panel workflow-panel"><div className="workflow-panel-top"><h3><Receipt size={19}/> Submit supplier invoice for match</h3><span>ACCOUNTS PAYABLE</span></div>
         <form className="workflow-form" onSubmit={createInvoice}>
-          <p>Capture supplier invoice quantities and the supplier&apos;s claimed total. Each amount is checked against the agreed PO unit prices, then verified receipt quantities at approval.</p>
+          <p>Capture supplier invoice quantities and the supplier&apos;s claimed total. A closed PO may receive a late invoice only for quantities and value verified before closure. New deliveries remain blocked.</p>
           <label>Approved supplier purchase order<select required value={invoiceOrder} onChange={e=>{setInvoiceOrder(e.target.value);setInvoiceQuantities({});setClaimedTotal("")}}>
-            <option value="">Choose purchase order</option>{eligibleOrders.map(o=><option key={o.id} value={o.id}>{o.number} · {o.supplier_name} · {o.branch_name}</option>)}</select></label>
+            <option value="">Choose purchase order</option>{eligibleInvoiceOrders.map(o=><option key={o.id} value={o.id}>{o.number} · {o.supplier_name} · {o.branch_name}{o.status==="closed"?" · closed (verified deliveries only)":""}</option>)}</select></label>
           <label>Supplier invoice reference<input required minLength={3} maxLength={90} value={supplierInvoiceNumber} onChange={e=>setSupplierInvoiceNumber(e.target.value)} placeholder="Vendor's original invoice number"/></label>
           <div className="proc-form-grid"><label>Invoice date<input required type="date" value={invoiceDate} onChange={e=>setInvoiceDate(e.target.value)}/></label>
             <label>Due date<input required type="date" min={invoiceDate} value={dueDate} onChange={e=>setDueDate(e.target.value)}/></label></div>
