@@ -2,6 +2,7 @@
 from decimal import Decimal
 from django.utils import timezone
 from django.test import TestCase
+from django.core.cache import cache
 
 from operations import models
 from . import test_procurement as _procurement_fixture
@@ -11,7 +12,9 @@ class PurchaseOrderClosureTests(TestCase):
     """Reuses procurement test helpers, not its test_* methods or test counters."""
 
     setUpTestData = _procurement_fixture.ProcurementTests.__dict__["setUpTestData"]
-    setUp = _procurement_fixture.ProcurementTests.setUp
+    def setUp(self):
+        cache.clear()
+        _procurement_fixture.ProcurementTests.setUp(self)
     use = _procurement_fixture.ProcurementTests.use
     new_supplier = _procurement_fixture.ProcurementTests.new_supplier
     supplier = _procurement_fixture.ProcurementTests.supplier

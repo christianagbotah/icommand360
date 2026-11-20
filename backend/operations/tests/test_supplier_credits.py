@@ -2,6 +2,7 @@
 from datetime import timedelta
 from decimal import Decimal
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -47,6 +48,8 @@ class SupplierCreditTests(TestCase):
         cls.period = models.AccountingPeriod.objects.create(organisation=cls.org,month=cls.month,created_by=cls.hq)
 
     def setUp(self):
+        # Isolate test scenarios without disabling the deployed rate limiter.
+        cache.clear()
         self.api=APIClient()
         self.use(self.branch_fin)
 

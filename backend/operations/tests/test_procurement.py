@@ -2,6 +2,7 @@
 from datetime import timedelta
 from decimal import Decimal
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -44,6 +45,9 @@ class ProcurementTests(TestCase):
         cls.month=cls.today.replace(day=1)
         cls.period=models.AccountingPeriod.objects.create(organisation=cls.org,month=cls.month,created_by=cls.hq)
     def setUp(self):
+        # Keep production 300/min throttling enabled, but prevent one test's
+        # synthetic API calls from consuming the next test's rate budget.
+        cache.clear()
         self.api=APIClient()
         self.use(self.hq)
     def use(self,user):
