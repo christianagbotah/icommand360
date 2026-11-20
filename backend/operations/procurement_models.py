@@ -40,6 +40,12 @@ class PurchaseOrder(models.Model):
     organisation = models.ForeignKey("operations.Organisation", on_delete=models.PROTECT, related_name="purchase_orders")
     branch = models.ForeignKey("operations.Branch", on_delete=models.PROTECT, related_name="purchase_orders")
     supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT, related_name="purchase_orders")
+    # Nullable for pre-budget legacy purchase orders and companies without
+    # configured spending ceilings. All new POs for budget-enabled branches
+    # must nominate the current-month budget.
+    budget = models.ForeignKey("operations.BranchBudget", null=True, blank=True,
+        on_delete=models.PROTECT, related_name="purchase_orders")
+    budget_committed = models.DecimalField(max_digits=15, decimal_places=2, default=Decimal("0.00"))
     number = models.CharField(max_length=65)
     purpose = models.TextField(max_length=800)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
@@ -56,6 +62,13 @@ class PurchaseOrder(models.Model):
             raise ValidationError("Purchase order branch belongs to a different company")
         if self.supplier_id and self.supplier.organisation_id != self.organisation_id:
             raise ValidationError("Supplier belongs to a different company")
+        if self.budget_id and (
+            self.budget.organisation_id != self.organisation_id or
+            self.budget.branch_id != self.branch_id
+        ):
+            raise ValidationError("Purchase budget must belong to the same company and operating branch")
+        if self.budget_committed is not None and self.budget_committed < 0:
+            raise ValidationError("Budget commitment cannot be negative")
 
 
 class PurchaseOrderLine(models.Model):

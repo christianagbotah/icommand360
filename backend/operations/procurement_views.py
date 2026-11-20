@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from . import models
 from .branch_access import corporate_orgs, managed_branch_ids, dashboard_scope
 from .ledger_views import validate, audit, integer, day, text_field
+from .finance_views import budget_exposure
 
 OPERATIONS = {"admin","executive","operations"}
 FINANCE = {"admin","executive","finance"}
@@ -72,6 +73,9 @@ def order_data(po):
     items=list(po.lines.all())
     return {"id":po.pk,"organisation":po.organisation_id,"branch":po.branch_id,"branch_name":po.branch.name,
             "supplier":po.supplier_id,"supplier_name":po.supplier.name,"number":po.number,
+            "budget":po.budget_id,"budget_category":po.budget.category if po.budget_id else None,
+            "budget_month":po.budget.period_month.isoformat() if po.budget_id else None,
+            "budget_committed":f"{po.budget_committed:.2f}",
             "purpose":po.purpose,"status":po.status,"created_by":po.created_by.username,
             "created_at":po.created_at,"decided_by":po.decided_by.username if po.decided_by_id else None,
             "decision_note":po.decision_note,"total":f"{sum((x.total for x in items),Decimal('0')):.2f}",
@@ -116,7 +120,7 @@ def invoice_data(i, credited_total=None):
 
 def _order_qs():
     return models.PurchaseOrder.objects.select_related(
-        "branch","supplier","created_by","decided_by"
+        "branch","supplier","created_by","decided_by","budget"
     ).prefetch_related("lines__debit_account")
 
 
@@ -175,10 +179,26 @@ def purchase_orders(request):
         organisation_id=org,active=True).first()
     if not supplier:raise ValidationError({"supplier":"Select an active company supplier."})
     raw=_line_input(request.data.get("lines"),"lines")
+    requested_budget=request.data.get("budget")
+    month=timezone.localdate().replace(day=1)
     with transaction.atomic():
+        budget=None
+        configured=models.BranchBudget.objects.filter(
+            organisation_id=org,branch_id=branch_id,period_month=month).exists()
+        if requested_budget not in (None,""):
+            budget=models.BranchBudget.objects.select_for_update().filter(
+                pk=integer(requested_budget,"budget"),organisation_id=org,
+                branch_id=branch_id,period_month=month).first()
+            if not budget:
+                raise ValidationError({"budget":"Choose this branch's spending budget for the current month."})
+            if not budget.active:
+                raise ValidationError({"budget":"The selected spending budget is frozen."})
+        elif configured:
+            raise ValidationError({"budget":"A branch budget exists for this month. Choose its category before submitting the purchase order."})
         accounts={a.pk:a for a in models.LedgerAccount.objects.filter(
             organisation_id=org,pk__in=[integer(row.get("debit_account"),"debit_account") for row in raw])}
         po=models.PurchaseOrder(organisation_id=org,branch=branch,supplier=supplier,
+            budget=budget,
             number=text_field(request.data.get("number"),"number",3,65),
             purpose=text_field(request.data.get("purpose"),"purpose",8,800),created_by=request.user)
         validate(po);po.save()
@@ -197,8 +217,12 @@ def purchase_orders(request):
         total=sum((item.total for item in po.lines.all()),Decimal("0"))
         if total>Decimal("9999999999999.99"):
             raise ValidationError({"lines":"Total order exceeds financial posting capacity."})
+        po.budget_committed=total if budget else Decimal("0.00")
+        po.save(update_fields=["budget_committed"])
         audit(org,request.user,"request","PurchaseOrder",po.pk,
-            {"supplier_id":supplier.pk,"branch_id":branch_id,"number":po.number})
+            {"supplier_id":supplier.pk,"branch_id":branch_id,"number":po.number,
+             "budget_id":budget.pk if budget else None,"amount":f"{total:.2f}",
+             "funding":"budgeted" if budget else "unbudgeted_no_monthly_allocations"})
     return Response(order_data(_order_qs().get(pk=po.pk)),status=201)
 
 
@@ -224,11 +248,27 @@ def purchase_order_decision(request,pk):
             raise ValidationError({"reason":"Provide a rejection explanation of at least eight characters."})
         if action=="approve" and po.branch.status!="active":
             raise ValidationError({"branch":"Cannot approve an order for an inactive branch."})
+        if action=="approve":
+            today_month=timezone.localdate().replace(day=1)
+            if po.budget_id:
+                budget=models.BranchBudget.objects.select_for_update().get(pk=po.budget_id)
+                if not budget.active or budget.period_month!=today_month:
+                    raise ValidationError({"budget":"Purchase budget must be active for the month in which the order is approved."})
+                expense_committed,po_committed=budget_exposure(budget.pk)
+                remaining=budget.ceiling-expense_committed-po_committed
+                if po.budget_committed<=0 or po.budget_committed>remaining:
+                    raise ValidationError({"budget":f"Insufficient budget: ₵{remaining:.2f} available for this category. New purchase order requires ₵{po.budget_committed:.2f}."})
+            elif models.BranchBudget.objects.filter(
+                organisation_id=po.organisation_id,branch_id=po.branch_id,
+                period_month=today_month).exists():
+                raise ValidationError({"budget":"This branch has configured monthly budgets. An unbudgeted pending order cannot bypass HQ's allocation policy."})
         po.status={"approve":"approved","reject":"rejected","cancel":"cancelled"}[action]
         po.decided_by=request.user;po.decided_at=timezone.now();po.decision_note=reason
         po.save(update_fields=["status","decided_by","decided_at","decision_note"])
         audit(po.organisation_id,request.user,action,"PurchaseOrder",po.pk,
-              {"branch_id":po.branch_id,"supplier_id":po.supplier_id})
+              {"branch_id":po.branch_id,"supplier_id":po.supplier_id,
+               "budget_id":po.budget_id,
+               "budget_commitment":f"{po.budget_committed:.2f}" if action=="approve" else "0.00"})
     return Response(order_data(_order_qs().get(pk=pk)))
 
 

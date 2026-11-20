@@ -17,6 +17,22 @@ REQUEST_ROLES={"admin","executive","finance","operations"}
 COMMITTED={"approved","settled"}
 
 
+def budget_exposure(budget_id):
+    """Committed allocation across expense approvals and approved purchase orders.
+
+    The PO commitment is its full original authorized value, not cash spent,
+    and is never charged again when its supplier invoice accrues to the GL.
+    """
+    expenses=models.ExpenseRequest.objects.filter(
+        budget_id=budget_id,status__in=COMMITTED
+    ).aggregate(total=Sum("amount"))["total"] or Decimal("0")
+    purchase_orders=models.PurchaseOrder.objects.filter(
+        budget_id=budget_id,status="approved"
+    ).aggregate(total=Sum("budget_committed"))["total"] or Decimal("0")
+    return expenses,purchase_orders
+
+
+
 def _org_id(value):
     try: return int(value)
     except (ValueError,TypeError):raise ValidationError({"organisation":"Choose a valid company."})
@@ -34,18 +50,43 @@ def _value(amount):
         raise ValidationError({"amount":"Enter a positive amount using up to two decimal places."})
 
 
-def _budget_data(budget, committed=None, pending=None):
-    if committed is None:
-        committed=models.ExpenseRequest.objects.filter(budget=budget,status__in=COMMITTED).aggregate(
-            total=Sum("amount"))["total"] or Decimal("0")
+def _po_posted_totals(budget_ids):
+    """Reconcile PO accruals from posted GL journal debits and posted credits."""
+    invoices=models.SupplierInvoice.objects.filter(
+        order__budget_id__in=budget_ids,status="approved",journal__status="posted"
+    ).values("order__budget_id").annotate(amount=Sum("journal__lines__debit"))
+    credits=models.SupplierCreditLine.objects.filter(
+        note__status="approved",note__journal__status="posted",
+        note__invoice__order__budget_id__in=budget_ids
+    ).values("note__invoice__order__budget_id").annotate(amount=Sum("posted_amount"))
+    posted={row["order__budget_id"]:row["amount"] for row in invoices}
+    for row in credits:
+        key=row["note__invoice__order__budget_id"]
+        posted[key]=posted.get(key,Decimal("0"))-row["amount"]
+    return posted
+
+
+def _budget_data(budget, committed=None, pending=None, po_committed=None, po_pending=None, po_accrued=None):
+    if committed is None or po_committed is None:
+        expense_commitment,purchase_commitment=budget_exposure(budget.pk)
+        if committed is None:committed=expense_commitment+purchase_commitment
+        if po_committed is None:po_committed=purchase_commitment
     if pending is None:
         pending=models.ExpenseRequest.objects.filter(budget=budget,status="pending").aggregate(
             total=Sum("amount"))["total"] or Decimal("0")
+    if po_pending is None:
+        po_pending=models.PurchaseOrder.objects.filter(budget=budget,status="pending").aggregate(
+            total=Sum("budget_committed"))["total"] or Decimal("0")
+    if po_accrued is None:po_accrued=_po_posted_totals([budget.pk]).get(budget.pk,Decimal("0"))
     return {
         "id":budget.pk,"organisation":budget.organisation_id,"branch":budget.branch_id,
         "branch_name":budget.branch.name,"category":budget.category,
         "period_month":budget.period_month,"ceiling":str(budget.ceiling),
-        "committed":f"{committed:.2f}","pending":f"{pending:.2f}",
+        "committed":f"{committed:.2f}","pending":f"{pending+po_pending:.2f}",
+        "po_committed":f"{po_committed:.2f}","expense_committed":f"{committed-po_committed:.2f}",
+        "po_pending":f"{po_pending:.2f}",
+        "po_accrued":f"{po_accrued:.2f}",
+        "po_unbilled":f"{po_committed-po_accrued:.2f}",
         "available":f"{budget.ceiling-committed:.2f}",
         "active":budget.active,
     }
@@ -98,9 +139,22 @@ def budgets(request):
             item=aggregated.setdefault(row["budget_id"],{"committed":Decimal("0"),"pending":Decimal("0")})
             if row["status"] in COMMITTED:item["committed"]+=row["total"]
             if row["status"]=="pending":item["pending"]+=row["total"]
+        purchase_totals=models.PurchaseOrder.objects.filter(budget_id__in=[b.pk for b in entries]).values(
+            "budget_id","status").annotate(total=Sum("budget_committed"))
+        for row in purchase_totals:
+            item=aggregated.setdefault(row["budget_id"],{"committed":Decimal("0"),"pending":Decimal("0")})
+            if row["status"]=="approved":
+                item["committed"]+=row["total"]
+                item["po_committed"]=row["total"]
+            if row["status"]=="pending":
+                item["po_pending"]=row["total"]
+        accruals=_po_posted_totals([b.pk for b in entries])
         return Response([_budget_data(
             b,committed=aggregated.get(b.pk,{}).get("committed",Decimal("0")),
-            pending=aggregated.get(b.pk,{}).get("pending",Decimal("0"))
+            pending=aggregated.get(b.pk,{}).get("pending",Decimal("0")),
+            po_committed=aggregated.get(b.pk,{}).get("po_committed",Decimal("0")),
+            po_pending=aggregated.get(b.pk,{}).get("po_pending",Decimal("0")),
+            po_accrued=accruals.get(b.pk,Decimal("0")),
         ) for b in entries])
     org_id=_org_id(request.data.get("organisation"))
     if org_id not in corporate_orgs(request.user,FINANCE_ROLES):
@@ -137,8 +191,8 @@ def update_budget(request,pk):
         new_ceiling=_value(request.data["ceiling"]) if "ceiling" in request.data else budget.ceiling
         active=request.data.get("active",budget.active)
         if not isinstance(active,bool):raise ValidationError({"active":"Use true or false."})
-        committed=models.ExpenseRequest.objects.filter(budget=budget,status__in=COMMITTED).aggregate(
-            total=Sum("amount"))["total"] or Decimal("0")
+        expense_committed,po_committed=budget_exposure(budget.pk)
+        committed=expense_committed+po_committed
         if new_ceiling<committed:
             raise ValidationError({"ceiling":"Cannot reduce ceiling below already approved or settled spending."})
         previous={"ceiling":str(budget.ceiling),"active":budget.active}
@@ -238,8 +292,8 @@ def expense_decision(request,pk):
                 budget=models.BranchBudget.objects.select_for_update().get(pk=expense.budget_id)
                 if not budget.active or budget.branch.status!="active":
                     raise ValidationError({"budget":"Budget is frozen or branch inactive; no further approvals allowed."})
-                committed=models.ExpenseRequest.objects.filter(budget=budget,
-                    status__in=COMMITTED).aggregate(total=Sum("amount"))["total"] or Decimal("0")
+                expenses_reserved,po_reserved=budget_exposure(budget.pk)
+                committed=expenses_reserved+po_reserved
                 if committed+expense.amount>budget.ceiling:
                     raise ValidationError({"amount":f"Over budget. Available allocation is {budget.ceiling-committed:.2f}."})
                 expense.status="approved"

@@ -120,3 +120,10 @@ See `docs/architecture.md`, `docs/branch-operations.md`, `docs/branch-workflows.
 - Matching protects against double credit and restores only the billing allocation of credited quantities for corrected supplier invoice re-issue. No inventory return, price-only concession, tax credit or cash refund is implied.
 - Payables ageing presents accrued supplier invoice balances **net of posted credits**, sliced by branch and due-date category, with CSV export. Until payment allocations and bank reconciliation exist, these are *unsettled accounting accruals*, not verified unpaid balances.
 - See `docs/supplier-credits-and-ap-aging.md` for controls and remaining finance production work.
+
+### Shared branch budget commitments for purchase orders
+
+- Approved purchase orders now consume their branch/category/month spending budget alongside approved or externally settled operating-expense allocations, with independently checked HQ approvals, tenant isolation and serialized ceiling protection.
+- Budget cards separate total PO reservations, approved expense allocations, pending demand and **net posted supplier invoice accruals**. Posting an invoice does not count the same purchase twice; supplier credits adjust accounting accruals but do not silently release original PO commitments.
+- New POs must select an active budget when the branch has any monthly allocation; an unconfigured branch remains visibly **unbudgeted** until HQ configures one. No bank/MoMo payout or actual purchase is implied by budget approval.
+- See `docs/purchase-order-budget-commitments.md` for enforcement scope, multi-branch rules and outstanding PO-release controls.

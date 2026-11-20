@@ -490,3 +490,15 @@
 @media(max-width:1100px){.proc-aging-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){.proc-credit-header{padding:14px;flex-direction:column;gap:9px}.proc-credit-summary{gap:8px}.proc-credit-metric{padding:12px}.proc-credit-metric strong{font-size:15px}.proc-credit-metric span{font-size:9px}.proc-aging-control{padding:12px}.proc-aging-control>span{flex-basis:100%}.proc-aging-kpis{gap:7px}.proc-aging-kpis>div,.proc-aging-kpis>button{padding:12px}.proc-aging-kpis strong{font-size:14px}}
 @media(max-width:430px){.proc-credit-summary{grid-template-columns:1fr 1fr}.proc-credit-summary>.proc-credit-metric:first-child{grid-column:span 2}.proc-aging-kpis strong{font-size:13px}}
+
+/* Shared monthly branch budget commitments: approved purchase orders + operating expenses */
+.proc-budget-status{display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px;background:#f2f8f5;border:1px solid #dcece3;border-radius:10px}
+.proc-budget-status>span{flex:1;min-width:140px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:10px;line-height:1.5;color:#638076}
+.proc-budget-status>span>strong{white-space:nowrap;color:#2d665c;font-size:12px}
+.finance-budget-breakdown{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;margin-bottom:10px}
+.finance-budget-breakdown>span{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:7px 9px;border:1px solid #e0ece8;background:#f6faf9;color:#63857e;border-radius:7px;font-size:10px}
+.finance-budget-breakdown strong{font-weight:800;color:#346c64}
+.finance-budget-linked-po{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border-top:1px solid #e9eff1;font-size:10px;color:#7a929e}
+.finance-budget-linked-po>span{overflow-wrap:anywhere}
+.finance-budget-linked-po strong{white-space:nowrap;font-size:10px;color:#416d69}
+@media(max-width:650px){.proc-budget-status{flex-direction:column}.proc-budget-status>span{min-width:0}.finance-budget-linked-po{flex-wrap:wrap}}

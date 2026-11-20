@@ -115,3 +115,13 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [ ] Supplier tax credit notes, VAT/withholding reconciliation, inventory return/inspection and price-only credits.
 - [ ] Verified bank disbursement allocation to payables and bank statement reconciliation.
 - [ ] Purchase-order budget reservations, three-way-match evidence uploads and approval delegations.
+
+## Branch purchase-order budget reservations
+
+- [x] Link branch purchase orders to the relevant month/category operating budget at submission.
+- [x] Block new unbudgeted purchase orders when a monthly branch budget exists, and prevent unbudgeted pending approvals from bypassing a newly configured allocation.
+- [x] Independently authorized PO and operating-expense approvals share one locked category budget ceiling; overcommitments and lowered ceilings are rejected.
+- [x] Separate pending PO demand, approved PO commitments, approved operating expense allocations, net invoiced GL accruals, and available budget funds in responsive finance UI.
+- [x] Preserve original PO commitments across accruals and supplier credit corrections without a duplicated budget charge.
+- [ ] Approved PO close/partial variation, release of genuinely unused authorization, cross-month carry forward, and cost-center line allocation.
+- [ ] Cross-source duplicate detection for separate ExpenseRequest and purchase order entry of the same intended payment.

@@ -10,8 +10,10 @@ import {
 type Branch={id:number;name:string;status:string;is_head_office:boolean};
 type Supplier={id:number;code:string;name:string;email:string;phone:string;active:boolean};
 type Account={id:number;code:string;name:string;type:string;active?:boolean;posting_allowed?:boolean};
+type Budget={id:number;organisation:number;branch:number;branch_name:string;category:string;period_month:string;ceiling:string;available:string;po_committed:string;active:boolean};
 type POLine={id:number;line_number:number;description:string;unit:string;quantity:string;unit_price:string;total:string;debit_account:number;account_code:string};
-type Order={id:number;organisation:number;branch:number;branch_name:string;supplier:number;supplier_name:string;number:string;purpose:string;status:string;created_by:string;created_at:string;decided_by:string|null;decision_note:string;total:string;lines:POLine[]};
+type Order={id:number;organisation:number;branch:number;branch_name:string;supplier:number;supplier_name:string;number:string;purpose:string;status:string;created_by:string;created_at:string;decided_by:string|null;decision_note:string;total:string;
+  budget:number|null;budget_month:string|null;budget_category:string|null;budget_committed:string;lines:POLine[]};
 type ReceiptLine={order_line:number;description:string;quantity:string;unit:string};
 type Delivery={id:number;organisation:number;branch:number;branch_name:string;order:number;order_number:string;number:string;status:string;received_on:string;notes:string;received_by:string;verified_by:string|null;decision_note:string;lines:ReceiptLine[]};
 type InvoiceLine={id:number;order_line:number;description:string;quantity:string;unit:string;unit_price:string;total:string;debit_account:number};
@@ -44,6 +46,7 @@ export default function ProcurementStudio({organisationId,branchId,branches,user
   const [tab,setTab]=useState<"orders"|"receipts"|"invoices"|"suppliers"|"credits"|"aging">("orders");
   const [suppliers,setSuppliers]=useState<Supplier[]>([]);
   const [orders,setOrders]=useState<Order[]>([]);
+  const [budgets,setBudgets]=useState<Budget[]>([]);
   const [receipts,setReceipts]=useState<Delivery[]>([]);
   const [invoices,setInvoices]=useState<Invoice[]>([]);
   const [expenseAccounts,setExpenseAccounts]=useState<Account[]>([]);
@@ -56,6 +59,7 @@ export default function ProcurementStudio({organisationId,branchId,branches,user
   const [supplierEmail,setSupplierEmail]=useState("");const [supplierPhone,setSupplierPhone]=useState("");
   const [selectedBranch,setSelectedBranch]=useState("");
   const [selectedSupplier,setSelectedSupplier]=useState("");
+  const [poBudget,setPoBudget]=useState("");
   const [orderNumber,setOrderNumber]=useState("");const [orderPurpose,setOrderPurpose]=useState("");
   const [orderLines,setOrderLines]=useState([emptyItem()]);
   const [deliveryOrder,setDeliveryOrder]=useState("");
@@ -76,15 +80,16 @@ export default function ProcurementStudio({organisationId,branchId,branches,user
   const reload=useCallback(async()=>{
     setLoading(true);setError("");
     try{
-      const [s,p,r,i,a,ledger]=await Promise.all([
+      const [s,p,r,i,a,ledger,b]=await Promise.all([
         api<Supplier[]>(`/suppliers/?organisation=${organisationId}`),
         api<Order[]>("/purchase-orders/"+query),
         api<Delivery[]>("/goods-receipts/"+query),
         canFinance?api<Invoice[]>("/supplier-invoices/"+query):Promise.resolve([] as Invoice[]),
         api<Account[]>(`/procurement-accounts/?organisation=${organisationId}`),
         canFinance?api<Account[]>(`/ledger-accounts/?organisation=${organisationId}`):Promise.resolve([] as Account[]),
+        api<Budget[]>("/branch-budgets/"+query),
       ]);
-      setSuppliers(s);setOrders(p);setReceipts(r);setInvoices(i);setExpenseAccounts(a);
+      setSuppliers(s);setOrders(p);setReceipts(r);setInvoices(i);setExpenseAccounts(a);setBudgets(b);
       setLiabilityAccounts(ledger.filter(x=>x.type==="liability"&&x.active&&x.posting_allowed));
     }catch(e){setError(e instanceof Error?e.message:"Unable to load purchasing records.");}
     finally{setLoading(false)}
@@ -94,6 +99,10 @@ export default function ProcurementStudio({organisationId,branchId,branches,user
     const list=branches.filter(b=>b.status==="active");
     setSelectedBranch(String(list.find(b=>b.id===branchId)?.id||list[0]?.id||""));
   },[branchId,branches]);
+  const month=today().slice(0,7);
+  const currentBranchBudgets=budgets.filter(b=>String(b.branch)===selectedBranch&&b.period_month.slice(0,7)===month);
+  const needsBudget=currentBranchBudgets.length>0;
+  const selectedBudgetRecord=currentBranchBudgets.find(b=>String(b.id)===poBudget);
   const eligibleOrders=orders.filter(o=>o.status==="approved");
   const selectedDeliveryOrder=eligibleOrders.find(o=>String(o.id)===deliveryOrder);
   const selectedInvoiceOrder=eligibleOrders.find(o=>String(o.id)===invoiceOrder);
@@ -133,10 +142,11 @@ export default function ProcurementStudio({organisationId,branchId,branches,user
     e.preventDefault();
     const done=await submit<Order>("/purchase-orders/",{
       organisation:organisationId,branch:Number(selectedBranch),supplier:Number(selectedSupplier),
+      ...(poBudget?{budget:Number(poBudget)}:{}),
       number:orderNumber,purpose:orderPurpose,
       lines:orderLines.map(x=>({...x,debit_account:Number(x.debit_account)})),
     },"Purchase order submitted for independent head-office approval.");
-    if(done){setOrderNumber("");setOrderPurpose("");setOrderLines([emptyItem()])}
+    if(done){setOrderNumber("");setOrderPurpose("");setPoBudget("");setOrderLines([emptyItem()])}
   }
   async function createReceipt(e:React.FormEvent){
     e.preventDefault();
@@ -243,11 +253,27 @@ export default function ProcurementStudio({organisationId,branchId,branches,user
         {canBuy?<form className="workflow-form" onSubmit={createOrder}>
           <p>Specify actual quantities, negotiated unit prices and the posting account. Every order begins pending and must be independently approved by HQ finance.</p>
           <div className="proc-form-grid">
-            <label>Operating branch<select required value={selectedBranch} onChange={e=>setSelectedBranch(e.target.value)}><option value="">Choose branch</option>
+            <label>Operating branch<select required value={selectedBranch} onChange={e=>{setSelectedBranch(e.target.value);setPoBudget("")}}><option value="">Choose branch</option>
               {branches.filter(b=>b.status==="active").map(b=><option value={b.id} key={b.id}>{b.name}</option>)}</select></label>
             <label>Supplier<select required value={selectedSupplier} onChange={e=>setSelectedSupplier(e.target.value)}><option value="">Choose supplier</option>
               {suppliers.filter(s=>s.active).map(s=><option key={s.id} value={s.id}>{s.name} · {s.code}</option>)}</select></label>
           </div>
+          <label>Current-month spending allocation {needsBudget?"(required)":""}
+            <select required={needsBudget} value={poBudget} onChange={e=>setPoBudget(e.target.value)}>
+              <option value="">{needsBudget?"Choose a branch budget category":"No monthly budget configured · unreserved"}</option>
+              {currentBranchBudgets.filter(b=>b.active).map(b=>
+                <option key={b.id} value={b.id}>{b.category.replaceAll("_"," ")} · {b.period_month.slice(0,7)} · Available {money(b.available)}</option>)}
+            </select>
+          </label>
+          <div className="workflow-footnote"><Wallet size={16}/>
+            {needsBudget?"Head-office approval will reserve this order's full value against the selected branch category. Expense requests use the same limit.":
+              "No budget is configured for this branch this month. This order will be explicitly unreserved; head office should configure a budget for enforced limits."}
+          </div>
+          {selectedBudgetRecord&&<div className="proc-budget-status">
+            <span>Budget available <strong>{money(selectedBudgetRecord.available)}</strong></span>
+            <span>Order request <strong>{money(estimatedPO)}</strong></span>
+            <span>Remaining if approved <strong>{money(Number(selectedBudgetRecord.available)-estimatedPO)}</strong></span>
+          </div>}
           <label>Purchase order number<input required minLength={3} maxLength={65} value={orderNumber} onChange={e=>setOrderNumber(e.target.value)} placeholder="e.g. PO-2026-0001"/></label>
           <label>Procurement justification<textarea required minLength={8} maxLength={800} rows={2} value={orderPurpose} onChange={e=>setOrderPurpose(e.target.value)}/></label>
           <div className="proc-line-heading"><strong>Order items and services</strong><button type="button" className="secondary" disabled={orderLines.length>=30} onClick={()=>setOrderLines([...orderLines,emptyItem()])}><Plus size={14}/> Add item</button></div>
@@ -263,14 +289,18 @@ export default function ProcurementStudio({organisationId,branchId,branches,user
             <div className="proc-line-total">Item value <strong>{money(Number(line.quantity||0)*Number(line.unit_price||0))}</strong></div>
           </div>)}
           <div className="proc-order-total"><span>Estimated purchase value</span><strong>{money(estimatedPO)}</strong></div>
-          <button className="primary" disabled={busy||expenseAccounts.length===0} type="submit">Submit order to HQ <ArrowRight size={17}/></button>
+          <button className="primary" disabled={busy||expenseAccounts.length===0||(needsBudget&&!poBudget)} type="submit">Submit order to HQ <ArrowRight size={17}/></button>
           <div className="workflow-footnote"><ShieldCheck size={16}/> PO submission neither spends money nor creates a general-ledger posting.</div>
         </form>:<div className="workflow-empty"><LockKeyhole size={20}/> This role is not authorized to create purchase orders.</div>}
       </section>
       <section className="panel workflow-panel"><div className="workflow-panel-top"><h3><ClipboardCheck size={19}/> Purchase order register</h3><span>{orderPending} AWAIT APPROVAL</span></div>
         <div className="proc-list">{orders.map(order=><article className="proc-card" key={order.id}>
           <div className="proc-card-head"><strong>{order.number}</strong><span className={`workflow-status ${order.status==="approved"?"approved":order.status==="pending"?"pending":"rejected"}`}>{labelStatus(order.status)}</span></div>
-          <small>{order.supplier_name} · {order.branch_name} · Prepared by {order.created_by}</small><p>{order.purpose}</p>
+          <small>{order.supplier_name} · {order.branch_name} · Prepared by {order.created_by}</small>
+          <div className="proc-audit"><Wallet size={15}/>{order.budget?
+            `${order.budget_category?.replaceAll("_"," ")} · ${order.budget_month?.slice(0,7)} · ${order.status==="approved"?"Committed":"Requested"} ${money(order.budget_committed)}`:
+            "Unbudgeted · No purchase-order spending ceiling linked"}</div>
+          <p>{order.purpose}</p>
           <div className="proc-price"><strong>{money(order.total)}</strong><button type="button" onClick={()=>setExpanded(expanded===`po${order.id}`?null:`po${order.id}`)}><ChevronDown size={15}/> {order.lines.length} lines</button></div>
           {expanded===`po${order.id}`&&<div className="proc-detail-lines">{order.lines.map(l=><div key={l.id}><span>{l.description} · {l.quantity} {l.unit}</span><strong>{money(l.total)}</strong></div>)}</div>}
           {order.status==="pending"&&<div className="proc-actions">

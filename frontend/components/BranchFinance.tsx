@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowRight, Building2, Check, CheckCircle2, CircleAlert, Clock3, CreditCard, FileCheck2, LockKeyhole, Plus, RefreshCw, ShieldCheck, Wallet, X } from "lucide-react";
 
 type Branch={id:number;name:string;is_head_office:boolean;status:string};
-type Budget={id:number;organisation:number;branch:number;branch_name:string;category:string;period_month:string;ceiling:string;committed:string;pending:string;available:string;active:boolean};
+type Budget={id:number;organisation:number;branch:number;branch_name:string;category:string;period_month:string;ceiling:string;committed:string;pending:string;available:string;active:boolean;po_committed:string;po_pending:string;expense_committed:string;po_accrued:string;po_unbilled:string};
+type PurchaseCommitment={id:number;branch:number;budget:number|null;number:string;purpose:string;status:string;supplier_name:string;budget_committed:string;total:string};
 type Expense={id:number;organisation:number;branch:number;branch_name:string;budget:number;category:string;period_month:string;amount:string;vendor:string;purpose:string;document_reference:string;status:string;requested_by:string;requested_at:string;decided_by:string|null;decided_at:string|null;decision_note:string;settled_by:string|null;settled_at:string|null;external_payment_reference:string};
 type Props={organisationId:number;branchId:number|null;branches:Branch[];canManageBudgets:boolean;canApprove:boolean;canRequest:boolean;username:string};
 const categories:[string,string][]=[
@@ -30,6 +31,7 @@ const monthNow=()=>new Date().toISOString().slice(0,7);
 export default function BranchFinance({organisationId,branchId,branches,canManageBudgets,canApprove,canRequest,username}:Props){
   const [budgets,setBudgets]=useState<Budget[]>([]);
   const [expenses,setExpenses]=useState<Expense[]>([]);
+  const [orders,setOrders]=useState<PurchaseCommitment[]>([]);
   const [tab,setTab]=useState<"overview"|"requests">("overview");
   const [period,setPeriod]=useState(monthNow());
   const [budgetBranch,setBudgetBranch]=useState("");
@@ -48,11 +50,12 @@ export default function BranchFinance({organisationId,branchId,branches,canManag
     setLoading(true);setError("");
     try{
       const params=`?organisation=${organisationId}${branchId?"&branch="+branchId:""}`;
-      const [budgetRows,expenseRows]=await Promise.all([
+      const [budgetRows,expenseRows,purchaseRows]=await Promise.all([
         api<Budget[]>("/branch-budgets/"+params),
         api<Expense[]>("/branch-expenses/"+params),
+        api<PurchaseCommitment[]>("/purchase-orders/"+params),
       ]);
-      setBudgets(budgetRows);setExpenses(expenseRows);
+      setBudgets(budgetRows);setExpenses(expenseRows);setOrders(purchaseRows);
     }catch(e){setError(e instanceof Error?e.message:"Financial records could not be retrieved.");}
     finally{setLoading(false)}
   },[organisationId,branchId]);
@@ -66,7 +69,8 @@ export default function BranchFinance({organisationId,branchId,branches,canManag
   const amounts=useMemo(()=>displayed.reduce((v,b)=>({
     ceiling:v.ceiling+Number(b.ceiling),committed:v.committed+Number(b.committed),
     pending:v.pending+Number(b.pending),available:v.available+Number(b.available),
-  }),{ceiling:0,committed:0,pending:0,available:0}),[displayed]);
+    poCommitted:v.poCommitted+Number(b.po_committed),
+  }),{ceiling:0,committed:0,pending:0,available:0,poCommitted:0}),[displayed]);
   const openBudgets=budgets.filter(b=>b.active&&(!branchId||b.branch===branchId));
   async function addBudget(e:React.FormEvent){
     e.preventDefault();setBusy(true);setError("");setSuccess("");
@@ -118,11 +122,11 @@ export default function BranchFinance({organisationId,branchId,branches,canManag
   return <div className="workflow-root finance-root">
     <div className="studio-intro"><div className="studio-intro-icon"><Wallet size={24}/></div>
       <div><h2>Independent branch budgets. Consolidated financial governance.</h2>
-        <p>Operating expenditure requests are tracked against authorized monthly ceilings. Every approval and settlement reference is audited.</p></div>
+        <p>Approved purchase orders and expense allocations share the same monthly branch-category limits. Pending requests remain visible without committing the budget.</p></div>
       <span className="studio-company">HQ CONTROL</span>
     </div>
     <div className="finance-summary">
-      {[["Budget ceiling",amounts.ceiling],["Committed expenses",amounts.committed],["Pending requests",amounts.pending],["Uncommitted balance",amounts.available]].map(([label,value])=>
+      {[["Budget ceiling",amounts.ceiling],["Total committed (PO + expense)",amounts.committed],["Pending (PO + expense)",amounts.pending],["Uncommitted balance",amounts.available]].map(([label,value])=>
         <div className="finance-stat" key={String(label)}><span>{label}</span><strong>{money(Number(value))}</strong><small>{period||"All periods"} · {branchId?branches.find(b=>b.id===branchId)?.name:"Consolidated"}</small></div>)}
     </div>
     <div className="studio-tabs finance-tabs">
@@ -146,6 +150,18 @@ export default function BranchFinance({organisationId,branchId,branches,canManag
               aria-valuenow={Math.min(100,Math.round(Number(b.committed)/Math.max(.01,Number(b.ceiling))*100))}>
               <div style={{width:`${Math.min(100,Number(b.committed)/Math.max(.01,Number(b.ceiling))*100)}%`}}/></div>
             <div className="finance-budget-money"><span>Committed <strong>{money(b.committed)}</strong></span><span>Limit <strong>{money(b.ceiling)}</strong></span></div>
+            <div className="finance-budget-breakdown">
+              <span>Purchase orders <strong>{money(b.po_committed)}</strong></span>
+              <span>Approved expense allocations <strong>{money(b.expense_committed)}</strong></span>
+              <span>POs awaiting approval <strong>{money(b.po_pending)}</strong></span>
+              <span>PO invoices accrued in GL, net of credits <strong>{money(b.po_accrued)}</strong></span>
+              <span>Committed PO value not yet invoiced <strong>{money(b.po_unbilled)}</strong></span>
+            </div>
+            {orders.filter(o=>o.budget===b.id&&["approved","pending"].includes(o.status)).slice(0,5).map(o=>
+              <div key={o.id} className="finance-budget-linked-po">
+                <span>{o.number} · {o.supplier_name}</span>
+                <strong>{o.status==="approved"?"Committed":"Pending"} {money(o.budget_committed)}</strong>
+              </div>)}
             <div className="finance-budget-bottom"><span>Available {money(b.available)} · Pending {money(b.pending)}</span>
               {canManageBudgets&&<button type="button" onClick={()=>{setAdjust(b);setAdjustCeiling(b.ceiling);setAdjustActive(b.active);setError("")}}>Adjust <ArrowRight size={14}/></button>}
             </div>
@@ -165,7 +181,7 @@ export default function BranchFinance({organisationId,branchId,branches,canManag
           <label>Approved limit (₵)<input type="number" required min="0.01" step="0.01" value={budgetCeiling}
             onChange={e=>setBudgetCeiling(e.target.value)} placeholder="e.g. 15,000.00"/></label>
           <button className="primary" type="submit" disabled={busy}><Plus size={17}/> Create budget</button>
-          <div className="workflow-footnote"><ShieldCheck size={16}/> Budget creation or adjustment does not transfer money. Approved amounts reserve spending capacity in this operational register.</div>
+          <div className="workflow-footnote"><ShieldCheck size={16}/> Approved purchase orders and expense requests both reserve this ceiling. Neither budget creation nor an approval transfers money.</div>
         </form>:<div className="workflow-empty"><LockKeyhole size={20}/> Head office sets the budget ceilings. Your branch can submit requests within active allocations.</div>}
       </section>
     </div>:<div className="workflow-columns">

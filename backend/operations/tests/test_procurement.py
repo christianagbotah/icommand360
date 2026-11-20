@@ -58,13 +58,23 @@ class ProcurementTests(TestCase):
         result=self.new_supplier()
         self.assertEqual(result.status_code,201,result.data)
         return result.data["id"]
-    def po(self,supplier,branch=None,user=None,number="PO-001",price="12.50",quantity="10.000",debit_account=None):
+    def po(self,supplier,branch=None,user=None,number="PO-001",price="12.50",quantity="10.000",debit_account=None,budget=None):
         self.use(user or self.buyer)
-        return self.api.post("/api/v1/purchase-orders/",{
+        payload={
             "organisation":self.org.pk,"branch":(branch or self.accra).pk,
             "supplier":supplier,"number":number,"purpose":"Fuel and supplies for contract field operations",
             "lines":[{"description":"Fuel coupons","unit":"litre","quantity":quantity,
                       "unit_price":price,"debit_account":(debit_account or self.expense).pk}]
+        }
+        if budget is not None:payload["budget"]=budget
+        return self.api.post("/api/v1/purchase-orders/",payload,format="json")
+
+    def create_budget(self,ceiling="250.00",category="transport",branch=None,month=None):
+        self.use(self.hq)
+        return self.api.post("/api/v1/branch-budgets/",{
+            "organisation":self.org.pk,"branch":(branch or self.accra).pk,
+            "category":category,"period_month":(month or self.month).isoformat(),
+            "ceiling":ceiling,
         },format="json")
     def po_approved(self,po):
         self.use(self.hq)
@@ -506,3 +516,268 @@ class ProcurementTests(TestCase):
         },format="json")
         self.assertEqual(response.status_code,400,response.data)
         self.assertFalse(models.SupplierInvoice.objects.filter(supplier_invoice_number="INV-NO-TOTAL").exists())
+
+
+    def test_po_budget_reservation_respects_same_month_category_and_shared_expense_limits(self):
+        budget=self.create_budget("200.00")
+        self.assertEqual(budget.status_code,201,budget.data)
+        supplier=self.supplier()
+        order=self.po(supplier,budget=budget.data["id"])
+        self.assertEqual(order.status_code,201,order.data)
+        self.assertEqual(order.data["budget_committed"],"125.00")
+        self.assertEqual(order.data["budget_category"],"transport")
+        self.use(self.hq)
+        before=self.api.get(f"/api/v1/branch-budgets/?organisation={self.org.pk}")
+        self.assertEqual(before.data[0]["po_pending"],"125.00")
+        self.assertEqual(before.data[0]["committed"],"0.00")
+        self.assertEqual(before.data[0]["available"],"200.00")
+        self.po_approved(order.data["id"])
+        after=self.api.get(f"/api/v1/branch-budgets/?organisation={self.org.pk}")
+        self.assertEqual(after.data[0]["po_committed"],"125.00")
+        self.assertEqual(after.data[0]["committed"],"125.00")
+        self.assertEqual(after.data[0]["available"],"75.00")
+        self.assertEqual(after.data[0]["expense_committed"],"0.00")
+        self.use(self.buyer)
+        request=self.api.post("/api/v1/branch-expenses/",{
+            "budget":budget.data["id"],"amount":"80.00",
+            "vendor":"Field supplier","purpose":"Patrol field operations costs"
+        },format="json")
+        self.assertEqual(request.status_code,201,request.data)
+        self.use(self.hq2)
+        denied=self.api.post(f"/api/v1/branch-expenses/{request.data['id']}/decision/",{
+            "decision":"approve"
+        },format="json")
+        self.assertEqual(denied.status_code,400,denied.data)
+        self.assertEqual(models.ExpenseRequest.objects.get(pk=request.data["id"]).status,"pending")
+
+    def test_expenses_reserve_first_purchase_order_cannot_exceed_remaining(self):
+        budget=self.create_budget("200.00")
+        self.use(self.buyer)
+        request=self.api.post("/api/v1/branch-expenses/",{
+            "budget":budget.data["id"],"amount":"100.00",
+            "vendor":"Supply house","purpose":"Patrol equipment"
+        },format="json")
+        self.assertEqual(request.status_code,201,request.data)
+        self.use(self.hq)
+        self.assertEqual(self.api.post(f"/api/v1/branch-expenses/{request.data['id']}/decision/",{
+            "decision":"approve"
+        },format="json").status_code,200)
+        supplier=self.supplier()
+        order=self.po(supplier,budget=budget.data["id"])
+        self.assertEqual(order.status_code,201,order.data)
+        self.use(self.hq)
+        denied=self.api.post(f"/api/v1/purchase-orders/{order.data['id']}/decision/",{
+            "decision":"approve"
+        },format="json")
+        self.assertEqual(denied.status_code,400,denied.data)
+        self.assertEqual(models.PurchaseOrder.objects.get(pk=order.data["id"]).status,"pending")
+        result=self.api.get(f"/api/v1/branch-budgets/?organisation={self.org.pk}")
+        self.assertEqual(result.data[0]["available"],"100.00")
+        self.assertEqual(result.data[0]["po_pending"],"125.00")
+
+    def test_new_order_must_name_budget_when_monthly_budget_exists(self):
+        supplier=self.supplier()
+        budget=self.create_budget()
+        self.assertEqual(budget.status_code,201)
+        order=self.po(supplier)
+        self.assertEqual(order.status_code,400,order.data)
+        self.assertIn("budget",order.data)
+        self.assertFalse(models.PurchaseOrder.objects.exists())
+
+    def test_previously_unbudgeted_pending_order_cannot_be_approved_after_budget_created(self):
+        supplier=self.supplier()
+        order=self.po(supplier)
+        self.assertEqual(order.status_code,201,order.data)
+        self.assertIsNone(order.data["budget"])
+        budget=self.create_budget()
+        self.assertEqual(budget.status_code,201)
+        self.use(self.hq)
+        rejected=self.api.post(f"/api/v1/purchase-orders/{order.data['id']}/decision/",{
+            "decision":"approve"
+        },format="json")
+        self.assertEqual(rejected.status_code,400,rejected.data)
+
+    def test_budget_category_must_belong_to_same_branch_and_month(self):
+        supplier=self.supplier()
+        tema=self.create_budget(branch=self.tema)
+        self.assertEqual(tema.status_code,201)
+        self.assertEqual(self.po(supplier,budget=tema.data["id"]).status_code,400)
+        prior=self.month.replace(year=self.month.year-1)
+        old=self.create_budget(month=prior)
+        self.assertEqual(old.status_code,201,old.data)
+        self.assertEqual(self.po(supplier,budget=old.data["id"]).status_code,400)
+        self.assertFalse(models.PurchaseOrder.objects.exists())
+
+    def test_frozen_monthly_budget_cannot_be_selected_or_approved(self):
+        supplier=self.supplier()
+        b=self.create_budget()
+        order=self.po(supplier,budget=b.data["id"])
+        self.assertEqual(order.status_code,201)
+        self.use(self.hq)
+        self.assertEqual(self.api.patch(f"/api/v1/branch-budgets/{b.data['id']}/",{
+            "active":False
+        },format="json").status_code,200)
+        self.assertEqual(self.po(supplier,budget=b.data["id"],number="PO-FROZEN").status_code,400)
+        self.use(self.hq)
+        denied=self.api.post(f"/api/v1/purchase-orders/{order.data['id']}/decision/",{
+            "decision":"approve"
+        },format="json")
+        self.assertEqual(denied.status_code,400)
+
+    def test_budget_ceiling_cannot_be_reduced_below_reserved_purchase_orders(self):
+        supplier=self.supplier()
+        b=self.create_budget("200.00")
+        order=self.po(supplier,budget=b.data["id"])
+        self.po_approved(order.data["id"])
+        self.use(self.hq)
+        denied=self.api.patch(f"/api/v1/branch-budgets/{b.data['id']}/",{
+            "ceiling":"100.00"
+        },format="json")
+        self.assertEqual(denied.status_code,400,denied.data)
+        allowed=self.api.patch(f"/api/v1/branch-budgets/{b.data['id']}/",{
+            "ceiling":"125.00"
+        },format="json")
+        self.assertEqual(allowed.status_code,200,allowed.data)
+        self.assertEqual(allowed.data["available"],"0.00")
+
+    def test_two_purchase_orders_cannot_overcommit_same_budget(self):
+        supplier=self.supplier()
+        budget=self.create_budget("200.00")
+        a=self.po(supplier,budget=budget.data["id"],number="PO-A")
+        b=self.po(supplier,budget=budget.data["id"],number="PO-B")
+        self.assertEqual(a.status_code,201)
+        self.assertEqual(b.status_code,201)
+        self.po_approved(a.data["id"])
+        self.use(self.hq)
+        refused=self.api.post(f"/api/v1/purchase-orders/{b.data['id']}/decision/",{
+            "decision":"approve"
+        },format="json")
+        self.assertEqual(refused.status_code,400,refused.data)
+        self.assertEqual(models.PurchaseOrder.objects.filter(status="approved").count(),1)
+        self.assertEqual(self.api.get(f"/api/v1/branch-budgets/?organisation={self.org.pk}").data[0]["available"],"75.00")
+
+    def test_rejected_po_no_longer_pending_and_never_committed(self):
+        supplier=self.supplier()
+        b=self.create_budget()
+        po=self.po(supplier,budget=b.data["id"])
+        self.use(self.hq)
+        result=self.api.post(f"/api/v1/purchase-orders/{po.data['id']}/decision/",{
+            "decision":"reject","reason":"Not required during this shift"
+        },format="json")
+        self.assertEqual(result.status_code,200,result.data)
+        budget=self.api.get(f"/api/v1/branch-budgets/?organisation={self.org.pk}").data[0]
+        self.assertEqual(budget["po_committed"],"0.00")
+        self.assertEqual(budget["po_pending"],"0.00")
+        self.assertEqual(budget["available"],"250.00")
+
+    def test_invoice_accrual_and_credit_do_not_charge_same_po_budget_twice(self):
+        supplier=self.supplier()
+        b=self.create_budget("200.00")
+        order=self.po(supplier,budget=b.data["id"])
+        self.po_approved(order.data["id"])
+        receipt=self.receipt(order.data["id"],order.data["lines"][0]["id"])
+        self.assertEqual(receipt.status_code,201,receipt.data)
+        self.assertEqual(self.verify(receipt.data["id"]).status_code,200)
+        inv=self.invoice(order.data["id"],order.data["lines"][0]["id"])
+        self.assertEqual(inv.status_code,201,inv.data)
+        self.assertEqual(self.approve_invoice(inv.data["id"]).status_code,200)
+        self.use(self.hq)
+        budget=self.api.get(f"/api/v1/branch-budgets/?organisation={self.org.pk}").data[0]
+        self.assertEqual(budget["po_committed"],"125.00")
+        self.assertEqual(budget["committed"],"125.00")
+        self.assertEqual(budget["available"],"75.00")
+
+    def test_budget_isolation_between_branches(self):
+        supplier=self.supplier()
+        a=self.create_budget("200.00")
+        b=self.create_budget("100.00",branch=self.tema)
+        order=self.po(supplier,budget=a.data["id"])
+        self.po_approved(order.data["id"])
+        self.use(self.tema_ops)
+        rows=self.api.get(f"/api/v1/branch-budgets/?organisation={self.org.pk}")
+        self.assertEqual(rows.status_code,200,rows.data)
+        self.assertEqual(len(rows.data),1)
+        self.assertEqual(rows.data[0]["id"],b.data["id"])
+        self.assertEqual(rows.data[0]["available"],"100.00")
+
+    def test_explicit_unbudgeted_order_allowed_only_if_no_monthly_allocations(self):
+        supplier=self.supplier()
+        order=self.po(supplier)
+        self.assertEqual(order.status_code,201,order.data)
+        self.assertIsNone(order.data["budget"])
+        self.po_approved(order.data["id"])
+        self.assertEqual(models.PurchaseOrder.objects.get(pk=order.data["id"]).budget_committed,Decimal("0.00"))
+
+    def test_budget_breaks_out_posted_payable_accrual_and_unbilled_po_commitment(self):
+        supplier=self.supplier()
+        allocation=self.create_budget("200.00")
+        order=self.po(supplier,budget=allocation.data["id"])
+        self.po_approved(order.data["id"])
+        self.use(self.hq)
+        before=self.api.get(f"/api/v1/branch-budgets/?organisation={self.org.pk}")
+        self.assertEqual(before.status_code,200,before.data)
+        self.assertEqual(before.data[0]["po_committed"],"125.00")
+        self.assertEqual(before.data[0]["po_accrued"],"0.00")
+        self.assertEqual(before.data[0]["po_unbilled"],"125.00")
+        receipt=self.receipt(order.data["id"],order.data["lines"][0]["id"])
+        self.assertEqual(receipt.status_code,201,receipt.data)
+        self.assertEqual(self.verify(receipt.data["id"]).status_code,200)
+        inv=self.invoice(order.data["id"],order.data["lines"][0]["id"])
+        self.assertEqual(inv.status_code,201,inv.data)
+        self.assertEqual(self.approve_invoice(inv.data["id"]).status_code,200)
+        self.use(self.hq)
+        posted=self.api.get(f"/api/v1/branch-budgets/?organisation={self.org.pk}")
+        self.assertEqual(posted.status_code,200,posted.data)
+        self.assertEqual(posted.data[0]["po_committed"],"125.00")
+        self.assertEqual(posted.data[0]["po_accrued"],"125.00")
+        self.assertEqual(posted.data[0]["po_unbilled"],"0.00")
+        self.assertEqual(posted.data[0]["available"],"75.00")
+
+    def test_supplier_credit_reduces_accrual_not_original_po_budget_commitment(self):
+        supplier=self.supplier()
+        allocation=self.create_budget("200.00")
+        order=self.po(supplier,budget=allocation.data["id"])
+        self.po_approved(order.data["id"])
+        receipt=self.receipt(order.data["id"],order.data["lines"][0]["id"])
+        self.assertEqual(receipt.status_code,201)
+        self.assertEqual(self.verify(receipt.data["id"]).status_code,200)
+        inv=self.invoice(order.data["id"],order.data["lines"][0]["id"])
+        self.assertEqual(inv.status_code,201)
+        self.assertEqual(self.approve_invoice(inv.data["id"]).status_code,200)
+        self.use(self.clerk)
+        credit=self.api.post("/api/v1/supplier-credits/",{
+            "invoice":inv.data["id"],"supplier_credit_number":"CN-BUDGET-001",
+            "issued_on":self.today.isoformat(),"reason":"Quantity corrected after inspection review",
+            "lines":[{"invoice_line":inv.data["lines"][0]["id"],"quantity":"4.000"}]
+        },format="json")
+        self.assertEqual(credit.status_code,201,credit.data)
+        self.use(self.hq)
+        decision=self.api.post(f"/api/v1/supplier-credits/{credit.data['id']}/decision/",{
+            "decision":"approve","posting_date":self.today.isoformat()
+        },format="json")
+        self.assertEqual(decision.status_code,200,decision.data)
+        report=self.api.get(f"/api/v1/branch-budgets/?organisation={self.org.pk}")
+        self.assertEqual(report.status_code,200,report.data)
+        self.assertEqual(report.data[0]["po_committed"],"125.00")
+        self.assertEqual(report.data[0]["po_accrued"],"75.00")
+        self.assertEqual(report.data[0]["po_unbilled"],"50.00")
+        self.assertEqual(report.data[0]["available"],"75.00")
+
+    def test_pending_and_rejected_orders_never_consume_budget(self):
+        supplier=self.supplier()
+        allocation=self.create_budget("100.00")
+        request=self.po(supplier,budget=allocation.data["id"])
+        self.assertEqual(request.status_code,201,request.data)
+        self.use(self.hq)
+        pending=self.api.get(f"/api/v1/branch-budgets/?organisation={self.org.pk}").data[0]
+        self.assertEqual(pending["po_pending"],"125.00")
+        self.assertEqual(pending["po_committed"],"0.00")
+        self.assertEqual(pending["available"],"100.00")
+        decided=self.api.post(f"/api/v1/purchase-orders/{request.data['id']}/decision/",{
+            "decision":"reject","reason":"Over the branch purchase allocation"
+        },format="json")
+        self.assertEqual(decided.status_code,200,decided.data)
+        rejected=self.api.get(f"/api/v1/branch-budgets/?organisation={self.org.pk}").data[0]
+        self.assertEqual(rejected["po_pending"],"0.00")
+        self.assertEqual(rejected["po_committed"],"0.00")
+        self.assertEqual(rejected["available"],"100.00")
