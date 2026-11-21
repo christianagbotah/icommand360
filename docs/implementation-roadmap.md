@@ -163,11 +163,12 @@ Search a region → filter supervisors → show assigned officers and client sit
 
 - [x] Imported bank-credit proof with exact original debit matching, same branch/account, amount and chronological safeguards.
 - [x] Independent HQ reviewer separate from originating settlement poster, bank-credit importer and return submitter.
-- [x] Atomic full bank return journal that inverts the source supplier AP/bank lines while preserving both original and correcting journal history.
+- [x] Source-linked full or partial bank-return journal that restores only the original supplier invoice liability amounts, while preserving original and correcting journal history.
 - [x] Time-based unpaid AP ageing, original invoice values, payment-plan capacity and user-facing returned-payment indicators.
 - [x] Immutable source audit entries, explicit rejected attempts, active-reference uniqueness and posting idempotence.
 - [x] Finance-only responsive return-request, review and register UI.
-- [ ] Partial returns, disputed amount splits, bank fees, multi-currency, supplier overpayment recovery and separate supplier refund handling.
+- [x] Sequential partial bank returns with per-invoice original allocation, independently confirmed credit evidence, as-of AP ageing, payment-plan capacity and over-return protection.
+- [ ] Disputed chargeback fee splits, bank fees, multi-currency, supplier overpayment recovery and separate supplier refunds.
 - [ ] Bank API authentication, original-statement source identity verification, encrypted evidence, production-grade treasury UAT.
 
 ## Encryption and at-rest bank statement integrity

@@ -155,7 +155,7 @@ See `docs/architecture.md`, `docs/branch-operations.md`, `docs/branch-workflows.
 - A later bank statement **credit** can now be matched to the **original outgoing supplier transfer**, but only with the same bank account, branch, original debit reference and **exact full amount**.
 - A different head-office reviewer must confirm the imported incoming credit before the GL posts a separate, balanced **debit bank asset / credit supplier payable** correction. The original outgoing payment and journal remain intact in the audit trail, with a posted source-linked reversal.
 - Payables reports remain historically accurate: a reversal **restores unpaid AP only from the return posting date**, and recovered payment capacity can fund a new independent remittance.
-- The responsive finance UI is under **Purchasing & Payables → Bank reconciliation → Supplier bank returns**. It operates against manually uploaded source bank evidence, **not** authenticated bank API data. Full return only; partial bank charges/chargebacks and production bank proof remain outstanding. See `docs/supplier-bank-returns.md`.
+- The responsive finance UI is under **Purchasing & Payables → Bank reconciliation → Supplier bank returns**. It operates against manually uploaded source bank evidence, **not** authenticated bank API data. Source-linked full and partial bank-credit returns are supported, with exact original invoice allocations. Bank fees, disputed adjustments and production bank proof remain outstanding. See `docs/supplier-bank-returns.md`.
 
 ### Encrypted original bank statement evidence (private finance staging)
 
@@ -163,3 +163,11 @@ See `docs/architecture.md`, `docs/branch-operations.md`, `docs/branch-workflows.
 - Independent settlement and bank-return approvals verify the cryptographic source tag, original CSV SHA-256 and **every imported transaction row** against its immutable encrypted source, rejecting altered amounts, dates, directions or source account ownership.
 - A separately protected environment-only `IC_BANK_EVIDENCE_KEYS` keyring enables additive key rotation; missing production keys fail closed. Run `python manage.py secure_bank_evidence` to audit key versions and `--apply` only after backing up encrypted evidence. Full operational guidance: `docs/bank-evidence-encryption.md`.
 - **No connected bank source/authentication** exists yet. Encryption protects stored evidence but does not certify bank provenance or eliminate the need for independent bank reconciliation.
+
+
+### Partial supplier bank returns, credited to original invoices
+
+- Incoming bank credits can now partially reverse a posted supplier bank debit without reversing unrelated invoice amounts. Officers can assign the exact returned amount to **specific original supplier payment allocations**; the total must equal the incoming bank credit.
+- Sequential, independently approved partial returns are permitted up to the original unreturned amount. Only one request may await review for an original settlement at a time. Each bank credit produces its own balanced correction journal; original payment journals are retained.
+- The plan distinguishes `partially_returned` and `reversed`; historical AP, invoice registers, supplier credit capacity and new remittance proposals all calculate the effective amount paid **per invoice and as of its posting date**.
+- Multi-invoice attribution is required and audited. Unsupported: bank fees, mixed currency disputes, supplier-initiated refunds or actual money movement. See `docs/supplier-partial-bank-returns.md`.

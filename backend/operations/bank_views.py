@@ -22,6 +22,7 @@ from rest_framework.response import Response
 from . import models
 from .ledger_views import audit, day, integer, text_field, validate
 from .procurement_views import FINANCE, hq, permitted, positive, scoped_rows
+from .bank_return_accounting import bank_payment_totals, returned_allocations
 from .bank_evidence_crypto import (
     encrypt_evidence, verify_statement, EvidenceIntegrityError,
 )
@@ -129,6 +130,8 @@ def entry_data(item):
 
 
 def reconciliation_data(item):
+    allocations = list(item.plan.allocations.select_related("invoice").order_by("pk")) if item.status == "confirmed" else []
+    returned = returned_allocations(item) if item.status == "confirmed" else {}
     return {
         "id": item.pk, "organisation": item.organisation_id,
         "branch": item.branch_id, "plan": item.plan_id,
@@ -153,6 +156,17 @@ def reconciliation_data(item):
         "reconciliation_basis": "MANUAL_STATEMENT_ATTESTATION_NOT_BANK_API",
         "bank_return_confirmed": any(x.status == "confirmed" for x in item.bank_reversals.all()),
         "bank_return_pending": any(x.status == "pending" for x in item.bank_reversals.all()),
+        "returned_total": f"{sum(returned.values(), ZERO):.2f}",
+        "return_allocations": [
+            {
+                "allocation": a.pk, "invoice": a.invoice_id,
+                "invoice_number": a.invoice.supplier_invoice_number,
+                "amount": f"{a.amount:.2f}",
+                "returned": f"{returned.get(a.pk, ZERO):.2f}",
+                "available": f"{a.amount - returned.get(a.pk, ZERO):.2f}",
+            }
+            for a in allocations
+        ] if item.status == "confirmed" else [],
     }
 
 
@@ -393,7 +407,7 @@ def reconciliation_decision(request, pk):
         record = models.SupplierPaymentReconciliation.objects.select_for_update().get(pk=pk)
         if record.status == "confirmed" and action == "confirm":
             legitimately_returned = (
-                plan.status == "reversed" and
+                plan.status in ("partially_returned", "reversed") and
                 models.SupplierBankReversal.objects.filter(
                     reconciliation=record, status="confirmed", journal__isnull=False
                 ).exists()
@@ -426,7 +440,7 @@ def reconciliation_decision(request, pk):
                 raise ValidationError({"reconciliation": "Source match ownership is inconsistent."})
             source_lines = []
             planned_total = ZERO
-            for a in plan.allocations.select_related("invoice").all():
+            for a in plan.allocations.select_related("invoice").order_by("pk"):
                 invoice = invoices[a.invoice_id]
                 if (
                     invoice.organisation_id != plan.organisation_id
@@ -450,10 +464,7 @@ def reconciliation_decision(request, pk):
                 credits = models.SupplierCreditLine.objects.filter(
                     invoice_line__invoice=invoice, note__status="approved"
                 ).aggregate(total=Sum("posted_amount"))["total"] or ZERO
-                settled = models.SupplierPaymentAllocation.objects.filter(
-                    invoice=invoice, plan__status="settled",
-                    plan__reconciliations__status="confirmed"
-                ).aggregate(total=Sum("amount"))["total"] or ZERO
+                _, _, settled = bank_payment_totals(invoice)
                 if settled + a.amount > gross - credits:
                     raise ValidationError({"amount": f"Invoice {invoice.supplier_invoice_number} is overallocated against its current unpaid liability."})
                 source_lines.append((a, payable[0].account))

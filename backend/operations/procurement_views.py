@@ -108,9 +108,8 @@ def invoice_data(i, credited_total=None, paid_total=None):
     gross=sum((item.total for item in items),Decimal("0"))
     paid=paid_total
     if paid is None:
-        paid=models.SupplierPaymentAllocation.objects.filter(
-            invoice=i,plan__status="settled",plan__reconciliations__status="confirmed"
-        ).aggregate(total=Sum("amount"))["total"] or Decimal("0")
+        from .bank_return_accounting import bank_payment_totals
+        _, _, paid = bank_payment_totals(i)
     if paid > gross-credits:
         raise ValidationError({"ledger":"Reconciled supplier payments exceed the corrected source invoice; finance investigation required."})
     return {"id":i.pk,"organisation":i.organisation_id,"branch":i.branch_id,"branch_name":i.branch.name,
@@ -397,11 +396,8 @@ def supplier_invoices(request):
             note__status="approved"
         ).values("note__invoice_id").annotate(total=Sum("posted_amount"))
         credits={row["note__invoice_id"]:row["total"] for row in total_rows}
-        paid_rows=models.SupplierPaymentAllocation.objects.filter(
-            invoice_id__in=[record.pk for record in records],
-            plan__status="settled",plan__reconciliations__status="confirmed"
-        ).values("invoice_id").annotate(total=Sum("amount"))
-        paid={row["invoice_id"]:row["total"] for row in paid_rows}
+        from .bank_return_accounting import bank_payment_totals
+        paid={row.pk:bank_payment_totals(row)[2] for row in records}
         return Response([invoice_data(
             record,credits.get(record.pk,Decimal("0")),paid.get(record.pk,Decimal("0"))
         ) for record in records])

@@ -17,6 +17,7 @@ from rest_framework.response import Response
 from . import models
 from .ledger_views import validate, audit, integer, day, text_field, FINANCE_ROLES
 from .procurement_views import scoped_rows, permitted, hq, _line_input, positive, THOU
+from .bank_return_accounting import bank_payment_totals
 
 CENT = Decimal("0.01")
 ZERO = Decimal("0.00")
@@ -225,10 +226,7 @@ def credit_decision(request, pk):
                 total += value
             if total <= ZERO or total > MAX_AMOUNT:
                 raise ValidationError({"amount": "Credit value is not eligible for ledger posting."})
-            already_settled = models.SupplierPaymentAllocation.objects.filter(
-                invoice=invoice, plan__status="settled",
-                plan__reconciliations__status="confirmed"
-            ).aggregate(total=Sum("amount"))["total"] or ZERO
+            _, _, already_settled = bank_payment_totals(invoice)
             gross_original = sum((
                 item.total for item in invoice.lines.select_related("order_line").all()
             ), ZERO)
@@ -301,10 +299,7 @@ def credit_decision(request, pk):
             remaining = gross - credited
             if remaining < ZERO:
                 raise ValidationError({"ledger": "Credit correction exceeded original supplier payable."})
-            settled = models.SupplierPaymentAllocation.objects.filter(
-                invoice=credit.invoice, plan__status="settled",
-                plan__reconciliations__status="confirmed"
-            ).aggregate(total=Sum("amount"))["total"] or ZERO
+            _, _, settled = bank_payment_totals(credit.invoice)
             if settled > remaining:
                 raise ValidationError({"credit": "A supplier credit cannot erase an independently reconciled bank payment. Record a supplier refund or overpayment correction separately."})
             if planned + settled > remaining:
@@ -354,20 +349,10 @@ def payable_aging(request):
             if note.status == "approved" and note.journal and note.journal.entry_date <= cutoff
             for line in note.lines.all()
         ), ZERO)
-        original_payments = models.SupplierPaymentAllocation.objects.filter(
-            invoice=invoice, plan__status__in=("settled", "reversed"),
-            plan__reconciliations__status="confirmed",
-            plan__reconciliations__posting_date__lte=cutoff
-        ).aggregate(total=Sum("amount"))["total"] or ZERO
-        returned = models.SupplierPaymentAllocation.objects.filter(
-            invoice=invoice,
-            plan__reconciliations__status="confirmed",
-            plan__reconciliations__bank_reversals__status="confirmed",
-            plan__reconciliations__bank_reversals__posting_date__lte=cutoff
-        ).aggregate(total=Sum("amount"))["total"] or ZERO
-        paid = original_payments - returned
-        if paid < ZERO:
-            raise ValidationError({"ledger": "Detected bank credit reversal greater than original posted settlement."})
+        try:
+            original_payments, returned, paid = bank_payment_totals(invoice, cutoff)
+        except ValueError as error:
+            raise ValidationError({"ledger": "Bank returns exceed original source AP settlements."}) from error
         net = gross - credits - paid
         if net < ZERO:
             raise ValidationError({"ledger": "Detected over-crediting or overpayment; AP reconciliation is required."})

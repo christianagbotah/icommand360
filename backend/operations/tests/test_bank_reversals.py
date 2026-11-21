@@ -134,7 +134,7 @@ class SupplierBankReturnTests(TestCase):
     def test_bank_credit_must_match_original_transaction_exactly(self):
         plan, invoice, line, debit, match, original = self.original_settlement()
         entries = [
-            self.bank_credit(amount="49.00", reference="RET-0001"),
+            self.bank_credit(amount="51.00", reference="RET-0001"),
             self.bank_credit(reference="RET-0002", memo="Credit unrelated transfer"),
             self.bank_credit(reference="RET-0003", direction="debit"),
         ]

@@ -8,7 +8,7 @@ type Account={id:number;code:string;name:string;type:string;active:boolean;posti
 type Statement={id:number;organisation:number;branch:number;bank_account:number;bank_account_code:string;bank_account_name:string;source_label:string;source_filename:string;sha256:string;row_count:number;imported_by:string;imported_at:string;source:string};
 type Entry={id:number;organisation:number;branch:number;statement:number;bank_account:number;transaction_ref:string;posted_on:string;direction:"debit"|"credit";amount:string;description:string;matched:boolean;matched_plan:number|null};
 type Plan={id:number;organisation:number;branch:number;branch_name:string;supplier:number;supplier_name:string;reference:string;status:string;channel:string;decided_by:string|null;total:string};
-type Reconciliation={id:number;organisation:number;branch:number;plan:number;plan_reference:string;supplier_name:string;bank_entry:number;statement_reference:string;bank_transaction_ref:string;bank_account:number;bank_account_name:string;evidence_imported_by:string;statement_sha256:string;amount:string;bank_posted_on:string;status:"pending"|"confirmed"|"rejected";submitted_by:string;decided_by:string|null;decided_at:string|null;decision_note:string;journal:number|null;posting_date:string|null;reconciliation_basis:string;bank_return_confirmed:boolean;bank_return_pending:boolean};
+type Reconciliation={id:number;organisation:number;branch:number;plan:number;plan_reference:string;supplier_name:string;bank_entry:number;statement_reference:string;bank_transaction_ref:string;bank_account:number;bank_account_name:string;evidence_imported_by:string;statement_sha256:string;amount:string;bank_posted_on:string;status:"pending"|"confirmed"|"rejected";submitted_by:string;decided_by:string|null;decided_at:string|null;decision_note:string;journal:number|null;posting_date:string|null;reconciliation_basis:string;bank_return_confirmed:boolean;bank_return_pending:boolean;returned_total:string;};
 type Props={organisationId:number;branchId:number|null;branches:Branch[];username:string;canFinance:boolean;canHQ:boolean;onChanged:()=>void};
 const money=(value:string|number)=>"₵"+Number(value||0).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
 const today=()=>new Date().toISOString().slice(0,10);
@@ -119,7 +119,7 @@ export default function BankReconciliationStudio({organisationId,branchId,branch
     <div className="proc-credit-summary">
       <div className="proc-credit-metric"><span>Shown statement imports</span><strong>{statements.length}</strong></div>
       <div className="proc-credit-metric"><span>Shown pending HQ bank reviews</span><strong>{reviewCount}</strong></div>
-      <div className="proc-credit-metric"><span>Shown manually reconciled amounts</span><strong>{money(settled)}</strong></div>
+      <div className="proc-credit-metric"><span>Original reconciled bank debits · before returns</span><strong>{money(settled)}</strong></div>
     </div>
     {error&&<div className="form-error workflow-note"><TriangleAlert size={16}/>{error}</div>}
     {success&&<div className="studio-success workflow-note"><CheckCircle2 size={16}/>{success}</div>}
@@ -189,7 +189,7 @@ export default function BankReconciliationStudio({organisationId,branchId,branch
           <div className="proc-audit"><FileCheck2 size={14}/> Evidence SHA-256 {r.statement_sha256.slice(0,16)}…</div>
           <div className="proc-audit">Evidence imported by {r.evidence_imported_by}; match submitted by {r.submitted_by}</div>
           {r.status==="confirmed"&&<div className="workflow-footnote"><BadgeCheck size={15}/> GL journal #{r.journal} · manually attested, not authenticated through a bank API</div>}
-          {r.bank_return_confirmed&&<div className="workflow-footnote"><RefreshCw size={15}/> This outgoing payment was later returned by an independently reviewed bank credit; the original and correcting GL journals are retained. See Bank returns below.</div>}
+          {r.bank_return_confirmed&&<div className="workflow-footnote"><RefreshCw size={15}/> Part or all of this original bank debit was returned through independently reviewed credits ({money(r.returned_total)} returned). Original and correcting GL journals remain auditable below.</div>}
           {r.bank_return_pending&&<div className="workflow-footnote"><LockKeyhole size={15}/> Incoming bank credit return awaits separate HQ review; the original payment still reduces AP.</div>}
           {r.decided_by&&<div className="proc-audit">Reviewed by {r.decided_by}{r.decision_note?" · "+r.decision_note:""}</div>}
           <div className="proc-actions">

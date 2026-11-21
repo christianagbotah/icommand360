@@ -16,6 +16,7 @@ from rest_framework.response import Response
 from . import models
 from .ledger_views import audit, day, integer, text_field, validate, FINANCE_ROLES
 from .procurement_views import hq, permitted, positive, scoped_rows
+from .bank_return_accounting import bank_payment_totals
 
 ZERO = Decimal("0.00")
 
@@ -45,12 +46,13 @@ def plan_data(plan):
             "invoice_number": row.invoice.supplier_invoice_number,
             "amount": f"{row.amount:.2f}",
         } for row in allocations],
-        "executed": plan.status in ("settled", "reversed"),
-        "bank_reconciled": plan.status in ("settled", "reversed"),
-        "ledger_posted": plan.status in ("settled", "reversed"),
+        "executed": plan.status in ("settled", "partially_returned", "reversed"),
+        "bank_reconciled": plan.status in ("settled", "partially_returned", "reversed"),
+        "ledger_posted": plan.status in ("settled", "partially_returned", "reversed"),
         "bank_reversed": plan.status == "reversed",
+        "bank_partially_returned": plan.status == "partially_returned",
         "bank_api_verified": False,
-        "settlement_basis": "manual_statement_attestation" if plan.status in ("settled", "reversed") else None
+        "settlement_basis": "manual_statement_attestation" if plan.status in ("settled", "partially_returned", "reversed") else None
     }
 
 
@@ -62,9 +64,11 @@ def invoice_plan_capacity(invoice):
     credited = models.SupplierCreditLine.objects.filter(
         invoice_line__invoice=invoice, note__status="approved"
     ).aggregate(total=Sum("posted_amount"))["total"] or ZERO
-    allocated = models.SupplierPaymentAllocation.objects.filter(
-        invoice=invoice, plan__status__in=("approved", "settled")
+    approved = models.SupplierPaymentAllocation.objects.filter(
+        invoice=invoice, plan__status="approved"
     ).aggregate(total=Sum("amount"))["total"] or ZERO
+    _, _, net_bank_paid = bank_payment_totals(invoice)
+    allocated = approved + net_bank_paid
     net = gross - credited
     if net < ZERO:
         raise ValidationError({"ledger": "Supplier credit corrections exceed the source payable."})

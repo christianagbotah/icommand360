@@ -356,3 +356,13 @@ class SupplierBankReversalAuditAdmin(admin.ModelAdmin):
     def has_add_permission(self, request): return False
     def has_change_permission(self, request, obj=None): return False
     def has_delete_permission(self, request, obj=None): return False
+
+
+@admin.register(models.SupplierBankReturnAllocation)
+class SupplierBankReturnAllocationAuditAdmin(admin.ModelAdmin):
+    list_display = ("reversal", "allocation", "amount")
+    list_filter = ("reversal__organisation", "reversal__status")
+    readonly_fields = [field.name for field in models.SupplierBankReturnAllocation._meta.fields]
+    def has_add_permission(self, request): return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False

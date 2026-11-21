@@ -559,3 +559,12 @@
 .bank-return-panel .workflow-columns{align-items:start}
 .bank-return-panel .proc-price{flex-wrap:wrap}
 @media(max-width:720px){.bank-return-panel .workflow-columns{grid-template-columns:minmax(0,1fr)}.bank-return-list{max-height:none}}
+
+/* Invoice-attributed partial bank credit return controls */
+.bank-partial-allocation{display:grid;gap:10px;padding:14px;border:1px solid var(--line,#d8e4df);border-radius:12px;background:rgba(230,241,234,.37);min-width:0}
+.bank-partial-allocation>strong{font-size:13px}
+.bank-partial-allocation>p{font-size:12px;line-height:1.5;margin:0}
+.bank-partial-allocation label{display:grid;gap:5px;font-size:12px}
+.bank-partial-allocation input{min-width:0;width:100%}
+.bank-return-breakdown{border-top:1px solid #e3ebe5;margin-top:8px;padding-top:8px;display:grid;gap:6px}
+.bank-return-breakdown>div{display:flex;justify-content:space-between;gap:10px;font-size:12px;flex-wrap:wrap}

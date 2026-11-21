@@ -16,7 +16,8 @@ class SupplierPaymentPlan(models.Model):
         CANCELLED = "cancelled", "Cancelled before execution"
         REQUIRES_REVIEW = "requires_review", "Requires review after supplier credit"
         SETTLED = "settled", "Statement-reconciled and posted to GL"
-        REVERSED = "reversed", "Bank returned; liability restored by GL correction"
+        PARTIALLY_RETURNED = "partially_returned", "Bank returned part; partially restored supplier liability"
+        REVERSED = "reversed", "Bank returned in full; liability restored"
 
     class Channel(models.TextChoices):
         BANK_TRANSFER = "bank_transfer", "Bank transfer"
