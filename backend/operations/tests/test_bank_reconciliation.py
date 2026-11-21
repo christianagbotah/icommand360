@@ -1,4 +1,9 @@
 """CSV-backed, independent supplier payment evidence reconciliation and AP postings."""
+import base64
+from io import StringIO
+from unittest.mock import patch
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from datetime import timedelta
 from decimal import Decimal
 from django.core.cache import cache
@@ -163,7 +168,11 @@ class SupplierBankReconciliationTests(TestCase):
     def test_imported_statement_is_private_and_not_bank_authenticated(self):
         plan,invoice,line,entry,match=self.setup_match()
         source=models.BankStatementImport.objects.get()
-        self.assertIn(b"BANK-TXN-001",bytes(source.raw_csv))
+        # The original CSV is AES-GCM encrypted before any database write.
+        from operations.bank_evidence_crypto import verify_statement
+        self.assertTrue(bytes(source.raw_csv).startswith(b"ICB1:"))
+        self.assertNotIn(b"BANK-TXN-001",bytes(source.raw_csv))
+        self.assertIn(b"BANK-TXN-001",verify_statement(source))
         self.assertEqual(len(source.sha256),64)
         self.assertEqual(source.row_count,1)
         self.use(self.clerk)
@@ -422,3 +431,71 @@ class SupplierBankReconciliationTests(TestCase):
         self.assertEqual(models.JournalEntry.objects.count(),1)
         self.assertEqual(models.SupplierPaymentPlan.objects.get(pk=plan).status,"approved")
         self.assertEqual(self.aging()["totals"]["outstanding"],"125.00")
+
+    def test_modified_bank_transaction_amount_cannot_be_posted_against_valid_ciphertext(self):
+        plan,invoice,line,entry,match=self.setup_match()
+        models.BankStatementEntry.objects.filter(pk=entry).update(amount=Decimal("49.00"))
+        denied=self.confirm(match)
+        self.assertEqual(denied.status_code,400,denied.data)
+        self.assertEqual(models.JournalEntry.objects.count(),1)
+        self.assertEqual(self.aging()["totals"]["outstanding"],"125.00")
+
+    def test_statement_additional_imported_row_must_exist_in_original_ciphertext(self):
+        plan,invoice,line,entry,match=self.setup_match()
+        original=models.BankStatementEntry.objects.get(pk=entry)
+        models.BankStatementEntry.objects.create(
+            statement=original.statement,organisation=original.organisation,
+            branch=original.branch,bank_account=original.bank_account,
+            transaction_ref="INJECTED-TXN-002",posted_on=original.posted_on,
+            direction="credit",amount=Decimal("1.00"),
+            description="A bank record inserted without the original evidence"
+        )
+        refused=self.confirm(match)
+        self.assertEqual(refused.status_code,400,refused.data)
+        self.assertEqual(models.JournalEntry.objects.count(),1)
+
+    def test_legacy_unencrypted_statement_must_be_migrated_before_hq_posting(self):
+        from operations.bank_evidence_crypto import verify_statement
+        plan,invoice,line,entry,match=self.setup_match()
+        record=models.BankStatementImport.objects.get()
+        raw=verify_statement(record)
+        models.BankStatementImport.objects.filter(pk=record.pk).update(raw_csv=raw)
+        refused=self.confirm(match)
+        self.assertEqual(refused.status_code,400,refused.data)
+        out=StringIO()
+        call_command("secure_bank_evidence",stdout=out)
+        self.assertIn("1 legacy",out.getvalue())
+        self.assertEqual(bytes(models.BankStatementImport.objects.get().raw_csv),raw)
+        with self.assertRaises(CommandError):
+            call_command("secure_bank_evidence","--fail-if-legacy",stdout=StringIO())
+        call_command("secure_bank_evidence","--apply",stdout=StringIO())
+        encrypted=models.BankStatementImport.objects.get()
+        self.assertTrue(bytes(encrypted.raw_csv).startswith(b"ICB1:"))
+        self.assertNotIn(b"BANK-TXN-001",bytes(encrypted.raw_csv))
+        self.assertEqual(verify_statement(encrypted),raw)
+        posted=self.confirm(match)
+        self.assertEqual(posted.status_code,200,posted.data)
+        self.assertEqual(self.aging()["totals"]["outstanding"],"75.00")
+
+    def test_old_statement_key_can_be_rotated_without_losing_source_links(self):
+        from operations.bank_evidence_crypto import evidence_key_id
+        import os
+        old="initial:"+base64.urlsafe_b64encode(b"o"*32).decode("ascii")
+        new="rotated:"+base64.urlsafe_b64encode(b"n"*32).decode("ascii")
+        with patch.dict(os.environ,{"IC_BANK_EVIDENCE_KEYS":old}):
+            plan,invoice,line,entry,match=self.setup_match()
+            record=models.BankStatementImport.objects.get()
+            self.assertEqual(evidence_key_id(record.raw_csv),"initial")
+        before=models.BankStatementImport.objects.get().sha256
+        with patch.dict(os.environ,{"IC_BANK_EVIDENCE_KEYS":new+","+old}):
+            dry=StringIO()
+            call_command("secure_bank_evidence",stdout=dry)
+            self.assertIn("1 older-key",dry.getvalue())
+            call_command("secure_bank_evidence","--apply",stdout=StringIO())
+            self.assertEqual(evidence_key_id(models.BankStatementImport.objects.get().raw_csv),"rotated")
+        with patch.dict(os.environ,{"IC_BANK_EVIDENCE_KEYS":new}):
+            result=self.confirm(match)
+            self.assertEqual(result.status_code,200,result.data)
+            self.assertEqual(self.aging()["totals"]["outstanding"],"75.00")
+        self.assertEqual(models.BankStatementImport.objects.get().sha256,before)
+        self.assertEqual(models.BankStatementEntry.objects.count(),1)

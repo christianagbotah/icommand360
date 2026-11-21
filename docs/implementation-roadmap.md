@@ -169,3 +169,12 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Finance-only responsive return-request, review and register UI.
 - [ ] Partial returns, disputed amount splits, bank fees, multi-currency, supplier overpayment recovery and separate supplier refund handling.
 - [ ] Bank API authentication, original-statement source identity verification, encrypted evidence, production-grade treasury UAT.
+
+## Encryption and at-rest bank statement integrity
+
+- [x] Original bank CSV encrypted before PostgreSQL write with random-nonce AES-256-GCM and associated source/account/tenant metadata.
+- [x] Production keyring separate from Git and DB, with active-key rotation and historical encrypted-key reads; missing/wrong keys fail closed.
+- [x] Strict no-plaintext fallback in independent supplier payment or return posting.
+- [x] Original SHA-256 verified on decrypt and every imported statement row reconciled against immutable encrypted source before posting.
+- [x] Backup-first dry-run/explicit-apply evidence migration and key-rotation administration command with no plaintext or keys logged.
+- [ ] External secrets KMS/HSM, tamper-evident separately managed backups, verified bank-origin data, account ownership, operational disaster-recovery key escrow.

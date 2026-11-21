@@ -14,7 +14,7 @@ from rest_framework.response import Response
 
 from . import models
 from .ledger_views import audit, day, integer, text_field, validate
-from .bank_views import require_statement_integrity
+from .bank_views import require_statement_entry
 from .procurement_views import FINANCE, hq, permitted, scoped_rows
 
 ZERO = Decimal("0.00")
@@ -65,8 +65,8 @@ def assert_return_evidence(reconciliation, entry):
     plan = reconciliation.plan
     original = reconciliation.entry
     amount = sum((allocation.amount for allocation in plan.allocations.all()), ZERO)
-    require_statement_integrity(original.statement)
-    require_statement_integrity(entry.statement)
+    require_statement_entry(original)
+    require_statement_entry(entry)
     if reconciliation.status != "confirmed" or not reconciliation.journal_id or not reconciliation.posting_date:
         raise ValidationError({"reconciliation": "Only a source-linked posted supplier settlement can be returned."})
     if plan.status != "settled" or plan.channel != "bank_transfer":

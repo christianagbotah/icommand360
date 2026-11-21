@@ -265,18 +265,28 @@ class SupplierBankReturnTests(TestCase):
     def test_bank_return_restores_liability_only_from_return_date_in_aging(self):
         if self.today.day == 1:
             self.skipTest("Historical test requires same open month.")
-        plan, invoice, line, debit, match, original = self.original_settlement()
         previous = self.today - timedelta(days=1)
-        # Simulate that the original independently approved and posted payment
-        # occurred yesterday and the bank return arrived today.
+        # Import genuinely yesterday-dated CSV; never mutate historical bank rows.
+        supplier, order, invoice, line = self.setup_payable()
         source = models.SupplierInvoice.objects.get(pk=invoice)
         models.SupplierInvoice.objects.filter(pk=invoice).update(invoice_date=previous)
         models.JournalEntry.objects.filter(pk=source.journal_id).update(entry_date=previous)
-        models.SupplierPaymentReconciliation.objects.filter(pk=match).update(
-            posting_date=previous
+        planned = self.payment_plan(supplier, invoice)
+        self.assertEqual(planned.status_code, 201, planned.data)
+        plan = planned.data["id"]
+        models.SupplierPaymentPlan.objects.filter(pk=plan).update(
+            submitted_at=timezone.now() - timedelta(days=1)
         )
-        models.JournalEntry.objects.filter(pk=original).update(entry_date=previous)
-        models.BankStatementEntry.objects.filter(pk=debit).update(posted_on=previous)
+        self.assertEqual(self.approve_plan(plan).status_code, 200)
+        statement = self.import_csv(posted_on=previous)
+        self.assertEqual(statement.status_code, 201, statement.data)
+        debit = self.statement_entry()
+        matching = self.match(plan, debit)
+        self.assertEqual(matching.status_code, 201, matching.data)
+        match = matching.data["id"]
+        original_posting = self.confirm(match, posting_date=previous)
+        self.assertEqual(original_posting.status_code, 200, original_posting.data)
+        original = original_posting.data["journal"]
         credit = self.bank_credit()
         review = self.propose_return(match, credit)
         self.assertEqual(review.status_code, 201, review.data)

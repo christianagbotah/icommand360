@@ -127,7 +127,7 @@ export default function BankReconciliationStudio({organisationId,branchId,branch
       <section className="panel workflow-panel">
         <div className="workflow-panel-top"><h3><FileUp size={18}/> Import bank-export evidence</h3><span>PRIVATE ORIGINAL CSV</span></div>
         <form className="workflow-form" onSubmit={upload}>
-          <p>Upload a UTF-8 CSV exported from the bank portal, not a typed reference. The original bytes and SHA-256 digest are retained in the private database. Each transaction reference can only be imported once per bank account.</p>
+          <p>Upload a UTF-8 CSV exported from the bank portal, not a typed reference. The original CSV is encrypted with AES-256-GCM before storage; its SHA-256 digest remains available for audit. The encryption key stays outside PostgreSQL and Git. Every bank transaction reference can be imported only once per account.</p>
           <label>Operating branch<select required value={selectedBranch} onChange={e=>{setSelectedBranch(e.target.value);setPlanId("");setEntryId("");}} disabled={branchId!==null}>
             <option value="">Select branch</option>
             {branches.filter(b=>b.status==="active"&&(!branchId||b.id===branchId)).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}
@@ -140,12 +140,12 @@ export default function BankReconciliationStudio({organisationId,branchId,branch
             onChange={e=>setSourceLabel(e.target.value)} placeholder="e.g. Bank official statement export / November"/></label>
           <label>Original statement CSV<input required type="file" accept=".csv,text/csv"
             onChange={e=>setCsvFile(e.target.files?.[0]||null)}/></label>
-          <div className="bank-csv-spec"><strong>CSV columns, exactly this order:</strong><code>transaction_ref,posted_on,direction,amount,description</code>
+          <div className="bank-csv-spec"><strong>Original source CSV · encrypted evidence · exact column order:</strong><code>transaction_ref,posted_on,direction,amount,description</code>
             <span>Use ISO dates (YYYY-MM-DD), direction debit or credit, a unique reference, and Ghana cedi amounts using two decimals. The outgoing debit memo must contain your exact payment-plan reference.</span>
           </div>
           <button type="submit" className="primary" disabled={busy||!selectedBranch||!bankAccount||!csvFile}>
             <FileUp size={16}/> Import evidence · No payment posted</button>
-          <div className="workflow-footnote"><ShieldCheck size={16}/> Manual-source evidence is not bank-authenticated. Do not import untrusted or unverified exports.</div>
+          <div className="workflow-footnote"><ShieldCheck size={16}/> AES-256-GCM protects stored evidence, but does not prove bank authenticity. Use only original bank-exported files and an independent reviewer.</div>
         </form>
       </section>
       <section className="panel workflow-panel">

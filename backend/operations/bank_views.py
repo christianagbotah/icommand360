@@ -22,13 +22,73 @@ from rest_framework.response import Response
 from . import models
 from .ledger_views import audit, day, integer, text_field, validate
 from .procurement_views import FINANCE, hq, permitted, positive, scoped_rows
+from .bank_evidence_crypto import (
+    encrypt_evidence, verify_statement, EvidenceIntegrityError,
+)
 
 ZERO = Decimal("0.00")
 def require_statement_integrity(statement):
-    """Detect an altered source CSV before posting; this is NOT bank authentication."""
-    saved_hash = hashlib.sha256(bytes(statement.raw_csv)).hexdigest()
-    if saved_hash != statement.sha256:
-        raise ValidationError({"statement": "Stored bank CSV evidence hash does not match its original imported bytes. Manual investigation required."})
+    """Authenticate AES-GCM envelope and plaintext hash; NOT bank authentication."""
+    try:
+        return verify_statement(statement)
+    except EvidenceIntegrityError as error:
+        raise ValidationError({
+            "statement": "Encrypted source evidence failed its integrity check; finance investigation required."
+        }) from error
+
+
+def require_statement_entry(entry):
+    """Confirm every saved bank transaction still agrees with the encrypted source CSV.
+
+    This catches mutated DB transaction amounts, dates, directions, notes,
+    ownership, missing rows and extra rows even if the original encrypted
+    source ciphertext itself has not changed.
+    """
+    original_bytes = require_statement_integrity(entry.statement)
+    try:
+        reader = csv.DictReader(io.StringIO(original_bytes.decode("utf-8-sig")))
+        if reader.fieldnames != list(COLUMNS):
+            raise ValueError("CSV header changed")
+        source_rows = {}
+        for row in reader:
+            if None in row or any(value is None for value in row.values()):
+                raise ValueError("Malformed CSV source row")
+            reference = str(row["transaction_ref"]).strip().upper()
+            if reference in source_rows:
+                raise ValueError("Duplicate source bank reference")
+            source_rows[reference] = (
+                day(row["posted_on"], "posted_on"),
+                str(row["direction"]).strip().lower(),
+                positive(row["amount"], "amount"),
+                text_field(row["description"], "description", 5, 320),
+            )
+    except (ValueError, UnicodeDecodeError, csv.Error, ValidationError) as error:
+        raise ValidationError({
+            "statement": "Original bank CSV cannot be verified against imported transaction metadata."
+        }) from error
+    records = list(models.BankStatementEntry.objects.filter(
+        statement_id=entry.statement_id
+    ).values(
+        "id", "organisation_id", "branch_id", "bank_account_id",
+        "transaction_ref", "posted_on", "direction", "amount", "description",
+    ))
+    if (
+        len(source_rows) != entry.statement.row_count
+        or len(records) != len(source_rows)
+        or not any(row["id"] == entry.pk for row in records)
+        or any(
+            row["organisation_id"] != entry.statement.organisation_id
+            or row["branch_id"] != entry.statement.branch_id
+            or row["bank_account_id"] != entry.statement.bank_account_id
+            or source_rows.get(row["transaction_ref"]) != (
+                row["posted_on"], row["direction"], row["amount"], row["description"]
+            )
+            for row in records
+        )
+    ):
+        raise ValidationError({
+            "statement": "Imported bank transaction rows differ from their immutable encrypted CSV evidence."
+        })
 
 
 COLUMNS = ("transaction_ref", "posted_on", "direction", "amount", "description")
@@ -105,7 +165,7 @@ def _statement_qs():
 def _entry_qs():
     return models.BankStatementEntry.objects.select_related(
         "statement", "bank_account"
-    ) .prefetch_related("supplier_reconciliations", "supplier_bank_reversals__reconciliation").defer("statement__raw_csv")
+    ).prefetch_related("supplier_reconciliations", "supplier_bank_reversals__reconciliation").defer("statement__raw_csv")
 
 
 def _reconcile_qs():
@@ -195,10 +255,15 @@ def statement_imports(request):
             transaction_ref__in=[r[0] for r in parsed]
         ).exists():
             raise ValidationError({"transaction_ref": "One or more bank transaction references have already been imported."})
+        # Original CSV is encrypted before the database transaction writes it.
+        # Encryption key is external to the database and never returned by API.
+        secured_evidence = encrypt_evidence(
+            raw, org, branch, account_id, checksum
+        )
         statement = models.BankStatementImport(
             organisation_id=org, branch=branch_obj, bank_account=account,
             source_label=source_label, source_filename=filename, sha256=checksum,
-            raw_csv=raw, imported_by=request.user, row_count=len(parsed)
+            raw_csv=secured_evidence, imported_by=request.user, row_count=len(parsed)
         )
         validate(statement)
         statement.save()
@@ -254,6 +319,7 @@ def reconciliations(request):
             raise ValidationError({"bank_entry": "Bank evidence must relate to the plan's company and branch."})
         if entry.direction != "debit":
             raise ValidationError({"direction": "A supplier bank payout requires an actual outgoing debit."})
+        require_statement_entry(entry)
         total = sum((a.amount for a in plan.allocations.all()), ZERO)
         if entry.amount != total:
             raise ValidationError({"amount": "Bank statement debit must exactly equal the approved payment instruction amount."})
@@ -349,7 +415,7 @@ def reconciliation_decision(request, pk):
                 raise PermissionDenied("Statement reconciliation requires an independent HQ reviewer who did not import evidence, propose the match or submit/approve the payment instruction.")
             if entry.direction != "debit" or entry.organisation_id != plan.organisation_id or entry.branch_id != plan.branch_id:
                 raise ValidationError({"statement": "Bank debit does not match the payment instruction's company or branch."})
-            require_statement_integrity(entry.statement)
+            require_statement_entry(entry)
             if not entry.bank_account.active or not entry.bank_account.posting_allowed or entry.bank_account.type != "asset":
                 raise ValidationError({"bank_account": "Bank ledger account must remain an active posting asset."})
             if plan.reference.upper() not in entry.description.upper():

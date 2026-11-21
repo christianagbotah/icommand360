@@ -156,3 +156,10 @@ See `docs/architecture.md`, `docs/branch-operations.md`, `docs/branch-workflows.
 - A different head-office reviewer must confirm the imported incoming credit before the GL posts a separate, balanced **debit bank asset / credit supplier payable** correction. The original outgoing payment and journal remain intact in the audit trail, with a posted source-linked reversal.
 - Payables reports remain historically accurate: a reversal **restores unpaid AP only from the return posting date**, and recovered payment capacity can fund a new independent remittance.
 - The responsive finance UI is under **Purchasing & Payables → Bank reconciliation → Supplier bank returns**. It operates against manually uploaded source bank evidence, **not** authenticated bank API data. Full return only; partial bank charges/chargebacks and production bank proof remain outstanding. See `docs/supplier-bank-returns.md`.
+
+### Encrypted original bank statement evidence (private finance staging)
+
+- Original bank CSV file bytes are encrypted using **AES-256-GCM before PostgreSQL storage**, with a random per-file nonce and authenticated organisation, branch, bank account and plaintext SHA-256. Stored source data is not returned through finance API listings.
+- Independent settlement and bank-return approvals verify the cryptographic source tag, original CSV SHA-256 and **every imported transaction row** against its immutable encrypted source, rejecting altered amounts, dates, directions or source account ownership.
+- A separately protected environment-only `IC_BANK_EVIDENCE_KEYS` keyring enables additive key rotation; missing production keys fail closed. Run `python manage.py secure_bank_evidence` to audit key versions and `--apply` only after backing up encrypted evidence. Full operational guidance: `docs/bank-evidence-encryption.md`.
+- **No connected bank source/authentication** exists yet. Encryption protects stored evidence but does not certify bank provenance or eliminate the need for independent bank reconciliation.

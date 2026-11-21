@@ -1,7 +1,9 @@
 """Private bank statement evidence and independently approved supplier AP settlements.
 
 The source is a user-uploaded bank CSV, NOT a bank API or bank-authenticated feed.
-Raw source bytes remain in the private database for audit, never public media.
+Authenticated AES-256-GCM ciphertext of original source bytes is retained
+in the private database for audit, never public media. The encryption key is
+kept separately in the runtime secret environment.
 """
 from decimal import Decimal
 
@@ -19,6 +21,8 @@ class BankStatementImport(models.Model):
     source_label = models.CharField(max_length=130)
     source_filename = models.CharField(max_length=180)
     sha256 = models.CharField(max_length=64)
+    # Historical column name retained for compatibility; contents MUST be AES-GCM
+    # ciphertext, not plaintext. Never expose through DRF serializers or Django admin.
     raw_csv = models.BinaryField()
     imported_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="imported_bank_statements")
     imported_at = models.DateTimeField(default=timezone.now)
