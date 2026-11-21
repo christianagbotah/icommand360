@@ -155,7 +155,7 @@ See `docs/architecture.md`, `docs/branch-operations.md`, `docs/branch-workflows.
 - A later bank statement **credit** can now be matched to the **original outgoing supplier transfer**, but only with the same bank account, branch, original debit reference and **exact full amount**.
 - A different head-office reviewer must confirm the imported incoming credit before the GL posts a separate, balanced **debit bank asset / credit supplier payable** correction. The original outgoing payment and journal remain intact in the audit trail, with a posted source-linked reversal.
 - Payables reports remain historically accurate: a reversal **restores unpaid AP only from the return posting date**, and recovered payment capacity can fund a new independent remittance.
-- The responsive finance UI is under **Purchasing & Payables → Bank reconciliation → Supplier bank returns**. It operates against manually uploaded source bank evidence, **not** authenticated bank API data. Source-linked full and partial bank-credit returns are supported, with exact original invoice allocations. Bank fees, disputed adjustments and production bank proof remain outstanding. See `docs/supplier-bank-returns.md`.
+- The responsive finance UI is under **Purchasing & Payables → Bank reconciliation → Supplier bank returns**. It operates against manually uploaded source bank evidence, **not** authenticated bank API data. Source-linked full and partial bank-credit returns are supported, with exact original invoice allocations. Independently approved bank charges are now supported as separate expense journals; disputed adjustments and production bank proof remain outstanding. See `docs/supplier-bank-returns.md`.
 
 ### Encrypted original bank statement evidence (private finance staging)
 
@@ -170,4 +170,11 @@ See `docs/architecture.md`, `docs/branch-operations.md`, `docs/branch-workflows.
 - Incoming bank credits can now partially reverse a posted supplier bank debit without reversing unrelated invoice amounts. Officers can assign the exact returned amount to **specific original supplier payment allocations**; the total must equal the incoming bank credit.
 - Sequential, independently approved partial returns are permitted up to the original unreturned amount. Only one request may await review for an original settlement at a time. Each bank credit produces its own balanced correction journal; original payment journals are retained.
 - The plan distinguishes `partially_returned` and `reversed`; historical AP, invoice registers, supplier credit capacity and new remittance proposals all calculate the effective amount paid **per invoice and as of its posting date**.
-- Multi-invoice attribution is required and audited. Unsupported: bank fees, mixed currency disputes, supplier-initiated refunds or actual money movement. See `docs/supplier-partial-bank-returns.md`.
+- Multi-invoice attribution is required and audited. Bank fees require separate expense journals and source bank debits; mixed-currency disputes, supplier-initiated refunds and actual money movement remain unsupported. See `docs/supplier-partial-bank-returns.md`.
+
+### Individually evidenced bank charges on supplier transfers (private staging)
+
+- A separate imported statement **debit** for a bank fee, commission, charge or levy can be matched to the original independently posted supplier bank transfer only when the bank account, tenant, branch, date and full original transaction reference agree. Original encrypted CSV evidence and every bank source row are independently verified again before posting.
+- A distinct head-office reviewer approves the charge, creating a balanced **debit bank-charge expense / credit bank asset** journal. It is **never** a supplier AP payment, bank refund or automatic bank transfer: source supplier invoices, approved payments and payables ageing remain unchanged.
+- Each fee debit is claimable only once; denied and confirmed decisions are audited; posted source fee journals cannot be generically reversed. The starter ledger includes optional `5700 Bank charges and transfer fees` when HQ elects to seed the chart.
+- Finance UI: **Purchasing & Payables → Bank reconciliation → Supplier payment bank charges**. Manual bank CSV imports are not authenticated by a bank API; dispute processing and fee refunds remain future work. See `docs/supplier-bank-fees.md`.

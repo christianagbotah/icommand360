@@ -168,7 +168,8 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Immutable source audit entries, explicit rejected attempts, active-reference uniqueness and posting idempotence.
 - [x] Finance-only responsive return-request, review and register UI.
 - [x] Sequential partial bank returns with per-invoice original allocation, independently confirmed credit evidence, as-of AP ageing, payment-plan capacity and over-return protection.
-- [ ] Disputed chargeback fee splits, bank fees, multi-currency, supplier overpayment recovery and separate supplier refunds.
+- [x] Bank fees sourced to a separate bank debit and expense journal with independent review (see `docs/supplier-bank-fees.md`).
+- [ ] Disputed chargeback fee splits, fee refunds, multi-currency, supplier overpayment recovery and separate supplier refunds.
 - [ ] Bank API authentication, original-statement source identity verification, encrypted evidence, production-grade treasury UAT.
 
 ## Encryption and at-rest bank statement integrity
@@ -179,3 +180,12 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Original SHA-256 verified on decrypt and every imported statement row reconciled against immutable encrypted source before posting.
 - [x] Backup-first dry-run/explicit-apply evidence migration and key-rotation administration command with no plaintext or keys logged.
 - [ ] External secrets KMS/HSM, tamper-evident separately managed backups, verified bank-origin data, account ownership, operational disaster-recovery key escrow.
+
+## Separately evidenced bank charges and transfer fees
+
+- [x] Source-linked, original-bank-reference-specific fee debit evidence; same tenant, branch, bank asset and imported statement integrity.
+- [x] A new independent HQ approval, distinct from request submitter, importer and original supplier-settlement posting officer.
+- [x] Post exactly **bank charge expense debit / bank asset credit** without changing supplier AP, invoice allocations, payment-plan amounts or returned payment balances.
+- [x] Add optional `5700 Bank charges and transfer fees` to tenant-safe starter chart of accounts and mobile-friendly bank-charge review in the finance workspace.
+- [x] Dedicated read-only audit registry, posted fee journal generic-reversal prevention, idempotent confirmations and database uniqueness for active/confirmed source bank debits.
+- [ ] Authenticated bank data, certified bank account ownership, refunded bank fees, disputed/over-large charges, tax treatments, cross-bank adjustment evidence and external key escrow.

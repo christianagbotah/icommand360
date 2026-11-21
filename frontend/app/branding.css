@@ -568,3 +568,14 @@
 .bank-partial-allocation input{min-width:0;width:100%}
 .bank-return-breakdown{border-top:1px solid #e3ebe5;margin-top:8px;padding-top:8px;display:grid;gap:6px}
 .bank-return-breakdown>div{display:flex;justify-content:space-between;gap:10px;font-size:12px;flex-wrap:wrap}
+
+/* Independent bank-charge audit surfaces: readable on native mobile widths */
+.bank-fee-panel{margin-top:16px;min-width:0}
+.bank-fee-panel .workflow-columns{align-items:start}
+.bank-fee-panel .proc-card{min-width:0}
+.bank-fee-panel .proc-audit{overflow-wrap:anywhere}
+.bank-fee-panel .proc-price{flex-wrap:wrap}
+@media(max-width:720px){
+  .bank-fee-panel .workflow-columns{grid-template-columns:minmax(0,1fr)}
+  .bank-fee-panel .bank-return-list{max-height:none}
+}

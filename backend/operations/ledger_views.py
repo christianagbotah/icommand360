@@ -28,7 +28,7 @@ STARTER_ACCOUNTS = [
     ("5000","Security officer wages","expense"),("5100","Transport and fuel","expense"),
     ("5200","Uniforms and protective gear","expense"),("5300","Field operations","expense"),
     ("5400","Equipment maintenance","expense"),("5500","Office and administration","expense"),
-    ("5600","Staff training","expense"),
+    ("5600","Staff training","expense"), ("5700","Bank charges and transfer fees","expense"),
 ]
 POSTED_STATUSES = ("posted","reversed")
 CENT = Decimal("0.01")
@@ -379,6 +379,8 @@ def reverse_journal(request,pk):
             raise ValidationError({"journal":"Posted bank supplier reconciliations require a dedicated correction workflow; manual journal reversal would desynchronize paid AP."})
         if models.SupplierBankReversal.objects.filter(journal=original,status="confirmed").exists():
             raise ValidationError({"journal":"Source-linked bank returns may not be manually reversed: investigate and initiate a new bank-evidenced payment instruction."})
+        if models.SupplierBankFee.objects.filter(journal=original,status="confirmed").exists():
+            raise ValidationError({"journal":"Posted source-linked bank fees cannot be reversed with a generic journal; use a separately evidenced bank-charge correction process."})
         if entered_date < original.entry_date:
             raise ValidationError({"entry_date":"A reversing entry cannot precede the original journal date."})
         if original.posted_by_id==request.user.pk:

@@ -366,3 +366,13 @@ class SupplierBankReturnAllocationAuditAdmin(admin.ModelAdmin):
     def has_add_permission(self, request): return False
     def has_change_permission(self, request, obj=None): return False
     def has_delete_permission(self, request, obj=None): return False
+
+
+@admin.register(models.SupplierBankFee)
+class SupplierBankFeeAuditAdmin(admin.ModelAdmin):
+    list_display = ("reconciliation", "entry", "expense_account", "organisation", "branch", "status", "journal")
+    list_filter = ("organisation", "branch", "status")
+    readonly_fields = [f.name for f in models.SupplierBankFee._meta.fields]
+    def has_add_permission(self, request): return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False

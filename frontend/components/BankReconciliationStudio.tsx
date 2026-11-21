@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useMemo,useState} from "react";
 import {BadgeCheck,Banknote,CheckCircle2,ChevronRight,ClipboardCheck,FileCheck2,FileDown,FileUp,LockKeyhole,RefreshCw,ShieldCheck,TriangleAlert,Wallet,X} from "lucide-react";
 import BankReturnsStudio from "./BankReturnsStudio";
+import BankFeesStudio from "./BankFeesStudio";
 
 type Branch={id:number;name:string;status:string};
 type Account={id:number;code:string;name:string;type:string;active:boolean;posting_allowed:boolean};
@@ -204,6 +205,8 @@ export default function BankReconciliationStudio({organisationId,branchId,branch
       </div>
     </section>
     <BankReturnsStudio organisationId={organisationId} branchId={branchId}
+      canHQ={canHQ} username={username} onChanged={()=>void load()}/>
+    <BankFeesStudio organisationId={organisationId} branchId={branchId}
       canHQ={canHQ} username={username} onChanged={()=>void load()}/>
     <section className="panel workflow-panel bank-source-panel">
       <div className="workflow-panel-top"><h3><FileCheck2 size={17}/> Evidence provenance</h3><span>{statements.length} IMPORTS</span></div>

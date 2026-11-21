@@ -1,6 +1,6 @@
 # iCommand360 — Source-linked partial supplier bank returns
 
-**Release scope:** manually imported bank statement credit(s) returned to an originally independently reconciled supplier bank debit. Supports **partial and full return credits**, multiple credits against the same debit, and exact original-invoice attribution. No real transfers, bank API identity verification, automatic bank fee adjustments, or overpayment refunds.
+**Release scope:** manually imported bank statement credit(s) returned to an originally independently reconciled supplier bank debit. Supports **partial and full return credits**, multiple credits against the same debit, and exact original-invoice attribution. No real transfers, bank API identity verification, automatic bank fee offsets within AP, or overpayment refunds. Separate reviewed bank fee expense postings are supported through `supplier-bank-fees.md`.
 
 ## Accounting design
 

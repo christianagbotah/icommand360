@@ -113,6 +113,7 @@ def statement_data(item):
 def entry_data(item):
     matches = [r for r in item.supplier_reconciliations.all() if r.status != "rejected"]
     return_matches = [r for r in item.supplier_bank_reversals.all() if r.status != "rejected"]
+    fee_matches = [r for r in item.supplier_bank_fees.all() if r.status != "rejected"]
     return {
         "id": item.pk, "organisation": item.organisation_id,
         "branch": item.branch_id, "statement": item.statement_id,
@@ -120,11 +121,14 @@ def entry_data(item):
         "transaction_ref": item.transaction_ref, "posted_on": item.posted_on.isoformat(),
         "direction": item.direction, "amount": f"{item.amount:.2f}",
         "description": item.description,
-        "matched": bool(matches or return_matches),
+        "matched": bool(matches or return_matches or fee_matches),
         "matched_plan": matches[0].plan_id if matches else (
-            return_matches[0].reconciliation.plan_id if return_matches else None
+            return_matches[0].reconciliation.plan_id if return_matches else (
+                fee_matches[0].reconciliation.plan_id if fee_matches else None
+            )
         ),
         "matched_return": bool(return_matches),
+        "matched_fee": bool(fee_matches),
         "source": "MANUAL_IMPORTED_STATEMENT",
     }
 
@@ -179,7 +183,11 @@ def _statement_qs():
 def _entry_qs():
     return models.BankStatementEntry.objects.select_related(
         "statement", "bank_account"
-    ).prefetch_related("supplier_reconciliations", "supplier_bank_reversals__reconciliation").defer("statement__raw_csv")
+    ).prefetch_related(
+        "supplier_reconciliations",
+        "supplier_bank_reversals__reconciliation",
+        "supplier_bank_fees__reconciliation"
+    ).defer("statement__raw_csv")
 
 
 def _reconcile_qs():
@@ -341,6 +349,10 @@ def reconciliations(request):
             raise ValidationError({"description": "Bank debit memo must contain the exact approved remittance reference."})
         if entry.posted_on < plan.submitted_at.date() - timedelta(days=1):
             raise ValidationError({"posted_on": "Bank debit predates the approved instruction submission."})
+        if models.SupplierBankFee.objects.filter(
+            entry=entry, status__in=("pending", "confirmed")
+        ).exists():
+            raise ValidationError({"bank_entry": "This statement debit has been reserved for a source-linked bank charge."})
         if models.SupplierPaymentReconciliation.objects.filter(
             plan=plan, status__in=("pending", "confirmed")
         ).exists() or models.SupplierPaymentReconciliation.objects.filter(
@@ -471,6 +483,10 @@ def reconciliation_decision(request, pk):
                 planned_total += a.amount
             if entry.amount != planned_total:
                 raise ValidationError({"amount": "Source bank debit differs from approved invoice allocation total."})
+            if models.SupplierBankFee.objects.filter(
+                entry=entry, status__in=("pending", "confirmed")
+            ).exists():
+                raise ValidationError({"bank_entry": "Bank debit is reserved or posted as a bank charge."})
             if models.SupplierPaymentReconciliation.objects.filter(
                 entry=entry, status="confirmed"
             ).exclude(pk=record.pk).exists():
