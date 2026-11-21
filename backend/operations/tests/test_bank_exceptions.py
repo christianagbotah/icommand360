@@ -314,3 +314,22 @@ class BankReconciliationExceptionTests(TestCase):
         failed = self.report()
         self.assertEqual(failed.data["summary"]["failed_imports"], 1)
         self.assertEqual(failed.data["summary"]["integrity_alert"], 2)
+
+    def test_pending_source_with_illegally_linked_journal_is_flagged(self):
+        plan, invoice, line, debit, rec = self.setup_match()
+        unrelated = models.SupplierInvoice.objects.get(pk=invoice).journal
+        models.SupplierPaymentReconciliation.objects.filter(pk=rec).update(
+            journal=unrelated, posting_date=self.today
+        )
+        result = self.report()
+        self.assertEqual(result.data["summary"]["integrity_alert"], 1)
+        self.assertEqual(self.row(result, "BANK-TXN-001")["status"], "integrity_alert")
+
+    def test_cross_branch_pending_claim_metadata_is_an_integrity_alert(self):
+        plan, invoice, line, debit, rec = self.setup_match()
+        models.SupplierPaymentReconciliation.objects.filter(pk=rec).update(
+            branch=self.foreign_branch
+        )
+        result = self.report()
+        self.assertEqual(result.data["summary"]["integrity_alert"], 1)
+        self.assertEqual(self.row(result, "BANK-TXN-001")["status"], "integrity_alert")

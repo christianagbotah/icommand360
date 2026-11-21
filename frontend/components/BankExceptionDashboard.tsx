@@ -73,7 +73,7 @@ export default function BankExceptionDashboard({organisationId,branchId,bankAcco
       <div className="proc-credit-metric"><span>Posted to supported GL flows</span><strong>{summary?.posted??"—"}</strong></div>
       <div className="proc-credit-metric"><span>Awaiting HQ review</span><strong>{summary?.pending??"—"}</strong></div>
       <div className="proc-credit-metric"><span>Unclassified</span><strong>{summary?.unclassified??"—"}</strong></div>
-      <div className="proc-credit-metric"><span>Aged 7+ days</span><strong>{summary?.aged_unclassified??"—"}</strong></div>
+      <div className="proc-credit-metric"><span>Unclassified · bank date 7+ days</span><strong>{summary?.aged_unclassified??"—"}</strong></div>
       <div className="proc-credit-metric"><span>Integrity / claim alerts</span><strong>{summary?(summary.integrity_alert+summary.claim_conflict):"—"}</strong></div>
     </div>
     {summary&&<div className="bank-exception-totals">
@@ -90,7 +90,7 @@ export default function BankExceptionDashboard({organisationId,branchId,bankAcco
       </select></label>
       <label>Bank ledger account<select aria-label="Bank coverage ledger account" value={account} onChange={e=>setAccount(e.target.value)}>
         <option value="">All permitted bank accounts</option>
-        {bankAccounts.filter(a=>a.type==="asset"&&a.active).map(a=><option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+        {bankAccounts.filter(a=>a.type==="asset"&&a.active&&(a.name.toLowerCase().includes("bank")||a.code.startsWith("1010"))).map(a=><option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
       </select></label>
       <button className="primary" type="submit" disabled={busy}><Filter size={15}/> Apply</button>
       <button className="secondary" type="button" disabled={busy} onClick={()=>void load()}><RefreshCw size={15}/> Refresh</button>
@@ -122,7 +122,7 @@ export default function BankExceptionDashboard({organisationId,branchId,bankAcco
             <td><strong>{cash(r.amount)}</strong><small>{r.direction==="debit"?"Outflow":"Inflow"}</small></td>
             <td><strong>{r.bank_account_code}</strong><small>{r.bank_account_name}</small></td>
             <td><span className={`bank-exception-status bank-exception-status--${r.status}`}>{nice[r.status]}</span>
-              {r.aged_unclassified&&<small><AlertTriangle size={12}/> {r.days_since_bank_posting} days unclassified</small>}
+              {r.aged_unclassified&&<small><AlertTriangle size={12}/> {r.days_since_bank_posting} days since bank date</small>}
               {r.rejected_review_attempts>0&&<small>{r.rejected_review_attempts} rejected review(s)</small>}</td>
             <td><strong>{r.workflow?sourceNice[r.workflow]||r.workflow:"No supplier-workflow claim"}</strong>
               <small>{r.journal?"GL journal #"+r.journal:r.status==="pending"?"Awaiting independent HQ review":"No posted journal linked"}</small></td>

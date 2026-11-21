@@ -103,7 +103,13 @@ def _classify(entry, evidence_ok, today):
         row["review_id"] = claim.pk
         row["journal"] = claim.journal_id
         row["posting_date"] = claim.posting_date.isoformat() if claim.posting_date else None
-        if claim.status == "pending":
+        if (
+            claim.organisation_id != entry.organisation_id or
+            claim.branch_id != entry.branch_id or
+            (claim.status == "pending" and (claim.journal_id or claim.posting_date))
+        ):
+            row["status"] = "integrity_alert"
+        elif claim.status == "pending":
             row["status"] = "pending"
         elif _posted_gl_valid(entry, claim, gl_direction):
             row["status"] = "posted"
