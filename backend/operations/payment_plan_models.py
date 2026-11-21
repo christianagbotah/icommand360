@@ -15,6 +15,7 @@ class SupplierPaymentPlan(models.Model):
         REJECTED = "rejected", "Rejected"
         CANCELLED = "cancelled", "Cancelled before execution"
         REQUIRES_REVIEW = "requires_review", "Requires review after supplier credit"
+        SETTLED = "settled", "Statement-reconciled and posted to GL"
 
     class Channel(models.TextChoices):
         BANK_TRANSFER = "bank_transfer", "Bank transfer"

@@ -529,3 +529,23 @@
 .payment-plan-studio .proc-card p{overflow-wrap:anywhere}
 .payment-plan-studio .proc-audit{overflow-wrap:anywhere}
 @media(max-width:700px){.payment-plan-invoice{align-items:stretch;flex-direction:column;gap:9px}.payment-plan-invoice label{max-width:none;min-width:0}.payment-plan-studio .proc-actions{flex-wrap:wrap}}
+
+/* Private, audited bank statement reconciliation. */
+.bank-reconcile-studio .proc-credit-header strong{font-weight:850}
+.bank-csv-spec{display:grid;gap:6px;padding:12px;border:1px solid #d9e7e3;border-radius:10px;background:#f5faf8;font-size:11px;color:#647f79}
+.bank-csv-spec strong{font-size:11px;color:#2c665a}
+.bank-csv-spec code{display:block;padding:8px;background:#e6f0ed;border-radius:6px;font-size:10px;color:#2b5d55;overflow-wrap:anywhere;white-space:normal}
+.bank-match-source{display:grid;gap:6px;padding:13px 14px;border-left:3px solid #218673;background:#f2f9f6;border-radius:5px;font-size:12px}
+.bank-match-source strong{color:#194e45}
+.bank-match-source span{overflow-wrap:anywhere;color:#647d76}
+.bank-match-source small{font-size:10px;color:#637a70}
+.bank-review-panel{margin-top:16px}
+.bank-evidence-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:13px}
+.bank-evidence-grid>.proc-card{min-width:0}
+.bank-evidence-grid .proc-audit{font-size:11px;overflow-wrap:anywhere}
+.bank-evidence-source{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:10px 12px;border-bottom:1px solid #e7eeeb}
+.bank-evidence-source>div{display:grid;gap:3px;min-width:0}
+.bank-evidence-source strong{font-size:12px;color:#2b524a;overflow-wrap:anywhere}
+.bank-evidence-source small{font-size:10px;color:#67837c;overflow-wrap:anywhere}
+.bank-evidence-source code{font-size:10px;color:#78958a;white-space:nowrap}
+@media(max-width:700px){.bank-evidence-source{align-items:flex-start;flex-wrap:wrap}.bank-evidence-grid{grid-template-columns:minmax(0,1fr)}.bank-reconcile-studio .workflow-form input[type="file"]{max-width:100%}}

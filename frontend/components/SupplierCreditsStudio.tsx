@@ -19,7 +19,7 @@ type Credit={id:number;organisation:number;branch:number;branch_name:string;supp
   decision_note:string;journal:number|null;total:string|null;estimated_total:string;lines:CreditLine[]};
 type AgingLine={invoice:number;supplier:number;supplier_name:string;branch:number;branch_name:string;
   invoice_number:string;invoice_date:string;due_date:string;days_overdue:number;
-  gross_amount:string;posted_credits:string;unpaid_balance:string;age_bucket:string};
+  gross_amount:string;posted_credits:string;reconciled_payments:string;unpaid_balance:string;age_bucket:string};
 type Aging={organisation:number;as_of:string;basis:string;currency:string;invoices:AgingLine[];
   totals:{current:string;days_1_30:string;days_31_60:string;days_61_90:string;days_91_plus:string;outstanding:string};
   supplier_count:number};
@@ -140,7 +140,7 @@ export default function SupplierCreditsStudio({organisationId,branchId,view,canH
       <div><h3>{view==="credits"?"Supplier credits and invoice corrections":"Supplier accounts payable ageing"}</h3>
       <p>{view==="credits"?
         "Correct the billed quantity against an existing approved invoice. Finance posts the matching adjustment in an open period, without deleting historical journals.":
-        "Unsettled accrued supplier invoices by due date, net of approved credits. No bank payments have been recorded through this workflow."}</p></div>
+         "Supplier payable liabilities by due date, net of approved credits and independently manually statement-reconciled, posted bank payments."}</p></div>
       <button type="button" className="secondary proc-credit-refresh" onClick={()=>load()} disabled={loading}><RefreshCw size={15}/>{loading?"Refreshing…":"Refresh"}</button>
     </div>
     {error&&<div className="form-error workflow-note"><CircleAlert size={16}/>{error}</div>}
@@ -217,15 +217,15 @@ export default function SupplierCreditsStudio({organisationId,branchId,view,canH
     {view==="aging"&&<>
       <div className="proc-aging-control">
         <label>Report as at <input type="date" value={asOf} max={today()} onChange={e=>setAsOf(e.target.value)}/></label>
-        <span><Clock3 size={16}/> Calculated from posted AP invoices and posted supplier credits; no settlements have been verified.</span>
+        <span><Clock3 size={16}/> Calculated from posted supplier AP, posted credits and independently attested, journal-posted bank settlements.</span>
         <button className="secondary" type="button" onClick={()=>exportCsv(
           `supplier-payables-${asOf}.csv`,
           ["Supplier","Invoice","Branch","Invoice date","Due date","Days overdue","Gross ₵","Credits ₵","Unpaid balance ₵","Age bucket"],
-          visibleAging.map(x=>[x.supplier_name,x.invoice_number,x.branch_name,x.invoice_date,x.due_date,x.days_overdue,x.gross_amount,x.posted_credits,x.unpaid_balance,x.age_bucket])
+          visibleAging.map(x=>[x.supplier_name,x.invoice_number,x.branch_name,x.invoice_date,x.due_date,x.days_overdue,x.gross_amount,x.posted_credits,x.reconciled_payments,x.unpaid_balance,x.age_bucket])
         )}>Export CSV</button>
       </div>
       <div className="proc-aging-kpis">
-        <div><span>Unsettled payable balance</span><strong>{cash(aging?.totals.outstanding||0)}</strong><small>Not verified against bank statements</small></div>
+        <div><span>Unsettled payable balance</span><strong>{cash(aging?.totals.outstanding||0)}</strong><small>After posted credits and manually attested bank settlements</small></div>
         {agingBuckets.map(([key,label])=><button type="button" key={key}
           className={ageGroup===key?"active":""} onClick={()=>setAgeGroup(ageGroup===key?"all":key)}>
           <span>{label}</span><strong>{cash(aging?.totals[key as keyof Aging["totals"]]||0)}</strong>
@@ -235,14 +235,14 @@ export default function SupplierCreditsStudio({organisationId,branchId,view,canH
         <div className="workflow-panel-top"><h3><FileText size={19}/> Supplier payable invoice register</h3><span>{visibleAging.length} INVOICES</span></div>
         <div className="table-scroll"><table>
           <thead><tr><th>Supplier / invoice</th><th>Branch</th><th>Due</th><th className="ledger-money">Gross ₵</th>
-            <th className="ledger-money">Credits ₵</th><th className="ledger-money">Unsettled ₵</th><th>Age</th></tr></thead>
+            <th className="ledger-money">Credits ₵</th><th className="ledger-money">Bank-paid ₵</th><th className="ledger-money">Unsettled ₵</th><th>Age</th></tr></thead>
           <tbody>{visibleAging.map(row=><tr key={row.invoice}><td><strong>{row.supplier_name}</strong><small>{row.invoice_number}</small></td>
             <td>{row.branch_name}</td><td>{row.due_date}</td><td className="ledger-money">{cash(row.gross_amount)}</td>
-            <td className="ledger-money">{cash(row.posted_credits)}</td><td className="ledger-money"><strong>{cash(row.unpaid_balance)}</strong></td>
+            <td className="ledger-money">{cash(row.posted_credits)}</td><td className="ledger-money">{cash(row.reconciled_payments)}</td><td className="ledger-money"><strong>{cash(row.unpaid_balance)}</strong></td>
             <td>{row.days_overdue>0?`${row.days_overdue} days`:"Current"}</td></tr>)}</tbody>
         </table></div>
         {!loading&&!visibleAging.length&&<div className="section-empty"><FileText size={28}/><strong>No payable invoices for this selection</strong><span>Only posted invoices and credit notes dated on or before the chosen date are counted.</span></div>}
-        <div className="proc-aging-footnote"><LockKeyhole size={16}/> This is an accrual-only supplier liability view. Until payment allocation and bank reconciliation are implemented, balances are not independently confirmed as unpaid.</div>
+        <div className="proc-aging-footnote"><LockKeyhole size={16}/> This report deducts only independently attested bank-statement matches posted to the GL. Source CSV statements are not authenticated by a live bank feed; pending payment instructions never reduce AP.</div>
       </section>
     </>}
     {decision&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)setDecision(null)}}>

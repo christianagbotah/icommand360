@@ -142,3 +142,10 @@ See `docs/architecture.md`, `docs/branch-operations.md`, `docs/branch-workflows.
 - The same invoice cannot be overallocated across two approved instructions. Subsequent supplier credit notes automatically invalidate approved plans that exceed the revised AP balance.
 - The audited UI appears under **Purchasing & Payables → Payment plans**, with clear **NOT PAID** states. Unpaid supplier ageing remains unchanged until an independently evidenced and posted payment workflow is developed.
 - Details: `docs/supplier-remittance-plans.md`. This capability is private staging only.
+
+### Uploaded bank statement evidence and supplier AP reconciliation
+
+- Bank-transfer instructions are matched to original bank-export CSV debits, with immutable private evidence SHA-256 digests, duplicate import and transaction-reference prevention, exact amount/reference checking, and independent HQ review.
+- Confirmed manual source matches post **debit original AP / credit bank asset** as balanced journal entries and reduce supplier ageing only from their authorized posting dates. Pending payment instructions and unconfirmed matches never reduce AP.
+- Supplier credits cannot over-credit previously reconciled payments, and source-linked settlement journals cannot be reversed manually outside a future audited adjustment workflow.
+- Use **Purchasing & Payables → Bank reconciliation**. The evidence is uploaded manually and **not authenticated by a live bank API**; this is private staging and not production-ready treasury automation. See `docs/supplier-bank-reconciliation.md`.

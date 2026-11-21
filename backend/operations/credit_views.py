@@ -225,6 +225,18 @@ def credit_decision(request, pk):
                 total += value
             if total <= ZERO or total > MAX_AMOUNT:
                 raise ValidationError({"amount": "Credit value is not eligible for ledger posting."})
+            already_settled = models.SupplierPaymentAllocation.objects.filter(
+                invoice=invoice, plan__status="settled",
+                plan__reconciliations__status="confirmed"
+            ).aggregate(total=Sum("amount"))["total"] or ZERO
+            gross_original = sum((
+                item.total for item in invoice.lines.select_related("order_line").all()
+            ), ZERO)
+            previously_credited = models.SupplierCreditLine.objects.filter(
+                invoice_line__invoice=invoice, note__status="approved"
+            ).aggregate(total=Sum("posted_amount"))["total"] or ZERO
+            if already_settled > gross_original - previously_credited - total:
+                raise ValidationError({"credit": "Credit would reduce AP below a recorded supplier bank settlement. A separate audited supplier refund or overpayment recovery workflow is required."})
             ref = f"SYS-AP-CN-{credit.pk}"
             if models.JournalEntry.objects.filter(
                 organisation_id=credit.organisation_id, reference=ref
@@ -289,7 +301,13 @@ def credit_decision(request, pk):
             remaining = gross - credited
             if remaining < ZERO:
                 raise ValidationError({"ledger": "Credit correction exceeded original supplier payable."})
-            if planned > remaining:
+            settled = models.SupplierPaymentAllocation.objects.filter(
+                invoice=credit.invoice, plan__status="settled",
+                plan__reconciliations__status="confirmed"
+            ).aggregate(total=Sum("amount"))["total"] or ZERO
+            if settled > remaining:
+                raise ValidationError({"credit": "A supplier credit cannot erase an independently reconciled bank payment. Record a supplier refund or overpayment correction separately."})
+            if planned + settled > remaining:
                 affected = list(models.SupplierPaymentPlan.objects.filter(
                     status="approved", allocations__invoice=credit.invoice
                 ).distinct().values_list("pk", flat=True))
@@ -311,9 +329,9 @@ def credit_decision(request, pk):
 def payable_aging(request):
     """Unpaid supplier AP invoice balances, net of posted credit notes.
 
-    Supplier payment *plans* are not cash payments. As-of unpaid balances
-    continue to show posted AP invoices net of approved credit notes only,
-    regardless of planned or approved remittance instructions.
+    Unpaid AP = original posted invoice less posted credits and independently
+    manually reconciled, journal-posted payments. Approved payment instructions
+    alone do not reduce accounts payable.
     """
     visible = scoped_rows(request, models.SupplierInvoice, request.query_params, FINANCE_ROLES)
     cutoff = day(request.query_params.get("as_of", timezone.localdate().isoformat()), "as_of")
@@ -336,9 +354,14 @@ def payable_aging(request):
             if note.status == "approved" and note.journal and note.journal.entry_date <= cutoff
             for line in note.lines.all()
         ), ZERO)
-        net = gross - credits
+        paid = models.SupplierPaymentAllocation.objects.filter(
+            invoice=invoice, plan__status="settled",
+            plan__reconciliations__status="confirmed",
+            plan__reconciliations__posting_date__lte=cutoff
+        ).aggregate(total=Sum("amount"))["total"] or ZERO
+        net = gross - credits - paid
         if net < ZERO:
-            raise ValidationError({"ledger": "Detected over-crediting; AP reconciliation is required."})
+            raise ValidationError({"ledger": "Detected over-crediting or overpayment; AP reconciliation is required."})
         age = max((cutoff - invoice.due_date).days, 0)
         bucket = (
             "current" if age == 0 else "days_1_30" if age <= 30
@@ -355,11 +378,12 @@ def payable_aging(request):
             "invoice_date": invoice.invoice_date.isoformat(),
             "due_date": invoice.due_date.isoformat(), "days_overdue": age,
             "gross_amount": f"{gross:.2f}", "posted_credits": f"{credits:.2f}",
+            "reconciled_payments": f"{paid:.2f}",
             "unpaid_balance": f"{net:.2f}", "age_bucket": bucket,
         })
     return Response({
         "organisation": integer(request.query_params.get("organisation"), "organisation"),
-        "as_of": cutoff.isoformat(),  "basis": "posted_supplier_ap_less_posted_credits_no_payments",
+        "as_of": cutoff.isoformat(),  "basis": "posted_supplier_ap_less_posted_credits_and_manually_reconciled_payments",
         "currency": "GHS",  # code for integrations; UI uses ₵
         "invoices": rows,
         "totals": {**{key: f"{value:.2f}" for key, value in summary.items()},

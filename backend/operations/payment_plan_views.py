@@ -45,12 +45,16 @@ def plan_data(plan):
             "invoice_number": row.invoice.supplier_invoice_number,
             "amount": f"{row.amount:.2f}",
         } for row in allocations],
-        "executed": False, "bank_reconciled": False, "ledger_posted": False
+        "executed": plan.status == "settled",
+        "bank_reconciled": plan.status == "settled",
+        "ledger_posted": plan.status == "settled",
+        "bank_api_verified": False,
+        "settlement_basis": "manual_statement_attestation" if plan.status == "settled" else None
     }
 
 
 def invoice_plan_capacity(invoice):
-    """Net AP liability less already approved, UNEXECUTED payment intentions."""
+    """Net AP liability less approved plans and source-linked posted settlements."""
     if invoice.status != "approved" or not invoice.journal_id or invoice.journal.status != "posted":
         raise ValidationError({"invoice": "Payment plans require a posted supplier payable."})
     gross = sum((line.total for line in invoice.lines.select_related("order_line").all()), ZERO)
@@ -58,7 +62,7 @@ def invoice_plan_capacity(invoice):
         invoice_line__invoice=invoice, note__status="approved"
     ).aggregate(total=Sum("posted_amount"))["total"] or ZERO
     allocated = models.SupplierPaymentAllocation.objects.filter(
-        invoice=invoice, plan__status="approved"
+        invoice=invoice, plan__status__in=("approved", "settled")
     ).aggregate(total=Sum("amount"))["total"] or ZERO
     net = gross - credited
     if net < ZERO:

@@ -146,3 +146,15 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Preserve factual supplier-payables ageing and prohibit bank/ledger paid status until independently evidenced settlement.
 - [ ] Real external bank/MoMo transaction reference matching, statement import, balanced cash/AP journal posting, and payment reconciliation under separate independent controls.
 - [ ] Evidence attachment storage and tamper-evident audit verification for authorized payments.
+
+## Manual bank statement evidence for approved supplier settlements
+
+- [x] Private, original CSV evidence import with SHA-256, strict date/amount/header validation, 256 KiB / 100-row limits and transaction de-duplication.
+- [x] Exact outgoing bank debit match to independently approved supplier instructions, with original branch, supplier, amount and remittance reference validation.
+- [x] Independent HQ reconciliation approval, source-linked **bank credit / AP debit** journal and date/period controls.
+- [x] Unpaid AP ageing includes only posted supplier credits and independently manually statement-reconciled, journal-posted supplier payments.
+- [x] Settlement idempotency, cross-tenant controls, approval conflicts, credit-after-payment protection and journal reversal safeguards.
+- [x] Finance-only, mobile-responsive evidence import and reconciliation screen with clear manual-source disclaimers.
+- [ ] Bank-origin authenticated data feed / digitally signed bank export, encrypted-at-rest evidence, matching to bank balance and statement completeness, supplier bank ownership controls.
+- [ ] Audited source-linked bank reversal, chargeback, supplier refund or overpayment-recovery processes.
+- [ ] Comprehensive production treasury acceptance, bank-specific UAT and security audit.

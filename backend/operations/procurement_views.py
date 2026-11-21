@@ -98,7 +98,7 @@ def receipt_data(r):
             } for x in items]}
 
 
-def invoice_data(i, credited_total=None):
+def invoice_data(i, credited_total=None, paid_total=None):
     items=list(i.lines.all())
     credits=credited_total
     if credits is None:
@@ -106,6 +106,13 @@ def invoice_data(i, credited_total=None):
             note__invoice=i,note__status="approved"
         ).aggregate(total=Sum("posted_amount"))["total"] or Decimal("0")
     gross=sum((item.total for item in items),Decimal("0"))
+    paid=paid_total
+    if paid is None:
+        paid=models.SupplierPaymentAllocation.objects.filter(
+            invoice=i,plan__status="settled",plan__reconciliations__status="confirmed"
+        ).aggregate(total=Sum("amount"))["total"] or Decimal("0")
+    if paid > gross-credits:
+        raise ValidationError({"ledger":"Reconciled supplier payments exceed the corrected source invoice; finance investigation required."})
     return {"id":i.pk,"organisation":i.organisation_id,"branch":i.branch_id,"branch_name":i.branch.name,
             "supplier":i.supplier_id,"supplier_name":i.supplier.name,
             "order":i.order_id,"order_number":i.order.number,
@@ -114,7 +121,8 @@ def invoice_data(i, credited_total=None):
             "submitted_by":i.submitted_by.username,"decided_by":i.decided_by.username if i.decided_by_id else None,
             "journal":i.journal_id,"decision_note":i.decision_note,
             "total":f"{gross:.2f}", "credited_total":f"{credits:.2f}",
-            "net_payable":f"{gross-credits:.2f}",
+            "net_accrued":f"{gross-credits:.2f}", "reconciled_paid":f"{paid:.2f}",
+            "net_payable":f"{gross-credits-paid:.2f}",
             "lines":[{
                 "id":x.pk,"order_line":x.order_line_id,"description":x.order_line.description,"quantity":f"{x.quantity:.3f}",
                 "unit":x.order_line.unit,"unit_price":f"{x.order_line.unit_price:.2f}",
@@ -389,7 +397,14 @@ def supplier_invoices(request):
             note__status="approved"
         ).values("note__invoice_id").annotate(total=Sum("posted_amount"))
         credits={row["note__invoice_id"]:row["total"] for row in total_rows}
-        return Response([invoice_data(record,credits.get(record.pk,Decimal("0"))) for record in records])
+        paid_rows=models.SupplierPaymentAllocation.objects.filter(
+            invoice_id__in=[record.pk for record in records],
+            plan__status="settled",plan__reconciliations__status="confirmed"
+        ).values("invoice_id").annotate(total=Sum("amount"))
+        paid={row["invoice_id"]:row["total"] for row in paid_rows}
+        return Response([invoice_data(
+            record,credits.get(record.pk,Decimal("0")),paid.get(record.pk,Decimal("0"))
+        ) for record in records])
     po_id=integer(request.data.get("order"),"order")
     raw=_line_input(request.data.get("lines"),"lines")
     with transaction.atomic():

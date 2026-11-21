@@ -315,3 +315,34 @@ class SupplierPaymentAllocationAuditAdmin(admin.ModelAdmin):
     def has_add_permission(self,request): return False
     def has_change_permission(self,request,obj=None): return False
     def has_delete_permission(self,request,obj=None): return False
+
+
+@admin.register(models.BankStatementImport)
+class BankStatementImportAuditAdmin(admin.ModelAdmin):
+    list_display = ("source_label", "organisation", "branch", "bank_account", "sha256", "row_count", "imported_by")
+    list_filter = ("organisation", "branch")
+    readonly_fields = [f.name for f in models.BankStatementImport._meta.fields if f.name != "raw_csv"]
+    exclude = ("raw_csv",)
+    def has_add_permission(self, request): return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False
+
+
+@admin.register(models.BankStatementEntry)
+class BankStatementEntryAuditAdmin(admin.ModelAdmin):
+    list_display = ("transaction_ref", "organisation", "branch", "bank_account", "direction", "amount", "posted_on")
+    list_filter = ("organisation", "branch", "direction")
+    readonly_fields = [f.name for f in models.BankStatementEntry._meta.fields]
+    def has_add_permission(self, request): return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False
+
+
+@admin.register(models.SupplierPaymentReconciliation)
+class SupplierPaymentReconciliationAuditAdmin(admin.ModelAdmin):
+    list_display = ("plan", "organisation", "branch", "entry", "status", "journal", "submitted_by", "decided_by")
+    list_filter = ("organisation", "branch", "status")
+    readonly_fields = [f.name for f in models.SupplierPaymentReconciliation._meta.fields]
+    def has_add_permission(self, request): return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False

@@ -343,7 +343,7 @@ class SupplierCreditTests(TestCase):
         self.assertEqual(after.data["invoices"][0]["posted_credits"],"50.00")
         self.assertEqual(after.data["invoices"][0]["unpaid_balance"],"75.00")
         self.assertEqual(after.data["supplier_count"],1)
-        self.assertEqual(after.data["basis"],"posted_supplier_ap_less_posted_credits_no_payments")
+        self.assertEqual(after.data["basis"],"posted_supplier_ap_less_posted_credits_and_manually_reconciled_payments")
 
     def test_aging_as_of_before_invoice_excludes_postings(self):
         inv,line,*_=self.accrued_invoice()
