@@ -169,7 +169,8 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Finance-only responsive return-request, review and register UI.
 - [x] Sequential partial bank returns with per-invoice original allocation, independently confirmed credit evidence, as-of AP ageing, payment-plan capacity and over-return protection.
 - [x] Bank fees sourced to a separate bank debit and expense journal with independent review (see `docs/supplier-bank-fees.md`).
-- [ ] Disputed chargeback fee splits, fee refunds, multi-currency, supplier overpayment recovery and separate supplier refunds.
+- [x] Source-linked partial/full fee reimbursements with separate bank credits, independent review and original expense-account correction.
+- [ ] Disputed chargeback fee splits, multi-currency, supplier overpayment recovery and separate supplier refunds.
 - [ ] Bank API authentication, original-statement source identity verification, encrypted evidence, production-grade treasury UAT.
 
 ## Encryption and at-rest bank statement integrity
@@ -188,4 +189,5 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Post exactly **bank charge expense debit / bank asset credit** without changing supplier AP, invoice allocations, payment-plan amounts or returned payment balances.
 - [x] Add optional `5700 Bank charges and transfer fees` to tenant-safe starter chart of accounts and mobile-friendly bank-charge review in the finance workspace.
 - [x] Dedicated read-only audit registry, posted fee journal generic-reversal prevention, idempotent confirmations and database uniqueness for active/confirmed source bank debits.
-- [ ] Authenticated bank data, certified bank account ownership, refunded bank fees, disputed/over-large charges, tax treatments, cross-bank adjustment evidence and external key escrow.
+- [x] Independently reviewed original bank fee refunds (see `docs/supplier-bank-fee-refunds.md`).
+- [ ] Authenticated bank data, certified bank account ownership, disputed/over-large charges, tax treatments, cross-bank adjustment evidence and external key escrow.

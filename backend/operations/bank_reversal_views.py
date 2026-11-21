@@ -88,6 +88,10 @@ def assert_return_evidence(reconciliation, entry):
         entry.bank_account_id != original.bank_account_id
     ):
         raise ValidationError({"bank_entry": "Bank return must appear in the original company's same branch and bank ledger account."})
+    if models.SupplierBankFeeRefund.objects.filter(
+        entry=entry, status__in=("pending", "confirmed")
+    ).exists():
+        raise ValidationError({"bank_entry": "Incoming credit is already reserved for a source-linked bank fee refund."})
     if entry.direction != "credit" or original.direction != "debit":
         raise ValidationError({"direction": "Supplier payment reversal requires a new incoming bank credit matched to the original debit."})
     if entry.amount <= ZERO or entry.amount > amount or original.amount != amount:

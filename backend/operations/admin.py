@@ -376,3 +376,13 @@ class SupplierBankFeeAuditAdmin(admin.ModelAdmin):
     def has_add_permission(self, request): return False
     def has_change_permission(self, request, obj=None): return False
     def has_delete_permission(self, request, obj=None): return False
+
+
+@admin.register(models.SupplierBankFeeRefund)
+class SupplierBankFeeRefundAdmin(admin.ModelAdmin):
+    list_display = ("id", "organisation", "branch", "fee", "entry", "status", "posting_date")
+    list_filter = ("organisation", "status")
+    readonly_fields = [field.name for field in models.SupplierBankFeeRefund._meta.fields]
+    def has_add_permission(self, request): return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False

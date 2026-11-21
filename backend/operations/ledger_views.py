@@ -381,6 +381,8 @@ def reverse_journal(request,pk):
             raise ValidationError({"journal":"Source-linked bank returns may not be manually reversed: investigate and initiate a new bank-evidenced payment instruction."})
         if models.SupplierBankFee.objects.filter(journal=original,status="confirmed").exists():
             raise ValidationError({"journal":"Posted source-linked bank fees cannot be reversed with a generic journal; use a separately evidenced bank-charge correction process."})
+        if models.SupplierBankFeeRefund.objects.filter(journal=original,status="confirmed").exists():
+            raise ValidationError({"journal":"Posted bank fee refund journals are immutable source-linked evidence and cannot be reversed generically."})
         if entered_date < original.entry_date:
             raise ValidationError({"entry_date":"A reversing entry cannot precede the original journal date."})
         if original.posted_by_id==request.user.pk:

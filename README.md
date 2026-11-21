@@ -177,4 +177,10 @@ See `docs/architecture.md`, `docs/branch-operations.md`, `docs/branch-workflows.
 - A separate imported statement **debit** for a bank fee, commission, charge or levy can be matched to the original independently posted supplier bank transfer only when the bank account, tenant, branch, date and full original transaction reference agree. Original encrypted CSV evidence and every bank source row are independently verified again before posting.
 - A distinct head-office reviewer approves the charge, creating a balanced **debit bank-charge expense / credit bank asset** journal. It is **never** a supplier AP payment, bank refund or automatic bank transfer: source supplier invoices, approved payments and payables ageing remain unchanged.
 - Each fee debit is claimable only once; denied and confirmed decisions are audited; posted source fee journals cannot be generically reversed. The starter ledger includes optional `5700 Bank charges and transfer fees` when HQ elects to seed the chart.
-- Finance UI: **Purchasing & Payables → Bank reconciliation → Supplier payment bank charges**. Manual bank CSV imports are not authenticated by a bank API; dispute processing and fee refunds remain future work. See `docs/supplier-bank-fees.md`.
+- Finance UI: **Purchasing & Payables → Bank reconciliation → Supplier payment bank charges**. Manual bank CSV imports are not authenticated by a bank API; fee disputes remain future work. See `docs/supplier-bank-fees.md`.
+
+### Source-linked refunds of posted bank charges (private staging)
+
+- Independently reviewed partial or full reimbursements require a **separate bank statement credit** identifying the exact original posted charge, original bank asset and company branch.
+- An audited journal **debits bank asset / credits original bank-charge expense**, keeping source journal untouched. Multiple distinct partial credits cannot exceed original bank fee and never alter supplier AP.
+- Separate HQ reviewer, AES-GCM evidence revalidation, row locks, idempotent posting, bank credit claim exclusivity and generic reversal prevention. See `docs/supplier-bank-fee-refunds.md`. No live bank authentication.

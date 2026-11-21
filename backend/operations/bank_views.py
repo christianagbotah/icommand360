@@ -114,6 +114,7 @@ def entry_data(item):
     matches = [r for r in item.supplier_reconciliations.all() if r.status != "rejected"]
     return_matches = [r for r in item.supplier_bank_reversals.all() if r.status != "rejected"]
     fee_matches = [r for r in item.supplier_bank_fees.all() if r.status != "rejected"]
+    fee_refunds = [r for r in item.supplier_bank_fee_refunds.all() if r.status != "rejected"]
     return {
         "id": item.pk, "organisation": item.organisation_id,
         "branch": item.branch_id, "statement": item.statement_id,
@@ -121,14 +122,17 @@ def entry_data(item):
         "transaction_ref": item.transaction_ref, "posted_on": item.posted_on.isoformat(),
         "direction": item.direction, "amount": f"{item.amount:.2f}",
         "description": item.description,
-        "matched": bool(matches or return_matches or fee_matches),
+        "matched": bool(matches or return_matches or fee_matches or fee_refunds),
         "matched_plan": matches[0].plan_id if matches else (
             return_matches[0].reconciliation.plan_id if return_matches else (
-                fee_matches[0].reconciliation.plan_id if fee_matches else None
+                fee_matches[0].reconciliation.plan_id if fee_matches else (
+                    fee_refunds[0].fee.reconciliation.plan_id if fee_refunds else None
+                )
             )
         ),
         "matched_return": bool(return_matches),
         "matched_fee": bool(fee_matches),
+        "matched_fee_refund": bool(fee_refunds),
         "source": "MANUAL_IMPORTED_STATEMENT",
     }
 
@@ -186,7 +190,8 @@ def _entry_qs():
     ).prefetch_related(
         "supplier_reconciliations",
         "supplier_bank_reversals__reconciliation",
-        "supplier_bank_fees__reconciliation"
+        "supplier_bank_fees__reconciliation",
+        "supplier_bank_fee_refunds__fee__reconciliation"
     ).defer("statement__raw_csv")
 
 

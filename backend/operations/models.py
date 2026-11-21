@@ -453,3 +453,4 @@ from .payment_plan_models import SupplierPaymentPlan, SupplierPaymentAllocation 
 from .bank_models import BankStatementImport, BankStatementEntry, SupplierPaymentReconciliation  # noqa: E402
 from .bank_reversal_models import SupplierBankReversal, SupplierBankReturnAllocation  # noqa: E402
 from .bank_fee_models import SupplierBankFee  # noqa: E402
+from .bank_fee_refund_models import SupplierBankFeeRefund  # noqa: E402
