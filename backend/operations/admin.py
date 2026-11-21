@@ -346,3 +346,13 @@ class SupplierPaymentReconciliationAuditAdmin(admin.ModelAdmin):
     def has_add_permission(self, request): return False
     def has_change_permission(self, request, obj=None): return False
     def has_delete_permission(self, request, obj=None): return False
+
+
+@admin.register(models.SupplierBankReversal)
+class SupplierBankReversalAuditAdmin(admin.ModelAdmin):
+    list_display = ("reconciliation", "entry", "organisation", "branch", "status", "journal", "submitted_by", "decided_by")
+    list_filter = ("organisation", "branch", "status")
+    readonly_fields = [f.name for f in models.SupplierBankReversal._meta.fields]
+    def has_add_permission(self, request): return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False

@@ -11,9 +11,9 @@ type Allocation={id:number;invoice:number;invoice_number:string;amount:string};
 type PaymentPlan={
   id:number;organisation:number;branch:number;branch_name:string;supplier:number;supplier_name:string;
   reference:string;purpose:string;channel:string;planned_date:string;total:string;
-  status:"pending"|"approved"|"rejected"|"cancelled"|"requires_review"|"settled";
+  status:"pending"|"approved"|"rejected"|"cancelled"|"requires_review"|"settled"|"reversed";
   submitted_by:string;decided_by:string|null;decided_at:string|null;decision_note:string;
-  allocations:Allocation[];executed:boolean;bank_reconciled:boolean;ledger_posted:boolean;bank_api_verified:boolean;settlement_basis:string|null
+  allocations:Allocation[];executed:boolean;bank_reconciled:boolean;ledger_posted:boolean;bank_reversed:boolean;bank_api_verified:boolean;settlement_basis:string|null
 };
 type Props={organisationId:number;branchId:number|null;username:string;canFinance:boolean;canHQ:boolean;onChanged:()=>void};
 const money=(v:number|string)=>"₵"+Number(v||0).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -173,7 +173,7 @@ export default function SupplierPaymentPlansStudio({organisationId,branchId,user
         <div className="proc-list">
           {plans.map(plan=><article className="proc-card" key={plan.id}>
             <div className="proc-card-head"><strong>{plan.reference}</strong>
-              <span className={`workflow-status ${["approved","settled"].includes(plan.status)?"approved":plan.status==="pending"?"pending":"rejected"}`}>
+              <span className={`workflow-status ${["approved","settled","reversed"].includes(plan.status)?"approved":plan.status==="pending"?"pending":"rejected"}`}>
                 {plan.status.replaceAll("_"," ")}</span></div>
             <small>{plan.supplier_name} · {plan.branch_name} · {plan.channel.replaceAll("_"," ")} · Intended {plan.planned_date}</small>
             <p>{plan.purpose}</p>
@@ -182,6 +182,7 @@ export default function SupplierPaymentPlansStudio({organisationId,branchId,user
               <ClipboardCheck size={13}/> {a.invoice_number} · {money(a.amount)}</div>)}
             {plan.status==="approved"&&<div className="workflow-footnote"><Clock3 size={15}/> Approved instruction only — NOT transferred, bank-reconciled or ledger posted.</div>}
             {plan.status==="settled"&&<div className="workflow-footnote"><BadgeCheck size={15}/> Manually statement-reconciled and posted to the bank/AP ledger; no live bank API verification. See Bank reconciliation for source evidence.</div>}
+            {plan.status==="reversed"&&<div className="workflow-footnote"><RefreshCw size={15}/> The original bank settlement was subsequently returned in full. The original and correcting journal entries remain intact; payable liability has been restored.</div>}
             {plan.status==="requires_review"&&<div className="workflow-footnote"><CircleAlert size={15}/> A supplier credit changed the payable. Cancel this instruction and prepare a corrected one.</div>}
             {plan.decided_by&&<div className="proc-audit">Decision by {plan.decided_by}{plan.decision_note?" · "+plan.decision_note:""}</div>}
             <div className="proc-actions">

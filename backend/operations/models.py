@@ -451,3 +451,4 @@ from .closure_models import PurchaseOrderClosure  # noqa: E402
 
 from .payment_plan_models import SupplierPaymentPlan, SupplierPaymentAllocation  # noqa: E402
 from .bank_models import BankStatementImport, BankStatementEntry, SupplierPaymentReconciliation  # noqa: E402
+from .bank_reversal_models import SupplierBankReversal  # noqa: E402

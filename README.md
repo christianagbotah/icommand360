@@ -149,3 +149,10 @@ See `docs/architecture.md`, `docs/branch-operations.md`, `docs/branch-workflows.
 - Confirmed manual source matches post **debit original AP / credit bank asset** as balanced journal entries and reduce supplier ageing only from their authorized posting dates. Pending payment instructions and unconfirmed matches never reduce AP.
 - Supplier credits cannot over-credit previously reconciled payments, and source-linked settlement journals cannot be reversed manually outside a future audited adjustment workflow.
 - Use **Purchasing & Payables → Bank reconciliation**. The evidence is uploaded manually and **not authenticated by a live bank API**; this is private staging and not production-ready treasury automation. See `docs/supplier-bank-reconciliation.md`.
+
+### Independently reviewed supplier bank returns
+
+- A later bank statement **credit** can now be matched to the **original outgoing supplier transfer**, but only with the same bank account, branch, original debit reference and **exact full amount**.
+- A different head-office reviewer must confirm the imported incoming credit before the GL posts a separate, balanced **debit bank asset / credit supplier payable** correction. The original outgoing payment and journal remain intact in the audit trail, with a posted source-linked reversal.
+- Payables reports remain historically accurate: a reversal **restores unpaid AP only from the return posting date**, and recovered payment capacity can fund a new independent remittance.
+- The responsive finance UI is under **Purchasing & Payables → Bank reconciliation → Supplier bank returns**. It operates against manually uploaded source bank evidence, **not** authenticated bank API data. Full return only; partial bank charges/chargebacks and production bank proof remain outstanding. See `docs/supplier-bank-returns.md`.

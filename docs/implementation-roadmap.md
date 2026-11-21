@@ -158,3 +158,14 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [ ] Bank-origin authenticated data feed / digitally signed bank export, encrypted-at-rest evidence, matching to bank balance and statement completeness, supplier bank ownership controls.
 - [ ] Audited source-linked bank reversal, chargeback, supplier refund or overpayment-recovery processes.
 - [ ] Comprehensive production treasury acceptance, bank-specific UAT and security audit.
+
+## Source-linked supplier bank return / full chargeback controls
+
+- [x] Imported bank-credit proof with exact original debit matching, same branch/account, amount and chronological safeguards.
+- [x] Independent HQ reviewer separate from originating settlement poster, bank-credit importer and return submitter.
+- [x] Atomic full bank return journal that inverts the source supplier AP/bank lines while preserving both original and correcting journal history.
+- [x] Time-based unpaid AP ageing, original invoice values, payment-plan capacity and user-facing returned-payment indicators.
+- [x] Immutable source audit entries, explicit rejected attempts, active-reference uniqueness and posting idempotence.
+- [x] Finance-only responsive return-request, review and register UI.
+- [ ] Partial returns, disputed amount splits, bank fees, multi-currency, supplier overpayment recovery and separate supplier refund handling.
+- [ ] Bank API authentication, original-statement source identity verification, encrypted evidence, production-grade treasury UAT.

@@ -24,6 +24,13 @@ from .ledger_views import audit, day, integer, text_field, validate
 from .procurement_views import FINANCE, hq, permitted, positive, scoped_rows
 
 ZERO = Decimal("0.00")
+def require_statement_integrity(statement):
+    """Detect an altered source CSV before posting; this is NOT bank authentication."""
+    saved_hash = hashlib.sha256(bytes(statement.raw_csv)).hexdigest()
+    if saved_hash != statement.sha256:
+        raise ValidationError({"statement": "Stored bank CSV evidence hash does not match its original imported bytes. Manual investigation required."})
+
+
 COLUMNS = ("transaction_ref", "posted_on", "direction", "amount", "description")
 REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{5,89}$")
 
@@ -44,6 +51,7 @@ def statement_data(item):
 
 def entry_data(item):
     matches = [r for r in item.supplier_reconciliations.all() if r.status != "rejected"]
+    return_matches = [r for r in item.supplier_bank_reversals.all() if r.status != "rejected"]
     return {
         "id": item.pk, "organisation": item.organisation_id,
         "branch": item.branch_id, "statement": item.statement_id,
@@ -51,8 +59,11 @@ def entry_data(item):
         "transaction_ref": item.transaction_ref, "posted_on": item.posted_on.isoformat(),
         "direction": item.direction, "amount": f"{item.amount:.2f}",
         "description": item.description,
-        "matched": bool(matches),
-        "matched_plan": matches[0].plan_id if matches else None,
+        "matched": bool(matches or return_matches),
+        "matched_plan": matches[0].plan_id if matches else (
+            return_matches[0].reconciliation.plan_id if return_matches else None
+        ),
+        "matched_return": bool(return_matches),
         "source": "MANUAL_IMPORTED_STATEMENT",
     }
 
@@ -80,6 +91,8 @@ def reconciliation_data(item):
         "journal": item.journal_id,
         "posting_date": item.posting_date.isoformat() if item.posting_date else None,
         "reconciliation_basis": "MANUAL_STATEMENT_ATTESTATION_NOT_BANK_API",
+        "bank_return_confirmed": any(x.status == "confirmed" for x in item.bank_reversals.all()),
+        "bank_return_pending": any(x.status == "pending" for x in item.bank_reversals.all()),
     }
 
 
@@ -92,14 +105,14 @@ def _statement_qs():
 def _entry_qs():
     return models.BankStatementEntry.objects.select_related(
         "statement", "bank_account"
-    ).prefetch_related("supplier_reconciliations")
+    ) .prefetch_related("supplier_reconciliations", "supplier_bank_reversals__reconciliation").defer("statement__raw_csv")
 
 
 def _reconcile_qs():
     return models.SupplierPaymentReconciliation.objects.select_related(
         "plan", "plan__supplier", "entry", "entry__bank_account",
         "entry__statement", "entry__statement__imported_by", "submitted_by", "decided_by"
-    )
+    ).prefetch_related("bank_reversals").defer("entry__statement__raw_csv")
 
 
 @api_view(["GET", "POST"])
@@ -313,7 +326,13 @@ def reconciliation_decision(request, pk):
         ).get(pk=minimal["plan_id"])
         record = models.SupplierPaymentReconciliation.objects.select_for_update().get(pk=pk)
         if record.status == "confirmed" and action == "confirm":
-            if plan.status != "settled" or not record.journal_id:
+            legitimately_returned = (
+                plan.status == "reversed" and
+                models.SupplierBankReversal.objects.filter(
+                    reconciliation=record, status="confirmed", journal__isnull=False
+                ).exists()
+            )
+            if (plan.status != "settled" and not legitimately_returned) or not record.journal_id:
                 raise ValidationError({"reconciliation": "Previously confirmed bank posting is not consistent. Finance investigation required."})
             return Response(reconciliation_data(_reconcile_qs().get(pk=pk)))
         if record.status != "pending":
@@ -330,6 +349,7 @@ def reconciliation_decision(request, pk):
                 raise PermissionDenied("Statement reconciliation requires an independent HQ reviewer who did not import evidence, propose the match or submit/approve the payment instruction.")
             if entry.direction != "debit" or entry.organisation_id != plan.organisation_id or entry.branch_id != plan.branch_id:
                 raise ValidationError({"statement": "Bank debit does not match the payment instruction's company or branch."})
+            require_statement_integrity(entry.statement)
             if not entry.bank_account.active or not entry.bank_account.posting_allowed or entry.bank_account.type != "asset":
                 raise ValidationError({"bank_account": "Bank ledger account must remain an active posting asset."})
             if plan.reference.upper() not in entry.description.upper():

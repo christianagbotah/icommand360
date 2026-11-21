@@ -45,11 +45,12 @@ def plan_data(plan):
             "invoice_number": row.invoice.supplier_invoice_number,
             "amount": f"{row.amount:.2f}",
         } for row in allocations],
-        "executed": plan.status == "settled",
-        "bank_reconciled": plan.status == "settled",
-        "ledger_posted": plan.status == "settled",
+        "executed": plan.status in ("settled", "reversed"),
+        "bank_reconciled": plan.status in ("settled", "reversed"),
+        "ledger_posted": plan.status in ("settled", "reversed"),
+        "bank_reversed": plan.status == "reversed",
         "bank_api_verified": False,
-        "settlement_basis": "manual_statement_attestation" if plan.status == "settled" else None
+        "settlement_basis": "manual_statement_attestation" if plan.status in ("settled", "reversed") else None
     }
 
 

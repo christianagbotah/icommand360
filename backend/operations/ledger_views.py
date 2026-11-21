@@ -377,6 +377,8 @@ def reverse_journal(request,pk):
             raise ValidationError({"journal":"Supplier credit corrections may not be manually reversed; the credit-note source and accounts payable must remain synchronized."})
         if models.SupplierPaymentReconciliation.objects.filter(journal=original,status="confirmed").exists():
             raise ValidationError({"journal":"Posted bank supplier reconciliations require a dedicated correction workflow; manual journal reversal would desynchronize paid AP."})
+        if models.SupplierBankReversal.objects.filter(journal=original,status="confirmed").exists():
+            raise ValidationError({"journal":"Source-linked bank returns may not be manually reversed: investigate and initiate a new bank-evidenced payment instruction."})
         if entered_date < original.entry_date:
             raise ValidationError({"entry_date":"A reversing entry cannot precede the original journal date."})
         if original.posted_by_id==request.user.pk:

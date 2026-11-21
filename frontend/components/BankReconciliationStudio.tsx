@@ -1,13 +1,14 @@
 "use client";
 import {useCallback,useEffect,useMemo,useState} from "react";
 import {BadgeCheck,Banknote,CheckCircle2,ChevronRight,ClipboardCheck,FileCheck2,FileDown,FileUp,LockKeyhole,RefreshCw,ShieldCheck,TriangleAlert,Wallet,X} from "lucide-react";
+import BankReturnsStudio from "./BankReturnsStudio";
 
 type Branch={id:number;name:string;status:string};
 type Account={id:number;code:string;name:string;type:string;active:boolean;posting_allowed:boolean};
 type Statement={id:number;organisation:number;branch:number;bank_account:number;bank_account_code:string;bank_account_name:string;source_label:string;source_filename:string;sha256:string;row_count:number;imported_by:string;imported_at:string;source:string};
 type Entry={id:number;organisation:number;branch:number;statement:number;bank_account:number;transaction_ref:string;posted_on:string;direction:"debit"|"credit";amount:string;description:string;matched:boolean;matched_plan:number|null};
 type Plan={id:number;organisation:number;branch:number;branch_name:string;supplier:number;supplier_name:string;reference:string;status:string;channel:string;decided_by:string|null;total:string};
-type Reconciliation={id:number;organisation:number;branch:number;plan:number;plan_reference:string;supplier_name:string;bank_entry:number;statement_reference:string;bank_transaction_ref:string;bank_account:number;bank_account_name:string;evidence_imported_by:string;statement_sha256:string;amount:string;bank_posted_on:string;status:"pending"|"confirmed"|"rejected";submitted_by:string;decided_by:string|null;decided_at:string|null;decision_note:string;journal:number|null;posting_date:string|null;reconciliation_basis:string};
+type Reconciliation={id:number;organisation:number;branch:number;plan:number;plan_reference:string;supplier_name:string;bank_entry:number;statement_reference:string;bank_transaction_ref:string;bank_account:number;bank_account_name:string;evidence_imported_by:string;statement_sha256:string;amount:string;bank_posted_on:string;status:"pending"|"confirmed"|"rejected";submitted_by:string;decided_by:string|null;decided_at:string|null;decision_note:string;journal:number|null;posting_date:string|null;reconciliation_basis:string;bank_return_confirmed:boolean;bank_return_pending:boolean};
 type Props={organisationId:number;branchId:number|null;branches:Branch[];username:string;canFinance:boolean;canHQ:boolean;onChanged:()=>void};
 const money=(value:string|number)=>"₵"+Number(value||0).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
 const today=()=>new Date().toISOString().slice(0,10);
@@ -188,6 +189,8 @@ export default function BankReconciliationStudio({organisationId,branchId,branch
           <div className="proc-audit"><FileCheck2 size={14}/> Evidence SHA-256 {r.statement_sha256.slice(0,16)}…</div>
           <div className="proc-audit">Evidence imported by {r.evidence_imported_by}; match submitted by {r.submitted_by}</div>
           {r.status==="confirmed"&&<div className="workflow-footnote"><BadgeCheck size={15}/> GL journal #{r.journal} · manually attested, not authenticated through a bank API</div>}
+          {r.bank_return_confirmed&&<div className="workflow-footnote"><RefreshCw size={15}/> This outgoing payment was later returned by an independently reviewed bank credit; the original and correcting GL journals are retained. See Bank returns below.</div>}
+          {r.bank_return_pending&&<div className="workflow-footnote"><LockKeyhole size={15}/> Incoming bank credit return awaits separate HQ review; the original payment still reduces AP.</div>}
           {r.decided_by&&<div className="proc-audit">Reviewed by {r.decided_by}{r.decision_note?" · "+r.decision_note:""}</div>}
           <div className="proc-actions">
             {r.status==="pending"&&canHQ&&![r.submitted_by,r.evidence_imported_by,plans.find(p=>p.id===r.plan)?.decided_by].includes(username)&&<>
@@ -200,6 +203,8 @@ export default function BankReconciliationStudio({organisationId,branchId,branch
         {!loading&&!reviews.length&&<div className="section-empty"><FileDown size={23}/><strong>No reconciliation requests</strong><span>Import evidence and match a bank debit to an approved supplier instruction.</span></div>}
       </div>
     </section>
+    <BankReturnsStudio organisationId={organisationId} branchId={branchId}
+      canHQ={canHQ} username={username} onChanged={()=>void load()}/>
     <section className="panel workflow-panel bank-source-panel">
       <div className="workflow-panel-top"><h3><FileCheck2 size={17}/> Evidence provenance</h3><span>{statements.length} IMPORTS</span></div>
       {statements.slice(0,15).map(s=><div className="bank-evidence-source" key={s.id}>

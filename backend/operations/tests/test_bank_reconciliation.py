@@ -410,3 +410,15 @@ class SupplierBankReconciliationTests(TestCase):
         self.assertEqual(row["net_accrued"],"125.00")
         self.assertEqual(row["reconciled_paid"],"50.00")
         self.assertEqual(row["net_payable"],"75.00")
+
+    def test_stored_statement_hash_must_match_original_bytes_at_hq_posting(self):
+        plan,invoice,line,entry,match=self.setup_match()
+        statement_id=models.BankStatementEntry.objects.get(pk=entry).statement_id
+        models.BankStatementImport.objects.filter(pk=statement_id).update(
+            raw_csv=b"statement content unexpectedly modified"
+        )
+        attempted=self.confirm(match)
+        self.assertEqual(attempted.status_code,400,attempted.data)
+        self.assertEqual(models.JournalEntry.objects.count(),1)
+        self.assertEqual(models.SupplierPaymentPlan.objects.get(pk=plan).status,"approved")
+        self.assertEqual(self.aging()["totals"]["outstanding"],"125.00")

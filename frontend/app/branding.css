@@ -549,3 +549,13 @@
 .bank-evidence-source small{font-size:10px;color:#67837c;overflow-wrap:anywhere}
 .bank-evidence-source code{font-size:10px;color:#78958a;white-space:nowrap}
 @media(max-width:700px){.bank-evidence-source{align-items:flex-start;flex-wrap:wrap}.bank-evidence-grid{grid-template-columns:minmax(0,1fr)}.bank-reconcile-studio .workflow-form input[type="file"]{max-width:100%}}
+
+/* Bank-return evidence: responsive AP restoration control */
+.bank-return-panel{margin-top:16px}
+.bank-return-intro{font-size:12px;line-height:1.7;color:#526f67;padding:0 2px 14px}
+.bank-return-list{min-width:0;max-height:750px;overflow-y:auto}
+.bank-return-list .proc-card{min-width:0}
+.bank-return-list .proc-audit{overflow-wrap:anywhere}
+.bank-return-panel .workflow-columns{align-items:start}
+.bank-return-panel .proc-price{flex-wrap:wrap}
+@media(max-width:720px){.bank-return-panel .workflow-columns{grid-template-columns:minmax(0,1fr)}.bank-return-list{max-height:none}}

@@ -354,11 +354,20 @@ def payable_aging(request):
             if note.status == "approved" and note.journal and note.journal.entry_date <= cutoff
             for line in note.lines.all()
         ), ZERO)
-        paid = models.SupplierPaymentAllocation.objects.filter(
-            invoice=invoice, plan__status="settled",
+        original_payments = models.SupplierPaymentAllocation.objects.filter(
+            invoice=invoice, plan__status__in=("settled", "reversed"),
             plan__reconciliations__status="confirmed",
             plan__reconciliations__posting_date__lte=cutoff
         ).aggregate(total=Sum("amount"))["total"] or ZERO
+        returned = models.SupplierPaymentAllocation.objects.filter(
+            invoice=invoice,
+            plan__reconciliations__status="confirmed",
+            plan__reconciliations__bank_reversals__status="confirmed",
+            plan__reconciliations__bank_reversals__posting_date__lte=cutoff
+        ).aggregate(total=Sum("amount"))["total"] or ZERO
+        paid = original_payments - returned
+        if paid < ZERO:
+            raise ValidationError({"ledger": "Detected bank credit reversal greater than original posted settlement."})
         net = gross - credits - paid
         if net < ZERO:
             raise ValidationError({"ledger": "Detected over-crediting or overpayment; AP reconciliation is required."})
@@ -379,11 +388,13 @@ def payable_aging(request):
             "due_date": invoice.due_date.isoformat(), "days_overdue": age,
             "gross_amount": f"{gross:.2f}", "posted_credits": f"{credits:.2f}",
             "reconciled_payments": f"{paid:.2f}",
+            "historical_bank_payments": f"{original_payments:.2f}",
+            "bank_returns": f"{returned:.2f}",
             "unpaid_balance": f"{net:.2f}", "age_bucket": bucket,
         })
     return Response({
         "organisation": integer(request.query_params.get("organisation"), "organisation"),
-        "as_of": cutoff.isoformat(),  "basis": "posted_supplier_ap_less_posted_credits_and_manually_reconciled_payments",
+        "as_of": cutoff.isoformat(),   "basis": "posted_AP_less_credits_and_manual_bank_payments_plus_confirmed_bank_returns",
         "currency": "GHS",  # code for integrations; UI uses ₵
         "invoices": rows,
         "totals": {**{key: f"{value:.2f}" for key, value in summary.items()},
