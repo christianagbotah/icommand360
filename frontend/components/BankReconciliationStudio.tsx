@@ -4,6 +4,7 @@ import {BadgeCheck,Banknote,CheckCircle2,ChevronRight,ClipboardCheck,FileCheck2,
 import BankReturnsStudio from "./BankReturnsStudio";
 import BankFeesStudio from "./BankFeesStudio";
 import BankFeeRefundsStudio from "./BankFeeRefundsStudio";
+import BankExceptionDashboard from "./BankExceptionDashboard";
 
 type Branch={id:number;name:string;status:string};
 type Account={id:number;code:string;name:string;type:string;active:boolean;posting_allowed:boolean};
@@ -125,6 +126,7 @@ export default function BankReconciliationStudio({organisationId,branchId,branch
     </div>
     {error&&<div className="form-error workflow-note"><TriangleAlert size={16}/>{error}</div>}
     {success&&<div className="studio-success workflow-note"><CheckCircle2 size={16}/>{success}</div>}
+    <BankExceptionDashboard organisationId={organisationId} branchId={branchId} bankAccounts={accounts}/>
     <div className="workflow-columns">
       <section className="panel workflow-panel">
         <div className="workflow-panel-top"><h3><FileUp size={18}/> Import bank-export evidence</h3><span>PRIVATE ORIGINAL CSV</span></div>

@@ -184,3 +184,9 @@ See `docs/architecture.md`, `docs/branch-operations.md`, `docs/branch-workflows.
 - Independently reviewed partial or full reimbursements require a **separate bank statement credit** identifying the exact original posted charge, original bank asset and company branch.
 - An audited journal **debits bank asset / credits original bank-charge expense**, keeping source journal untouched. Multiple distinct partial credits cannot exceed original bank fee and never alter supplier AP.
 - Separate HQ reviewer, AES-GCM evidence revalidation, row locks, idempotent posting, bank credit claim exclusivity and generic reversal prevention. See `docs/supplier-bank-fee-refunds.md`. No live bank authentication.
+
+### Read-only bank evidence coverage and exception intelligence
+
+- The **Bank reconciliation** finance workspace includes a new source-to-GL coverage dashboard for manually imported bank transactions. It distinguishes source-linked supplier payments, supplier bank returns, bank fees and fee refunds as **posted**, **pending**, **unclassified**, **integrity alert** or **claim conflict**, with aged unclassified rows prioritized after seven calendar days.
+- Each original AES-256-GCM statement is cryptographically checked and cross-validated with **every imported transaction**; confirmed workflows must have matching posted cash journal amounts, dates and direction. The dashboard is read-only and does not alter bank entries, original supplier liabilities or AP.
+- Tenant/branch finance RBAC, date/status/account filters, immutable source provenance, report totals independent of pagination, and spreadsheet-safe CSV exports are available. **Unclassified does not mean fraudulent.** Imported data remains manually uploaded and bank authenticity/statement completeness are **not** proven. See `docs/bank-exception-queue.md`.

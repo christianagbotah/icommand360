@@ -1,6 +1,6 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
-from . import views, branding_views, branch_reports, transfer_views, invitation_views, access_management, finance_views, ledger_views, procurement_views, credit_views, closure_views, payment_plan_views, bank_views, bank_reversal_views, bank_fee_views, bank_fee_refund_views
+from . import views, branding_views, branch_reports, transfer_views, invitation_views, access_management, finance_views, ledger_views, procurement_views, credit_views, closure_views, payment_plan_views, bank_views, bank_reversal_views, bank_fee_views, bank_fee_refund_views, bank_exception_views
 
 router = DefaultRouter()
 for prefix, viewset in [
@@ -28,6 +28,7 @@ urlpatterns = [
     path("supplier-payment-plans/<int:pk>/decision/", payment_plan_views.payment_plan_decision),
     path("bank-statement-imports/", bank_views.statement_imports),
     path("bank-statement-entries/", bank_views.statement_entries),
+    path("bank-reconciliation-exceptions/", bank_exception_views.bank_reconciliation_exceptions),
     path("supplier-payment-reconciliations/", bank_views.reconciliations),
     path("supplier-payment-reconciliations/<int:pk>/decision/", bank_views.reconciliation_decision),
     path("supplier-bank-reversals/", bank_reversal_views.bank_reversals),

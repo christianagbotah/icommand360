@@ -191,3 +191,12 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Dedicated read-only audit registry, posted fee journal generic-reversal prevention, idempotent confirmations and database uniqueness for active/confirmed source bank debits.
 - [x] Independently reviewed original bank fee refunds (see `docs/supplier-bank-fee-refunds.md`).
 - [ ] Authenticated bank data, certified bank account ownership, disputed/over-large charges, tax treatments, cross-bank adjustment evidence and external key escrow.
+
+## Bank statement coverage and operational exception intelligence
+
+- [x] Read-only, tenant and branch-scoped bank import coverage across supplier payouts, returned transfers, bank charges and charge refunds.
+- [x] Separate posted, pending, unclassified, aged-unclassified, evidence-integrity alert and active-claim conflict states.
+- [x] Per-source AES-256-GCM file verification, all-row comparison and source-to-bank-cash-GL double-entry checks on every report.
+- [x] Exact filtered-period debit/credit aggregates, bank account breakdown, 100-row default pagination, and CSV exports with spreadsheet formula sanitization.
+- [x] Responsive bank reconciliation dashboard with filter controls and explicit *manual bank CSV—not bank-authenticated* disclaimers.
+- [ ] External bank transaction completeness assurance, certified statement-period gaps, bank balance tie-out, bank ownership validation and independent production treasury UAT.
