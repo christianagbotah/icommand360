@@ -40,3 +40,25 @@
 .sidebar::-webkit-scrollbar-track { background: #15263a; }
 .sidebar::-webkit-scrollbar-thumb { background: #419b94; border-radius: 999px; }
 .sidebar::-webkit-scrollbar-thumb:hover { background: #70bab1; }
+
+/* Field duty self-service: readable and thumb-friendly on phones. */
+.duty-attestation-hint{display:flex;align-items:center;gap:9px;margin:0 0 12px;color:#4c6b72;background:#edf7f6;padding:12px 14px;border:1px solid #d7eae7;border-radius:9px;font-size:12px;line-height:1.55}
+.duty-attestation-hint svg{flex-shrink:0;color:var(--teal)}
+.duty-success{display:flex;align-items:center;gap:8px;background:#e8f7ed;color:#176649;border:1px solid #c8e8d2;padding:11px 13px;font-size:12px;border-radius:8px;margin:0 0 12px}
+.duty-action-btn{display:inline-flex;align-items:center;justify-content:center;min-height:38px;min-width:94px;border-radius:8px;padding:9px 13px;background:var(--teal);border:1px solid var(--teal);color:#fff;font-weight:800;font-size:12px;white-space:nowrap}
+.duty-action-btn:hover:not(:disabled){background:var(--teal-dark)}
+.duty-action-btn:disabled{opacity:.6;cursor:wait}
+.duty-muted{color:#788997;font-size:11px;line-height:1.6}
+.duty-mobile-list{display:none}
+@media(max-width:700px){
+  .duty-panel .table-scroll{display:none}
+  .duty-mobile-list{display:flex;flex-direction:column;gap:12px;padding:14px}
+  .duty-mobile-card{background:#fff;border:1px solid #e2e9ec;border-radius:12px;padding:16px;box-shadow:0 4px 14px #1b344c08}
+  .duty-mobile-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+  .duty-mobile-head strong{font-size:14px;line-height:1.4;color:#263d4b;min-width:0}
+  .duty-mobile-times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px 10px;padding:16px 0}
+  .duty-mobile-times span{color:#576877;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+  .duty-mobile-times strong{display:block;color:#8c99a5;font-size:10px;text-transform:uppercase;letter-spacing:.6px;margin-bottom:3px}
+  .duty-mobile-card .duty-action-btn{width:100%;min-height:44px}
+  .duty-attestation-hint{font-size:11px}
+}

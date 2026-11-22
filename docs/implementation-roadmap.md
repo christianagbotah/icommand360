@@ -200,3 +200,13 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Exact filtered-period debit/credit aggregates, bank account breakdown, 100-row default pagination, and CSV exports with spreadsheet formula sanitization.
 - [x] Responsive bank reconciliation dashboard with filter controls and explicit *manual bank CSV—not bank-authenticated* disclaimers.
 - [ ] External bank transaction completeness assurance, certified statement-period gaps, bank balance tie-out, bank ownership validation and independent production treasury UAT.
+
+## Security officer self-service attendance (November 2026)
+
+- [x] Authenticated staff can view their own assigned duty roster and self-report check-in or check-out using a server-generated timestamp.
+- [x] Check-in opens 60 minutes before the assigned shift, closes at scheduled end, and marks arrivals more than 15 minutes late.
+- [x] Check-out is allowed after a recorded check-in, until 12 hours after scheduled duty end. Repeated or invalid actions are rejected rather than rewriting original timestamps.
+- [x] Own-assignment permissions and current branch/company grants are rechecked inside a transaction; separate officers cannot change each other's attendance. Audit events preserve original action type and timestamp.
+- [x] Mobile-responsive duty cards and desktop check-in/out controls; human confirmation before submitting.
+- [ ] **Not yet implemented:** GPS-based post verification, guard tour QR/NFC check points, offline-first synchronization, supervisor corrections/approval of exceptions, biometric verification, geofencing, proof-of-presence, device integrity checks, abuse/rate limiting beyond existing API defaults.
+- The attendance action is **self-attested**, not proof of presence at a security post. This should not be used as the sole source for statutory payroll or disciplinary decisions.

@@ -152,7 +152,7 @@ const structure: Record<string, { title: string; description: string; columns: {
   },
   "my-shifts": {
     title: "My shifts", description: "Your personal duty roster and attendance",
-    columns:[{key:"site_name",title:"Assigned site"},{key:"starts_at",title:"Start"},{key:"ends_at",title:"End"},{key:"attendance",title:"Attendance"}],
+    columns:[{key:"site_name",title:"Assigned site"},{key:"starts_at",title:"Start"},{key:"ends_at",title:"End"},{key:"attendance",title:"Attendance"},{key:"check_in",title:"Checked in"},{key:"check_out",title:"Checked out"}],
   },
   "my-payslips": {
     title: "My payslips", description: "Your finalized payroll history",
@@ -184,12 +184,23 @@ function money(value: string | number) {
 function formatCell(val: unknown, key: string) {
   if (val === undefined || val === null || val === "") return "—";
   if (key === "monthly_value" || key === "total" || key === "net_pay" || key === "basic" || key === "allowances" || key === "deductions") return money(String(val));
-  if ((key === "starts_at" || key === "ends_at" || key === "occurred_at") && typeof val === "string") return new Date(val).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"});
+  if (["starts_at","ends_at","occurred_at","check_in","check_out"].includes(key) && typeof val === "string") return new Date(val).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"});
   if (key === "is_head_office") return val ? "Head office" : "Branch";
   if (key === "status" || key === "severity" || key === "attendance") return String(val).replaceAll("_"," ").replace(/^./,c=>c.toUpperCase());
   return String(val);
 }
 
+// UX availability is advisory; the API validates the server clock and assigned employee.
+function availableDutyAction(record:Item):"check-in"|"check-out"|null {
+  const start=Date.parse(String(record.starts_at||""));
+  const end=Date.parse(String(record.ends_at||""));
+  const now=Date.now();
+  if(!Number.isFinite(start)||!Number.isFinite(end))return null;
+  if(record.check_out)return null;
+  if(record.check_in)return now<=end+12*60*60*1000?"check-out":null;
+  if(String(record.attendance)==="absent")return null;
+  return now>=start-60*60*1000&&now<=end?"check-in":null;
+}
 function Brand({small=false}:{small?:boolean}) {
   return <div className="brand"><div className="brand-symbol"><ShieldHalf size={small?21:26} strokeWidth={1.8}/></div>
     <div className="brand-text"><strong>iCOMMAND<span>360</span></strong><small>SECURITY ENTERPRISE OS</small></div></div>;
@@ -300,6 +311,8 @@ export default function Home() {
   const [total,setTotal]=useState(0);
   const [search,setSearch]=useState("");
   const [loading,setLoading]=useState(false);
+  const [attendanceBusy,setAttendanceBusy]=useState<number|null>(null);
+  const [attendanceNotice,setAttendanceNotice]=useState("");
   const [error,setError]=useState("");
   const [modal,setModal]=useState<"add"|"edit"|null>(null);
   const [editing,setEditing]=useState<Item|null>(null);
@@ -367,6 +380,21 @@ export default function Home() {
   },[orgId,branchId,section,page]);
   useEffect(()=>{if(person)load()},[person,load]);
   useEffect(()=>{setPage(1);setSearch("");setItems([]);setOverview(null)},[section,orgId,branchId]);
+
+  const selfDutyAction=async(record:Item)=>{
+    const action=availableDutyAction(record);
+    const id=Number(record.id);
+    if(!action||!Number.isInteger(id)||attendanceBusy!==null)return;
+    const verb=action==="check-in"?"check in":"check out";
+    if(!window.confirm(`Confirm you want to ${verb} for ${String(record.site_name||"your assigned site")}? This is a self-reported attendance record, not location or biometric verification.`))return;
+    setAttendanceBusy(id);setAttendanceNotice("");setError("");
+    try{
+      await api(`/my-shifts/${id}/${action}/`,{method:"POST",body:"{}"});
+      setAttendanceNotice(`Duty ${action==="check-in"?"check-in":"check-out"} recorded. Your supervisor can review the timestamp.`);
+      await load();
+    }catch(e){setError(e instanceof Error?e.message:"Unable to record attendance");}
+    finally{setAttendanceBusy(null);}
+  };
 
   const canEdit=useMemo(()=>{
     if(!person)return false;
@@ -620,11 +648,19 @@ export default function Home() {
           <span className="result-count">{total.toLocaleString()} record{total===1?"":"s"}</span>
         </div>
         {error&&<div className="inline-error"><AlertCircle size={17}/>{error}</div>}
-        <section className="panel records-panel">
-          <div className="table-scroll"><table><thead><tr>{(config?.columns||[]).map(c=><th key={c.key}>{c.title}</th>)}{canEdit&&config?.fields&&<th className="action-header">Action</th>}</tr></thead>
+        {section==="my-shifts"&&<p className="duty-attestation-hint"><ShieldCheck size={16}/> Duty check-in/out records your personal declaration and the server timestamp. It does not independently verify your location.</p>}
+        {attendanceNotice&&section==="my-shifts"&&<div className="duty-success"><Check size={16}/>{attendanceNotice}</div>}
+        <section className={`panel records-panel ${section==="my-shifts"?"duty-panel":""}`}>
+          {section==="my-shifts"&&<div className="duty-mobile-list">{!loading&&visible.map(record=><article className="duty-mobile-card" key={String(record.id)}>
+            <div className="duty-mobile-head"><strong>{String(record.site_name||"Assigned post")}</strong><StatusTag value={String(record.attendance||"scheduled")}/></div>
+            <div className="duty-mobile-times"><span><strong>Starts</strong>{formatCell(record.starts_at,"starts_at")}</span><span><strong>Ends</strong>{formatCell(record.ends_at,"ends_at")}</span><span><strong>Checked in</strong>{formatCell(record.check_in,"check_in")}</span><span><strong>Checked out</strong>{formatCell(record.check_out,"check_out")}</span></div>
+            {availableDutyAction(record)?<button className="duty-action-btn" type="button" disabled={attendanceBusy!==null} onClick={()=>selfDutyAction(record)}>{attendanceBusy===Number(record.id)?"Recording…":availableDutyAction(record)==="check-in"?"Check in to duty":"Check out of duty"}</button>:
+              <span className="duty-muted">{record.check_out?"Duty completed":record.check_in?"Checkout not available; contact supervisor":"Check-in available from 60 minutes before your shift"}</span>}
+          </article>)}</div>}
+          <div className="table-scroll"><table><thead><tr>{(config?.columns||[]).map(c=><th key={c.key}>{c.title}</th>)}{section==="my-shifts"&&<th>Duty action</th>}{canEdit&&config?.fields&&<th className="action-header">Action</th>}</tr></thead>
             <tbody>{!loading&&visible.map((record,index)=><tr key={String(record.id||index)}>{(config?.columns||[]).map(c=><td key={c.key}>
               {c.key==="status"||c.key==="severity"||c.key==="attendance"?<StatusTag value={String(record[c.key]||"unknown")}/>:c.key==="name"||c.key==="full_name"||c.key==="title"?<strong>{formatCell(record[c.key],c.key)}</strong>:formatCell(record[c.key],c.key)}
-            </td>)}{canEdit&&config?.fields&&<td className="actions-cell">{section==="clients"&&<button className="table-action account-action" onClick={()=>inspect("client",Number(record.id))}>Account <ArrowRight size={14}/></button>}<button className="table-action" onClick={()=>openEditor(record)}>Edit <ArrowRight size={14}/></button></td>}</tr>)}</tbody></table></div>
+            </td>)}{section==="my-shifts"&&<td>{availableDutyAction(record)?<button className="duty-action-btn" type="button" disabled={attendanceBusy!==null} onClick={()=>selfDutyAction(record)}>{attendanceBusy===Number(record.id)?"Recording…":availableDutyAction(record)==="check-in"?"Check in":"Check out"}</button>:<span className="duty-muted">{record.check_out?"Completed":record.check_in?"Contact supervisor":"Outside window"}</span>}</td>}{canEdit&&config?.fields&&<td className="actions-cell">{section==="clients"&&<button className="table-action account-action" onClick={()=>inspect("client",Number(record.id))}>Account <ArrowRight size={14}/></button>}<button className="table-action" onClick={()=>openEditor(record)}>Edit <ArrowRight size={14}/></button></td>}</tr>)}</tbody></table></div>
           {loading?<div className="section-empty"><RefreshCw className="spin" size={25}/><strong>Retrieving records…</strong></div>:
           !visible.length?<div className="section-empty empty-table"><ClipboardList size={29}/><strong>{search?"No matching records":"No records yet"}</strong>
             <span>{search?"Try another search term.":"Records will appear here when they are created. Your system does not use fictional operational data."}</span>
