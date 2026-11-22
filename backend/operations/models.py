@@ -454,3 +454,4 @@ from .bank_models import BankStatementImport, BankStatementEntry, SupplierPaymen
 from .bank_reversal_models import SupplierBankReversal, SupplierBankReturnAllocation  # noqa: E402
 from .bank_fee_models import SupplierBankFee  # noqa: E402
 from .bank_fee_refund_models import SupplierBankFeeRefund  # noqa: E402
+from .patrol_models import PatrolRoute, PatrolCheckpoint, PatrolRound, PatrolVisit  # noqa: E402

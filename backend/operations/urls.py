@@ -1,6 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from . import attendance_views
+from . import patrol_views
 from . import views, branding_views, branch_reports, transfer_views, invitation_views, access_management, finance_views, ledger_views, procurement_views, credit_views, closure_views, payment_plan_views, bank_views, bank_reversal_views, bank_fee_views, bank_fee_refund_views, bank_exception_views
 
 router = DefaultRouter()
@@ -22,6 +23,14 @@ for prefix, viewset in [
     router.register(prefix, viewset, basename=prefix)
 
 urlpatterns = [
+    path("patrol/routes/", patrol_views.routes),
+    path("patrol/routes/<int:route_id>/checkpoints/", patrol_views.create_checkpoint),
+    path("patrol/routes/<int:route_id>/checkpoints/<int:checkpoint_id>/rotate/", patrol_views.rotate_checkpoint),
+    path("patrol/rounds/", patrol_views.rounds),
+    path("patrol/my-rounds/", patrol_views.my_rounds),
+    path("patrol/rounds/<int:round_id>/start/", patrol_views.start_round),
+    path("patrol/rounds/<int:round_id>/checkpoints/<int:checkpoint_id>/verify/", patrol_views.verify_checkpoint),
+    path("patrol/rounds/<int:round_id>/finish/", patrol_views.finish_round),
     path("my-shifts/<int:assignment_id>/<str:action>/", attendance_views.self_service_attendance),
     path("supplier-credits/", credit_views.credit_notes),
     path("supplier-credits/<int:pk>/decision/", credit_views.credit_decision),

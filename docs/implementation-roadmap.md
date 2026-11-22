@@ -210,3 +210,14 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Mobile-responsive duty cards and desktop check-in/out controls; human confirmation before submitting.
 - [ ] **Not yet implemented:** GPS-based post verification, guard tour QR/NFC check points, offline-first synchronization, supervisor corrections/approval of exceptions, biometric verification, geofencing, proof-of-presence, device integrity checks, abuse/rate limiting beyond existing API defaults.
 - The attendance action is **self-attested**, not proof of presence at a security post. This should not be used as the sole source for statutory payroll or disciplinary decisions.
+
+## Branch patrol planning and checkpoint inspection — initial deployment (2026-11-22)
+
+- [x] Separate per-company/per-branch patrol routes, attached to a security site; ordered checkpoint registration with server-generated random 12-character hex code.
+- [x] Checkpoint codes stored with Django password hashing and shown only at issuance or explicit manager rotation; old codes invalidated on rotation. Codes and hashes are never in normal GET responses or audit logs.
+- [x] Branch operations and supervisors can schedule time-windowed patrols only for active, login-enabled, suitably granted, site-deployed guards or field supervisors.
+- [x] Officer-only assigned patrol start, ordered checkpoint code entry, exception notes and completion with server-side time-window checks and audit events.
+- [x] Duplicate checkpoint/completion prevention, database row locks, 30 attempts per hour per authenticated user for checkpoint entry, rejected-code audit, and cross-company/branch/officer authorization tests.
+- [x] Mobile-first patrol cards, operational progress, supervisor exception visibility and issued-code copying. Management filters stay confined to authorized company/branch.
+- [ ] **Not yet built:** camera-based QR/NFC scanning, geofenced/GPS or independent physical presence attestation, officer offline capture/sync, missed-round escalations, automatic control-room alerts, photographic evidence, signed immutable field observations, exception acknowledgment and shift-to-patrol SLAs.
+- **Limit:** A correct static checkpoint code demonstrates knowledge of a label. It can be copied and shared; it is not reliable proof the guard was physically at the post. Do not use it alone for regulatory compliance, disciplinary actions or payroll.

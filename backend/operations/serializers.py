@@ -55,11 +55,14 @@ class ContractSerializer(serializers.ModelSerializer):
 
 class EmployeeSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(read_only=True)
+    has_login = serializers.SerializerMethodField()
+    def get_has_login(self, obj):
+        return bool(obj.user_id and obj.user.is_active)
     region_name = serializers.CharField(source="region.name", read_only=True)
     branch_name = serializers.CharField(source="branch.name", read_only=True)
     class Meta:
         model = models.Employee
-        fields = ["id", "organisation", "branch", "branch_name", "employee_number", "first_name", "last_name", "full_name", "email", "phone",
+        fields = ["id", "organisation", "branch", "branch_name", "employee_number", "first_name", "last_name", "full_name", "has_login", "email", "phone",
                   "role", "region", "region_name", "supervisor", "employed_on", "status"]
         read_only_fields = ["id", "full_name", "region_name"]
 
