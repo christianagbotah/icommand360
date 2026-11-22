@@ -197,9 +197,28 @@ function Brand({small=false}:{small?:boolean}) {
 function Login({onSuccess}:{onSuccess:()=>Promise<void>}) {
   const [username,setUsername]=useState("");const [password,setPassword]=useState("");
   const [busy,setBusy]=useState(false);const [error,setError]=useState("");
+  const [demoAccounts,setDemoAccounts]=useState<{username:string;label:string}[]>([]);
+  const [selectedDemo,setSelectedDemo]=useState("");
+  useEffect(()=>{
+    let active=true;
+    api<{accounts:{username:string;label:string}[]}>("/auth/demo-accounts/")
+      .then(response=>{if(active)setDemoAccounts(response.accounts);})
+      .catch(()=>{if(active)setDemoAccounts([]);});
+    return ()=>{active=false};
+  },[]);
   const submit=async (e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");
     try {await fetch(`${apiBase}/auth/csrf/`,{credentials:"same-origin"});await api("/auth/login/",{method:"POST",body:JSON.stringify({username,password})});await onSuccess();}
     catch(e){setError(e instanceof Error?e.message:"Sign-in failed");}finally{setBusy(false);}
+  };
+  const enterDemo=async ()=>{
+    if(!selectedDemo || busy)return;
+    setBusy(true);setError("");
+    try {
+      await fetch(`${apiBase}/auth/csrf/`,{credentials:"same-origin",cache:"no-store"});
+      await api("/auth/demo-login/",{method:"POST",body:JSON.stringify({username:selectedDemo})});
+      await onSuccess();
+    }catch(e){setError(e instanceof Error?e.message:"Demo sign-in failed");}
+    finally{setBusy(false);}
   };
   return <main className="login-screen">
     <section className="login-story"><div className="login-story-inner"><Brand/><div className="story-main">
@@ -213,6 +232,18 @@ function Login({onSuccess}:{onSuccess:()=>Promise<void>}) {
     <section className="login-form-side"><div className="mobile-brand"><Brand small/></div><div className="login-panel">
       <div className="login-badge"><LockKeyhole size={16}/> AUTHORIZED PERSONNEL ONLY</div>
       <h2>Welcome back</h2><p className="muted">Sign in to your secure operations workspace.</p>
+      {demoAccounts.length>0&&<section className="demo-login" aria-label="Explore demonstration accounts">
+        <div className="demo-login-heading"><span><ShieldCheck size={17}/> Explore the demo</span><span className="demo-status">SAMPLE DATA</span></div>
+        <p>Choose a role to explore iCommand360 instantly. No password required; demonstration records only.</p>
+        <label htmlFor="demo-persona">Demo user</label>
+        <select id="demo-persona" value={selectedDemo} onChange={e=>setSelectedDemo(e.target.value)} disabled={busy}>
+          <option value="">Select a demo role...</option>
+          {demoAccounts.map(account=><option key={account.username} value={account.username}>{account.label}</option>)}
+        </select>
+        <button className="demo-launch" type="button" onClick={enterDemo} disabled={!selectedDemo||busy}>
+          {busy?"Opening workspace…":"Explore selected role"}<ArrowRight size={16}/>
+        </button>
+      </section>}
       <form onSubmit={submit}><label>Username<input autoComplete="username" required value={username} onChange={e=>setUsername(e.target.value)} placeholder="Your username"/></label>
         <label>Password<input autoComplete="current-password" type="password" required value={password} onChange={e=>setPassword(e.target.value)} placeholder="Enter your password"/></label>
         {error&&<div className="form-error"><CircleAlert size={17}/>{error}</div>}
