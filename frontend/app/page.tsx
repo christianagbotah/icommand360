@@ -10,6 +10,7 @@ import BranchAccessStudio from "../components/BranchAccessStudio";
 import LedgerStudio from "../components/LedgerStudio";
 import ProcurementStudio from "../components/ProcurementStudio";
 import PatrolStudio from "../components/PatrolStudio";
+import ControlRoomStudio from "../components/ControlRoomStudio";
 import type { Branding } from "../components/WebsiteCanvas";
 import type { CSSProperties } from "react";
 import {
@@ -17,7 +18,7 @@ import {
   Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, Command,
   CreditCard, FileCheck2, FileClock, FileText, Fingerprint, Globe2, HardHat, LayoutDashboard, BookOpen, ShoppingCart,
   LockKeyhole, LogOut, MapPin, Menu, MoreHorizontal, Palette, Plus, RefreshCw, Search, Shield,
-  ShieldCheck, ShieldHalf, Siren, Users, Wallet, X, type LucideIcon
+  ShieldCheck, ShieldHalf, Siren, Radio, Users, Wallet, X, type LucideIcon
 } from "lucide-react";
 
 type Item = Record<string, unknown>;
@@ -46,6 +47,7 @@ const nav: Nav[] = [
   { id: "deployments", label: "Deployments", icon: HardHat, group: "PEOPLE" },
   { id: "shifts", label: "Shift planning", icon: CalendarClock, group: "PEOPLE" },
   { id: "patrol", label: "Patrols & checkpoints", icon: ClipboardList, group: "OPERATIONS" },
+  { id: "control-room", label: "Control room command", icon: Radio, group: "COMMAND" },
   { id: "clients", label: "Clients", icon: Building2, group: "OPERATIONS" },
   { id: "sites", label: "Security sites", icon: MapPin, group: "OPERATIONS" },
   { id: "contracts", label: "Contracts", icon: FileCheck2, group: "OPERATIONS" },
@@ -365,7 +367,7 @@ export default function Home() {
 
 
   const load=useCallback(async()=>{
-    if(["appearance","workflows","finances","access","ledger","procurement","patrol"].includes(section))return;
+    if(["appearance","workflows","finances","access","ledger","procurement","patrol","control-room"].includes(section))return;
     if(!orgId && section!=="my-shifts" && section!=="my-payslips")return;
     setLoading(true);setError("");
     try{
@@ -465,8 +467,8 @@ export default function Home() {
 
   if(booting)return <div className="loading-screen"><Brand/><span className="loading-pulse"/><p>Connecting to secure workspace…</p></div>;
   if(!person)return <Login onSuccess={bootstrap}/>;
-  const title=section==="overview"?"Command overview":section==="appearance"?"Brand & website studio":section==="workflows"?"Staff mobility & branch access":section==="finances"?"Operating budgets & expenses":section==="access"?"Branch user permissions":section==="ledger"?"General ledger & financial reports":section==="procurement"?"Purchasing & supplier payables":section==="patrol"?"Patrol command & checkpoints":structure[section]?.title||"Operations";
-  const desc=section==="overview"?"Your enterprise at a glance. Every site, every shift, every decision.":section==="appearance"?"Your company identity, application colors and website design — managed in one place.":section==="workflows"?"Secure cross-branch transfer requests, independent HQ approvals and manager onboarding.":section==="finances"?"Allocate monthly spending limits, approve branch expenses and record external settlements.":section==="access"?"Manage roles of existing company accounts with audited head-office permission changes.":section==="ledger"?"Balanced journals, monthly period controls, trial balances, and independent branch results.":section==="procurement"?"Supplier management, independent purchase approvals, delivery verification, invoice matching and controlled accounts payable.":section==="patrol"?"Create checkpoint routes, schedule patrols, and review verified site-code submissions by assigned officers.":structure[section]?.description;
+  const title=section==="overview"?"Command overview":section==="appearance"?"Brand & website studio":section==="workflows"?"Staff mobility & branch access":section==="finances"?"Operating budgets & expenses":section==="access"?"Branch user permissions":section==="ledger"?"General ledger & financial reports":section==="procurement"?"Purchasing & supplier payables":section==="patrol"?"Patrol command & checkpoints":section==="control-room"?"Security control room":structure[section]?.title||"Operations";
+  const desc=section==="overview"?"Your enterprise at a glance. Every site, every shift, every decision.":section==="appearance"?"Your company identity, application colors and website design — managed in one place.":section==="workflows"?"Secure cross-branch transfer requests, independent HQ approvals and manager onboarding.":section==="finances"?"Allocate monthly spending limits, approve branch expenses and record external settlements.":section==="access"?"Manage roles of existing company accounts with audited head-office permission changes.":section==="ledger"?"Balanced journals, monthly period controls, trial balances, and independent branch results.":section==="procurement"?"Supplier management, independent purchase approvals, delivery verification, invoice matching and controlled accounts payable.":section==="patrol"?"Create checkpoint routes, schedule patrols, and review verified site-code submissions by assigned officers.":section==="control-room"?"Track incident intake, responsible responders, operational updates and explicit control-room handovers.":structure[section]?.description;
   const config=structure[section];
   const visible=items.filter(row=>Object.values(row).some(value=>typeof value==="string"&&value.toLowerCase().includes(search.toLowerCase())));
   const currentOrg=organisations.find(o=>o.id===orgId);
@@ -491,6 +493,11 @@ export default function Home() {
       ["admin","executive","finance","operations"].includes(r));
     if(n.id==="appearance")return canAppearanceEdit;
     if(n.id==="branches"||n.id==="regions")return managementRoles.some(r=>["admin","executive","operations","hr","finance"].includes(r));
+    if(n.id==="control-room")return person.is_superuser||person.grants.some(g=>
+      g.organisation_id===orgId &&
+      ["admin","executive","operations","supervisor"].includes(g.role) &&
+      !g.region_id && !g.site_id && !g.client_id &&
+      (!g.branch_id || g.branch_id===branchId));
     if(n.id==="my-shifts"||n.id==="my-payslips"||n.id==="patrol")return true;
     if(fullAccess)return true;
     if(n.id==="overview")return ["finance","operations","hr"].some(hasManagementRole);
@@ -554,7 +561,9 @@ export default function Home() {
         </section>
         {!orgId&&!section.startsWith("my-")?<section className="empty-state welcome-empty"><Building2 size={35}/><h3>Set up your first organization</h3>
           <p>Ask the system administrator to create the organization and assign you an access grant. No company data is loaded by default.</p></section>:
-        section==="patrol" && orgId?
+        section==="control-room" && orgId?
+          <ControlRoomStudio orgId={orgId} branchId={branchId}/>
+        :section==="patrol" && orgId?
           <PatrolStudio orgId={orgId} branchId={branchId}
             canManage={person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&
               ["admin","executive","operations","supervisor"].includes(g.role) &&

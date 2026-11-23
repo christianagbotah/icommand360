@@ -1,0 +1,270 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlertCircle, ArrowRight, CheckCircle2, ClipboardCheck, Clock3,
+  FileWarning, Headset, MapPin, RefreshCw, Radio, ShieldCheck, UserRoundCheck,
+} from "lucide-react";
+
+type Action = "acknowledge"|"assign"|"start_response"|"contain"|"close"|"note";
+type Stage = "queued"|"acknowledged"|"assigned"|"responding"|"contained"|"closed";
+type IncidentCandidate = {
+  id:number; reference:string; title:string; severity:string;
+  site_name:string; branch:number; branch_name:string;
+};
+type Responder = {id:number; name:string; role:string};
+type CaseEvent = {
+  id:number; action:string; actor:string; note:string;
+  recorded_at:string; assigned_to:number|null; assigned_name:string|null;
+};
+type CommandCase = {
+  id:number; incident_id:number; reference:string; title:string;
+  severity:string; incident_status:string; organisation:number;
+  branch:number; branch_name:string; site_name:string;
+  state:Stage; assigned_to:number|null; assigned_name:string|null;
+  opened_at:string; acknowledged_at:string|null; responding_at:string|null;
+  contained_at:string|null; closed_at:string|null; events:CaseEvent[];
+};
+
+const root="/api/v1/control-room/";
+const nextAction:Partial<Record<Stage,{action:Action;label:string}>>={
+  queued:{action:"acknowledge",label:"Acknowledge"},
+  acknowledged:{action:"assign",label:"Assign responder"},
+  assigned:{action:"start_response",label:"Start response"},
+  responding:{action:"contain",label:"Mark contained"},
+  contained:{action:"close",label:"Close response"},
+};
+const stageNames:Record<Stage,string>={
+  queued:"Awaiting response", acknowledged:"Acknowledged",
+  assigned:"Officer assigned", responding:"Response underway",
+  contained:"Situation contained", closed:"Control-room closed",
+};
+function cookie(){
+  if(typeof document==="undefined")return "";
+  const match=document.cookie.match(/(?:^|; )csrftoken=([^;]*)/);
+  return match?decodeURIComponent(match[1]):"";
+}
+async function read<T>(url:string, init:RequestInit={}):Promise<T>{
+  const r=await fetch(url,{
+    cache:"no-store",credentials:"same-origin",...init,
+    headers:{"Content-Type":"application/json",
+      ...(init.body?{"X-CSRFToken":cookie()}:{}),
+      ...init.headers},
+  });
+  let data:Record<string,unknown>={};
+  try{data=await r.json() as Record<string,unknown>}catch{}
+  if(!r.ok)throw new Error(
+    typeof data.detail==="string"?data.detail:
+    Object.entries(data).map(([k,v])=>`${k}: ${String(v)}`).join(" · ")||
+      `Request failed (${r.status})`
+  );
+  return data as T;
+}
+function date(value:string|null){
+  if(!value)return "—";
+  return new Date(value).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"});
+}
+
+export default function ControlRoomStudio({orgId,branchId}:{
+  orgId:number;branchId:number|null;
+}){
+  const [cases,setCases]=useState<CommandCase[]>([]);
+  const [candidates,setCandidates]=useState<IncidentCandidate[]>([]);
+  const [responders,setResponders]=useState<Responder[]>([]);
+  const [showAll,setShowAll]=useState(false);
+  const [incidentId,setIncidentId]=useState("");
+  const [intakeNote,setIntakeNote]=useState("");
+  const [actionTarget,setActionTarget]=useState<{id:number;action:Action}|null>(null);
+  const [actionNote,setActionNote]=useState("");
+  const [responderId,setResponderId]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const [refreshed,setRefreshed]=useState("");
+
+  const refresh=useCallback(async()=>{
+    setLoading(true);setError("");
+    const params=new URLSearchParams({organisation:String(orgId),status:showAll?"all":"active"});
+    const candidatesParams=new URLSearchParams({organisation:String(orgId)});
+    if(branchId){params.set("branch",String(branchId));candidatesParams.set("branch",String(branchId))}
+    try{
+      const [caseResult,candidateResult]=await Promise.all([
+        read<{results:CommandCase[];as_of:string}>(root+"cases/?"+params),
+        read<{results:IncidentCandidate[]}>(root+"candidates/?"+candidatesParams),
+      ]);
+      setCases(caseResult.results);setCandidates(candidateResult.results);
+      setRefreshed(caseResult.as_of);
+    }catch(e){setError(e instanceof Error?e.message:"Control-room records unavailable.")}
+    finally{setLoading(false)}
+  },[orgId,branchId,showAll]);
+  useEffect(()=>{void refresh()},[refresh]);
+
+  const counts=useMemo(()=>({
+    queued:cases.filter(x=>x.state==="queued").length,
+    active:cases.filter(x=>x.state!=="closed").length,
+    responding:cases.filter(x=>x.state==="responding").length,
+  }),[cases]);
+
+  async function openCase(e:React.FormEvent){
+    e.preventDefault();
+    if(busy||!incidentId||intakeNote.trim().length<10)return;
+    if(!window.confirm("Open a control-room case for this recorded incident? No external dispatch will occur."))return;
+    setBusy(true);setError("");setNotice("");
+    try{
+      await read(root+"cases/",{
+        method:"POST",body:JSON.stringify({
+          incident:Number(incidentId),note:intakeNote.trim(),
+        }),
+      });
+      setIntakeNote("");setIncidentId("");
+      setNotice("Incident accepted into the digital control-room queue.");
+      await refresh();
+    }catch(e){setError(e instanceof Error?e.message:"Unable to open case.")}
+    finally{setBusy(false)}
+  }
+
+  async function prepare(caseItem:CommandCase, action:Action){
+    setActionTarget({id:caseItem.id,action});
+    setActionNote("");setResponderId("");setResponders([]);setError("");
+    if(action==="assign"){
+      try{
+        const result=await read<{results:Responder[]}>(root+
+          `responders/?organisation=${caseItem.organisation}&branch=${caseItem.branch}`);
+        setResponders(result.results);
+      }catch(e){setError(e instanceof Error?e.message:"Cannot load available responders.");}
+    }
+  }
+
+  async function act(e:React.FormEvent){
+    e.preventDefault();
+    if(!actionTarget||busy||actionNote.trim().length<10)return;
+    if(actionTarget.action==="assign"&&!responderId)return;
+    if(actionTarget.action==="start_response"&&!window.confirm(
+      "Record that internal response has begun? This is not an emergency-service dispatch."
+    ))return;
+    if(actionTarget.action==="close"&&!window.confirm(
+      "Close this control-room case? The original incident remains open until independently resolved."
+    ))return;
+    setBusy(true);setError("");setNotice("");
+    try{
+      await read(root+`cases/${actionTarget.id}/action/`,{
+        method:"POST",
+        body:JSON.stringify({
+          action:actionTarget.action,note:actionNote.trim(),
+          ...(actionTarget.action==="assign"?{assigned_to:Number(responderId)}:{}),
+        }),
+      });
+      setNotice("Response action recorded with timestamp and audit history.");
+      setActionTarget(null);setActionNote("");setResponderId("");
+      await refresh();
+    }catch(err){setError(err instanceof Error?err.message:"Response action could not be saved.")}
+    finally{setBusy(false)}
+  }
+
+  return <section className="command-room">
+    <div className="command-room-hero">
+      <span className="command-room-icon"><Headset size={25}/></span>
+      <div><strong>Security control room</strong><p>Coordinate incident response across your authorized branches and sites.</p></div>
+      <span className="command-room-classification">INTERNAL OPERATIONS</span>
+    </div>
+    <p className="command-room-warning"><Radio size={16}/>
+      Recording an assignment or response does not send an SMS, place a call, or dispatch emergency services.
+      Control-room closure does not automatically resolve the original incident.
+    </p>
+    <div className="command-room-stats">
+      <div><span>Open coordination cases</span><strong>{counts.active}</strong></div>
+      <div><span>Awaiting acknowledgement</span><strong>{counts.queued}</strong></div>
+      <div><span>Response underway</span><strong>{counts.responding}</strong></div>
+    </div>
+    <div className="command-room-grid">
+      <form className="command-room-intake" onSubmit={e=>void openCase(e)}>
+        <h3><FileWarning size={17}/> Open response case</h3>
+        <p>Choose a previously logged, unresolved incident. One command case per incident.</p>
+        <label>Recorded security incident
+          <select required value={incidentId} onChange={e=>setIncidentId(e.target.value)}>
+            <option value="">Select an incident</option>
+            {candidates.map(item=><option value={item.id} key={item.id}>
+              {item.reference} · {item.title} · {item.site_name}
+            </option>)}
+          </select>
+        </label>
+        <label>Intake instructions and context
+          <textarea rows={3} required minLength={10} maxLength={1000}
+            placeholder="Record why this incident requires control-room coordination."
+            value={intakeNote} onChange={e=>setIntakeNote(e.target.value)}/>
+        </label>
+        <button type="submit" className="command-room-primary"
+          disabled={busy||!incidentId||intakeNote.trim().length<10}>
+          Open response case <ArrowRight size={16}/>
+        </button>
+        {!candidates.length&&<small>No eligible incidents in this selected branch. Log an incident or escalate a patrol exception first.</small>}
+      </form>
+      <div className="command-room-list">
+        <header className="command-room-list-head">
+          <div><h3>Response board</h3><p>Time-stamped actions and accountable handovers</p></div>
+          <div>
+            <select value={showAll?"all":"active"} aria-label="Case visibility" onChange={e=>setShowAll(e.target.value==="all")}>
+              <option value="active">Active</option><option value="all">All cases</option>
+            </select>
+            <button aria-label="Refresh control-room cases" onClick={()=>void refresh()} disabled={loading||busy}><RefreshCw size={17}/></button>
+          </div>
+        </header>
+        {error&&<div className="command-room-error"><AlertCircle size={16}/>{error}</div>}
+        {notice&&<div className="command-room-notice"><CheckCircle2 size={16}/>{notice}</div>}
+        {loading?<div className="command-room-empty"><RefreshCw size={18}/> Refreshing control-room cases…</div>:
+          !cases.length?<div className="command-room-empty"><ClipboardCheck size={22}/> No cases match this view.</div>:
+          cases.map(item=><article className="command-room-case" key={item.id}>
+            <div className="command-room-case-head">
+              <div><span className="command-room-ref">{item.reference} · {item.severity.toUpperCase()}</span>
+                <h4>{item.title}</h4>
+                <p><MapPin size={13}/>{item.site_name} · {item.branch_name}</p>
+              </div>
+              <span className={`command-room-status ${item.state}`}>{stageNames[item.state]}</span>
+            </div>
+            <div className="command-room-detail">
+              <span><Clock3 size={14}/> Opened {date(item.opened_at)}</span>
+              <span><UserRoundCheck size={14}/> {item.assigned_name||"No responder assigned"}</span>
+            </div>
+            {item.state!=="closed"&&<div className="command-room-actions">
+              {nextAction[item.state]&&<button onClick={()=>void prepare(item,nextAction[item.state]!.action)}
+                disabled={busy} className="command-room-primary">
+                {nextAction[item.state]!.label} <ArrowRight size={15}/></button>}
+              <button className="command-room-secondary" disabled={busy} onClick={()=>void prepare(item,"note")}>
+                Add coordination note
+              </button>
+            </div>}
+            {actionTarget?.id===item.id&&<form className="command-room-action-form" onSubmit={e=>void act(e)}>
+              <strong>{actionTarget.action==="note"?"Record coordination note":nextAction[item.state]?.label}</strong>
+              {actionTarget.action==="assign"&&<label>Choose responder
+                <select value={responderId} required onChange={e=>setResponderId(e.target.value)}>
+                  <option value="">Select control-room operator or supervisor</option>
+                  {responders.map(x=><option key={x.id} value={x.id}>{x.name} · {x.role.replaceAll("_"," ")}</option>)}
+                </select>
+              </label>}
+              <label>Reason, instruction, or findings
+                <textarea required rows={3} minLength={10} maxLength={1000}
+                  placeholder="Describe the action in at least 10 characters"
+                  value={actionNote} onChange={e=>setActionNote(e.target.value)}/>
+              </label>
+              <div><button type="button" className="command-room-secondary" onClick={()=>setActionTarget(null)} disabled={busy}>Cancel</button>
+                <button type="submit" className="command-room-primary"
+                  disabled={busy||actionNote.trim().length<10||(actionTarget.action==="assign"&&!responderId)}>
+                  {busy?"Saving…":"Confirm action"}
+                </button></div>
+            </form>}
+            <details className="command-room-timeline">
+              <summary>Timeline · {item.events.length} event{item.events.length===1?"":"s"}</summary>
+              <ol>{item.events.map(event=><li key={event.id}>
+                <div><strong>{event.action.replaceAll("_"," ")}</strong><small>{date(event.recorded_at)} · {event.actor}</small></div>
+                <p>{event.note}</p>
+                {event.assigned_name&&<small>Assigned to {event.assigned_name}</small>}
+              </li>)}</ol>
+            </details>
+            {item.state==="closed"&&<div className="command-room-closed"><ShieldCheck size={16}/> Coordination closed; original incident status remains separate: {item.incident_status}</div>}
+          </article>)}
+        <p className="command-room-footer">Up to 150 cases in this view · Refreshed {date(refreshed)} · Internal actions only</p>
+      </div>
+    </div>
+  </section>;
+}

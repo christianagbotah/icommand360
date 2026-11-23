@@ -233,3 +233,14 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [ ] Future: real SMS/email/push notification delivery, SLA-specific thresholds, control-room assignment and dispatch workflows, automatic attendance reconciliation, authenticated presence verification and immutable signed evidentiary attachments.
 - Alerts are generated from database schedules and officer-entered observations, **not verified patrol geolocation**. A correct checkpoint code alone is not proof of physical presence. The scanner is scheduled every 5 minutes after deployment; no claim of real-time instant detection for missed starts.
 - Service definitions are versioned at `deploy/icommand360-patrol-exceptions.{service,timer}`; service runs as `lightworld`, uses the existing private API environment file, and must be explicitly installed/enabled on authorized deployments.
+
+## Control-room incident coordination and response timeline (November 2026)
+
+- [x] Branch/tenant-aware control-room intake from already logged unresolved security incidents, including formally escalated patrol exceptions. One case per source incident; source incident history is retained.
+- [x] Explicit queued -> acknowledged -> assigned -> responding -> contained -> closed lifecycle with written reasons, time stamps, and a persisted append-only-by-API event timeline.
+- [x] Assign only active control-room operators or field supervisors belonging to the same operating branch and company. Digital assignment does not confirm the responder received a message, accepted the duty, or arrived at the scene.
+- [x] Open queue, active filters, consolidated HQ visibility, branch manager isolation, role restrictions, revocation checks, and duplicate protection.
+- [x] Mobile-friendly supervisor response board with incident intake, actionable stage transitions, annotations, assigned responder selection, and event timeline.
+- [x] PostgreSQL row locks on case transitions, case lifecycle regression tests and audit events for every change. Control-room case closure deliberately does **not** close the separate original incident; incident closure requires its own review.
+- [ ] No live external emergency dispatch, SMS/push/email delivery, CCTV camera controls, radio integrations, proof of responder arrival, client notifications, SLA paging, GIS map of responders, reliable offline capture, or regulatory security certification yet.
+- The current module is **digital coordination only**; do not interpret a status marked "responding" as third-party or emergency-service dispatch confirmation.

@@ -456,3 +456,4 @@ from .bank_fee_models import SupplierBankFee  # noqa: E402
 from .bank_fee_refund_models import SupplierBankFeeRefund  # noqa: E402
 from .patrol_models import PatrolRoute, PatrolCheckpoint, PatrolRound, PatrolVisit  # noqa: E402
 from .patrol_exception_models import PatrolException  # noqa: E402
+from .control_room_models import ControlRoomCase, ControlRoomEvent  # noqa: E402

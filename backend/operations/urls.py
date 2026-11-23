@@ -3,6 +3,7 @@ from rest_framework.routers import DefaultRouter
 from . import attendance_views
 from . import patrol_views
 from . import patrol_exception_views
+from . import control_room_views
 from . import views, branding_views, branch_reports, transfer_views, invitation_views, access_management, finance_views, ledger_views, procurement_views, credit_views, closure_views, payment_plan_views, bank_views, bank_reversal_views, bank_fee_views, bank_fee_refund_views, bank_exception_views
 
 router = DefaultRouter()
@@ -24,6 +25,10 @@ for prefix, viewset in [
     router.register(prefix, viewset, basename=prefix)
 
 urlpatterns = [
+    path("control-room/cases/", control_room_views.cases),
+    path("control-room/candidates/", control_room_views.incident_candidates),
+    path("control-room/responders/", control_room_views.available_responders),
+    path("control-room/cases/<int:case_id>/action/", control_room_views.case_action),
     path("patrol/exceptions/", patrol_exception_views.exceptions),
     path("patrol/exceptions/<int:exception_id>/review/", patrol_exception_views.review_exception),
     path("patrol/exceptions/<int:exception_id>/escalate/", patrol_exception_views.escalate_exception),
