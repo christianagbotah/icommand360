@@ -221,3 +221,15 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Mobile-first patrol cards, operational progress, supervisor exception visibility and issued-code copying. Management filters stay confined to authorized company/branch.
 - [ ] **Not yet built:** camera-based QR/NFC scanning, geofenced/GPS or independent physical presence attestation, officer offline capture/sync, missed-round escalations, automatic control-room alerts, photographic evidence, signed immutable field observations, exception acknowledgment and shift-to-patrol SLAs.
 - **Limit:** A correct static checkpoint code demonstrates knowledge of a label. It can be copied and shared; it is not reliable proof the guard was physically at the post. Do not use it alone for regulatory compliance, disciplinary actions or payroll.
+
+## Patrol exception monitoring, supervisor decisions and control-room escalation (2026-11-23)
+
+- [x] New persistent, idempotent exception register for missed patrol starts, overdue/unfinished patrols and officer-flagged checkpoint visits.
+- [x] Flagged checkpoint observations open an exception immediately in the same transaction as the verified code visit.
+- [x] Scheduled, read-only-to-patrol-history scanner detects rounds not started 15 minutes after the scheduled end, and in-progress rounds still unfinished two hours after the end. Scans the latest 30 days in bounded batches, creating alerts without rewriting original rounds or reopening resolved reviews.
+- [x] Separate supervisor inbox with branch/company-scoped access and active/all status filter; explicit acknowledgment, resolution, audit trail and written rationale.
+- [x] Escalation requires an explicit supervisor action and creates exactly one site/branch/company-linked formal incident, preserving the exception source. No external dispatch is initiated.
+- [x] Officer cannot review/escalate their own patrol exception; sibling-branch and revoked-grant isolation tested.
+- [ ] Future: real SMS/email/push notification delivery, SLA-specific thresholds, control-room assignment and dispatch workflows, automatic attendance reconciliation, authenticated presence verification and immutable signed evidentiary attachments.
+- Alerts are generated from database schedules and officer-entered observations, **not verified patrol geolocation**. A correct checkpoint code alone is not proof of physical presence. The scanner is scheduled every 5 minutes after deployment; no claim of real-time instant detection for missed starts.
+- Service definitions are versioned at `deploy/icommand360-patrol-exceptions.{service,timer}`; service runs as `lightworld`, uses the existing private API environment file, and must be explicitly installed/enabled on authorized deployments.

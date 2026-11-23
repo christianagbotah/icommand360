@@ -1,0 +1,12 @@
+[Unit]
+Description=Scan iCommand360 patrol exceptions every five minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Persistent=true
+Unit=icommand360-patrol-exceptions.service
+
+[Install]
+WantedBy=timers.target

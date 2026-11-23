@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import PatrolExceptions from "./PatrolExceptions";
 import { AlertCircle, ArrowRight, Check, CheckCircle2, ClipboardCheck, Clock3,
   Copy, Flag, MapPin, Plus, RefreshCw, Route as RouteIcon, ShieldCheck } from "lucide-react";
 
@@ -47,7 +48,7 @@ function validStart(item:PatrolRound){
 export default function PatrolStudio({orgId,branchId,canManage}:{
   orgId:number;branchId:number|null;canManage:boolean
 }){
-  const [view,setView]=useState<"my"|"monitor"|"routes">(canManage?"monitor":"my");
+  const [view,setView]=useState<"my"|"monitor"|"routes"|"exceptions">(canManage?"monitor":"my");
   const [routes,setRoutes]=useState<PatrolRoute[]>([]);
   const [allRounds,setAllRounds]=useState<PatrolRound[]>([]);
   const [ownRounds,setOwnRounds]=useState<PatrolRound[]>([]);
@@ -185,11 +186,13 @@ export default function PatrolStudio({orgId,branchId,canManage}:{
       <button className={view==="my"?"selected":""} onClick={()=>setView("my")}>My patrols <span>{ownRounds.length}</span></button>
       {canManage&&<button className={view==="monitor"?"selected":""} onClick={()=>setView("monitor")}>Branch patrols <span>{allRounds.length}</span></button>}
       {canManage&&<button className={view==="routes"?"selected":""} onClick={()=>setView("routes")}>Routes & checkpoints <span>{routes.length}</span></button>}
+      {canManage&&<button className={view==="exceptions"?"selected":""} onClick={()=>setView("exceptions")}>Supervisor alerts</button>}
       <button className="patrol-refresh" onClick={()=>void load()} aria-label="Refresh patrols" disabled={loading}><RefreshCw size={16}/></button>
     </div>
     {error&&<div className="patrol-error"><AlertCircle size={16}/>{error}</div>}
     {notice&&<div className="patrol-notice"><Check size={16}/>{notice}</div>}
     {loading?<div className="patrol-empty"><RefreshCw size={22}/>Refreshing patrol records…</div>:
+      view==="exceptions"&&canManage?<PatrolExceptions orgId={orgId} branchId={branchId}/>:
       view==="routes"&&canManage?<div className="patrol-main-grid">
         <div className="patrol-management-forms">
           <form className="patrol-form" onSubmit={createRoute}>

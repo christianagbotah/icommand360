@@ -384,6 +384,9 @@ def verify_checkpoint(request, round_id, checkpoint_id):
                             note=note.strip(), needs_attention=attention, recorded_at=now)
         visit.full_clean()
         visit.save()
+        if attention:
+            from .patrol_exception_service import flag_visit
+            flag_visit(visit)
         _audit(request.user, item.route, "patrol_checkpoint_recorded", visit.pk,
                {"round_id": item.pk, "checkpoint_id": checkpoint.pk, "needs_attention": attention,
                 "verification": "code_knowledge_only", "timestamp": now.isoformat()})

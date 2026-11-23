@@ -161,3 +161,58 @@
 
 .patrol-check-list li{flex-wrap:wrap}
 .patrol-check-list .patrol-exception-note{flex-basis:100%;margin-left:24px;white-space:normal;color:#9a5a2a;font-weight:700;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+
+/* Patrol exceptions: compact, responsive supervisory review interface */
+.patrol-exception-panel{display:flex;flex-direction:column;gap:15px;min-width:0}
+.patrol-exception-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:20px}
+.patrol-exception-heading h3{display:flex;align-items:center;gap:9px;color:#294455;font-size:17px;letter-spacing:-.3px}
+.patrol-exception-heading h3 svg{color:#b77936}
+.patrol-exception-heading p{font-size:12px;color:#7e909d;line-height:1.65;margin-top:5px}
+.patrol-exception-controls{display:flex;gap:9px;align-items:center}
+.patrol-exception-controls select,.patrol-exception-controls button{min-height:42px;border:1px solid #d8e4e6;border-radius:9px;background:#fff;color:#3d5e62;padding:9px 12px;font-size:12px;font-weight:700}
+.patrol-exception-controls button{display:grid;place-items:center;min-width:44px}
+.patrol-exception-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.patrol-exception-kpis>div{display:flex;flex-direction:column;gap:8px;background:#fff;border:1px solid #e1e9eb;border-radius:12px;padding:15px 17px}
+.patrol-exception-kpis span{font-size:11px;color:#8b9ba4}
+.patrol-exception-kpis strong{font-size:24px;color:#254753;font-weight:800}
+.patrol-exception-disclosure{display:flex;align-items:flex-start;gap:9px;background:#f2f8f8;border:1px solid #ddebec;border-radius:10px;padding:12px 14px;color:#5b7881;font-size:11px;line-height:1.65}
+.patrol-exception-disclosure svg{flex-shrink:0;margin-top:2px;color:var(--brand-accent,var(--teal))}
+.patrol-exception-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px;align-items:start}
+.patrol-exception-card{padding:20px;background:#fff;border:1px solid #e0e8ec;border-radius:12px;min-width:0;box-shadow:0 5px 20px #183c4e0a}
+.patrol-exception-card-title{display:flex;gap:14px;align-items:flex-start;justify-content:space-between}
+.patrol-exception-card-title>div{min-width:0;flex:1}
+.patrol-exception-type{display:inline-flex;gap:6px;align-items:center;color:#a2723a;background:#fff5e5;padding:5px 9px;border-radius:8px;font-size:10px;font-weight:800;margin-bottom:10px}
+.patrol-exception-card-title h4{font-size:14px;color:#263e4d;line-height:1.5}
+.patrol-exception-card-title h4 span{font-weight:500;color:#80919c}
+.patrol-exception-card-title p{font-size:11px;color:#8a98a2;margin-top:6px;line-height:1.6}
+.patrol-review-status{font-size:10px;font-weight:800;border-radius:30px;padding:6px 9px;text-transform:capitalize;white-space:nowrap}
+.patrol-review-status.open{background:#ffede8;color:#b05439}
+.patrol-review-status.acknowledged{background:#fff4dd;color:#986a22}
+.patrol-review-status.resolved{background:#e3f3e8;color:#297c54}
+.patrol-exception-description{font-size:12px;color:#536c79;line-height:1.65;padding:13px;margin:15px 0;border-radius:8px;background:#f6f9fa;overflow-wrap:anywhere}
+.patrol-escalated-label{display:flex;gap:7px;align-items:center;background:#fdf3e8;border:1px solid #f1d9b8;padding:11px;color:#9a6429;border-radius:8px;font-size:11px;line-height:1.6;flex-wrap:wrap}
+.patrol-exception-history{display:flex;gap:7px;align-items:flex-start;flex-wrap:wrap;color:#7b9296;font-size:10px;line-height:1.6;margin-top:12px}
+.patrol-exception-history svg{flex-shrink:0}
+.patrol-exception-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.patrol-exception-actions button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;border:1px solid #a5d7cf;background:#eaf7f4;border-radius:8px;color:#147468;font-size:11px;font-weight:800;padding:9px 12px}
+.patrol-exception-actions button.escalate{background:#fff7ec;border-color:#f0d0a9;color:#9a5d24}
+.patrol-exception-actions button:disabled{opacity:.5}
+.patrol-exception-review{display:flex;flex-direction:column;gap:12px;margin-top:14px;padding:16px;background:#f8fafb;border:1px solid #dde8eb;border-radius:9px}
+.patrol-exception-review>strong{font-size:12px;color:#325160}
+.patrol-exception-review label{display:flex;flex-direction:column;gap:8px;font-size:11px;color:#647d8c;font-weight:800}
+.patrol-exception-review textarea{width:100%;padding:11px;min-height:90px;resize:vertical;border:1px solid #d2dfe4;border-radius:8px;background:#fff;color:#274554;font-size:12px;font-weight:500}
+.patrol-exception-review>div{display:flex;justify-content:flex-end;gap:9px}
+.patrol-exception-review button.cancel{border:1px solid #d8e2e6;border-radius:8px;background:#fff;color:#627985;font-weight:800;padding:9px 14px;font-size:12px}
+.patrol-exception-refresh{font-size:10px;line-height:1.6;color:#8e9eaa}
+@media(max-width:700px){
+  .patrol-exception-heading{flex-direction:column;gap:12px}
+  .patrol-exception-controls{width:100%}
+  .patrol-exception-controls select{flex:1;min-width:0}
+  .patrol-exception-kpis{gap:8px}
+  .patrol-exception-kpis>div{padding:12px}
+  .patrol-exception-kpis strong{font-size:20px}
+  .patrol-exception-kpis span{font-size:10px}
+  .patrol-exception-card{padding:15px}
+  .patrol-exception-card-title{flex-wrap:wrap;gap:9px}
+  .patrol-exception-list{grid-template-columns:1fr}
+}
