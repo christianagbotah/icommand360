@@ -295,7 +295,7 @@
 .finance-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
 .finance-stat{background:#fff;border:1px solid #e1e9ee;border-radius:12px;padding:19px 21px;min-width:0;display:flex;flex-direction:column;gap:9px}
 .finance-stat span{font-size:11px;font-weight:700;color:#8799a5}
-.finance-stat strong{font-size:23px;letter-spacing:-.7px;color:#233f52;white-space:nowrap}
+.finance-stat strong{font-size:clamp(18px,1.7vw,23px);letter-spacing:-.7px;color:#233f52;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .finance-stat small{font-size:10px;color:#a1afb7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .finance-tabs{display:flex;flex-wrap:wrap;align-items:center}
 .finance-filters{display:flex;align-items:center;gap:8px;margin-left:auto}
@@ -341,7 +341,8 @@
 .access-grant span{font-size:10px;color:#8ba2ab}
 .access-grant button{display:grid;place-items:center;padding:3px;color:#9d6767;background:transparent;border:0}
 .access-nogrants{font-size:10px;color:#a2afb8;padding:6px 0}
-@media(max-width:1250px){.finance-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Four finance KPI cards remain on one row at desktop widths, just like the command overview. */
+@media(max-width:1099px){.finance-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:650px){.finance-summary{gap:9px}.finance-stat{padding:13px}.finance-stat strong{font-size:17px}.finance-stat span{font-size:10px}.finance-tabs{align-items:stretch}.finance-tabs>button{padding:11px 9px}.finance-filters{width:100%;margin:6px 0 10px}.finance-filters input{flex:1}.finance-budget-list,.finance-expense-list,.access-directory{padding:10px}.finance-budget-row{padding:13px}.finance-budget-bottom{align-items:flex-start;flex-wrap:wrap}.finance-row-actions{justify-content:flex-start}.access-directory-head{padding:12px 10px 4px}.access-user-card{padding:12px}}
 
 /* General ledger: controlled posting, accounting reports and branch consolidation */
