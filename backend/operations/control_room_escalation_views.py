@@ -52,6 +52,9 @@ def _serialize(record):
         "acknowledged_at": record.acknowledged_at.isoformat() if record.acknowledged_at else None,
         "acknowledged_by": record.acknowledged_by.get_username() if record.acknowledged_by_id else None,
         "acknowledgment_note": record.acknowledgment_note,
+        "hq_due_at": record.hq_due_at.isoformat() if record.hq_due_at else None,
+        "hq_escalated_at": record.hq_escalated_at.isoformat() if record.hq_escalated_at else None,
+        "hq_inbox_recipients": record.hq_inbox_recipients,
         "assignment_status": case.assignment_status, "case_state": case.state,
         "assigned_name": case.assigned_to.full_name if case.assigned_to_id else None,
     }

@@ -262,3 +262,98 @@ class ResponderAssignmentTests(TestCase):
         self.assertEqual(self.api.get(
             "/api/v1/control-room/assignment-escalations/?branch=abc"
         ).status_code,400)
+
+    def test_hq_escalation_only_once_and_only_company_wide_managers(self):
+        from operations.control_room_assignment_service import scan_hq_escalations
+        pk=self.initialize()
+        self.assertEqual(self.manager_action(pk,"assign",self.first_emp).status_code,200)
+        self.assertEqual(self.answer(pk,1,"decline").status_code,200)
+        item=ControlRoomAssignmentEscalation.objects.get(case_id=pk)
+        item.hq_due_at=timezone.now()-timedelta(minutes=1)
+        item.save(update_fields=["hq_due_at"])
+        result=scan_hq_escalations()
+        repeat=scan_hq_escalations()
+        self.assertEqual(result,{"head_office_escalations":1})
+        self.assertEqual(repeat,{"head_office_escalations":0})
+        item.refresh_from_db()
+        self.assertIsNotNone(item.hq_escalated_at)
+        self.assertEqual(item.hq_inbox_recipients,1)
+        self.assertEqual(ControlRoomInboxMessage.objects.filter(
+            recipient=self.head,event_key="hq-reassignment:1").count(),1)
+        self.assertEqual(ControlRoomInboxMessage.objects.filter(
+            recipient=self.manager,event_key="hq-reassignment:1").count(),0)
+        self.assertEqual(ControlRoomInboxMessage.objects.filter(
+            recipient=self.other_officer,event_key="hq-reassignment:1").count(),0)
+        self.assertEqual(AuditEvent.objects.filter(
+            action="control_room_assignment_escalated_to_hq").count(),1)
+        self.api.force_authenticate(user=self.manager)
+        row=self.api.get("/api/v1/control-room/assignment-escalations/").data["results"][0]
+        self.assertIsNotNone(row["hq_escalated_at"])
+        self.assertEqual(row["hq_inbox_recipients"],1)
+
+    def test_hq_follows_up_even_when_branch_manager_has_reviewed_but_not_reassigned(self):
+        from operations.control_room_assignment_service import scan_hq_escalations
+        pk=self.initialize()
+        self.manager_action(pk,"assign",self.first_emp)
+        self.answer(pk,1,"decline")
+        item=ControlRoomAssignmentEscalation.objects.get(case_id=pk)
+        self.api.force_authenticate(user=self.manager)
+        review=self.api.post(
+            f"/api/v1/control-room/assignment-escalations/{item.pk}/acknowledge/",
+            {"note":"Review acknowledged; qualified replacement not yet assigned."},
+            format="json",
+        )
+        self.assertEqual(review.status_code,200,review.data)
+        item.hq_due_at=timezone.now()-timedelta(seconds=1)
+        item.save(update_fields=["hq_due_at"])
+        self.assertEqual(scan_hq_escalations()["head_office_escalations"],1)
+        item.refresh_from_db()
+        self.assertIsNotNone(item.acknowledged_at)
+        self.assertIsNone(item.cleared_at)
+        self.assertIsNotNone(item.hq_escalated_at)
+
+    def test_reassignment_clears_pending_escalation_before_hq_deadline(self):
+        from operations.control_room_assignment_service import scan_hq_escalations
+        pk=self.initialize()
+        self.manager_action(pk,"assign",self.first_emp)
+        self.answer(pk,1,"decline")
+        self.api.force_authenticate(user=self.manager)
+        self.assertEqual(self.manager_action(pk,"reassign",self.second_emp).status_code,200)
+        item=ControlRoomAssignmentEscalation.objects.get(case_id=pk)
+        item.hq_due_at=timezone.now()-timedelta(minutes=1)
+        item.save(update_fields=["hq_due_at"])
+        self.assertEqual(scan_hq_escalations()["head_office_escalations"],0)
+        self.assertFalse(ControlRoomInboxMessage.objects.filter(
+            recipient=self.head,event_key="hq-reassignment:1").exists())
+
+    def test_legacy_escalation_backfills_due_and_zero_hq_recipients_is_audited(self):
+        from operations.control_room_assignment_service import scan_hq_escalations
+        pk=self.initialize()
+        self.manager_action(pk,"assign",self.first_emp)
+        self.answer(pk,1,"decline")
+        item=ControlRoomAssignmentEscalation.objects.get(case_id=pk)
+        item.created_at=timezone.now()-timedelta(hours=2)
+        item.hq_due_at=None
+        item.save(update_fields=["created_at","hq_due_at"])
+        AccessGrant.objects.filter(user=self.head).delete()
+        self.assertEqual(scan_hq_escalations()["head_office_escalations"],1)
+        item.refresh_from_db()
+        self.assertIsNotNone(item.hq_due_at)
+        self.assertEqual(item.hq_inbox_recipients,0)
+        self.assertIsNotNone(item.hq_escalated_at)
+        self.assertEqual(scan_hq_escalations()["head_office_escalations"],0)
+
+    def test_hq_notifications_never_leak_to_another_company(self):
+        from operations.control_room_assignment_service import scan_hq_escalations
+        other=Organisation.objects.create(name="Unrelated Security",slug="other-security")
+        other_manager=get_user_model().objects.create_user("unrelated-hq",password="testing-only")
+        AccessGrant.objects.create(user=other_manager,organisation=other,role="executive")
+        pk=self.initialize()
+        self.manager_action(pk,"assign",self.first_emp)
+        self.answer(pk,1,"decline")
+        item=ControlRoomAssignmentEscalation.objects.get(case_id=pk)
+        item.hq_due_at=timezone.now()-timedelta(minutes=1)
+        item.save(update_fields=["hq_due_at"])
+        self.assertEqual(scan_hq_escalations()["head_office_escalations"],1)
+        self.assertFalse(ControlRoomInboxMessage.objects.filter(
+            recipient=other_manager,event_key="hq-reassignment:1").exists())

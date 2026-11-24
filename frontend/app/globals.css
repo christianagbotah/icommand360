@@ -422,3 +422,8 @@
 .cr-reassignment-footnote{color:#91a1ac;font-size:10px;line-height:1.6}
 .cr-reassignment-empty{display:flex;align-items:center;justify-content:center;gap:10px;min-height:85px;border:1px dashed #d5e2e6;border-radius:10px;background:#fafcfc;color:#8298a1;font-size:12px;padding:18px;text-align:center}
 @media(max-width:700px){.cr-reassignment-queue{padding:14px}.cr-reassignment-list article{padding:13px;flex-direction:column}.cr-reassignment-controls{max-width:none;align-items:flex-start;width:100%}.cr-reassignment-controls>button{width:100%}.cr-reassignment-controls>small{text-align:left}}
+
+/* Second-level HQ follow-up indicator: separate from ordinary branch review */
+.cr-reassignment-tools>span.cr-hq-urgent{background:#fce7dd;color:#aa4734}
+.cr-reassignment-flags>span.cr-hq-flag{background:#fae6df;color:#aa4934;letter-spacing:.3px}
+.cr-reassignment-info>small.cr-hq-event{color:#a44e3e;font-weight:700}

@@ -18,6 +18,12 @@ from .control_room_alert_service import _inbox, _manager_recipients
 ASSIGNMENT_ACCEPT_MINUTES = {
     "critical": 3, "high": 5, "medium": 10, "low": 15,
 }
+# Example additional time allowed before an unresolved reassignment reaches HQ.
+# These are not certified contractual targets; store a fixed deadline per event.
+HQ_ESCALATION_MINUTES = {
+    "critical": 5, "high": 10, "medium": 20, "low": 30,
+}
+HQ_MANAGER_ROLES = ("admin", "executive", "operations")
 
 
 def is_valid_responder(person, case, user=None):
@@ -66,7 +72,12 @@ def escalate_assignment(case, reason, now=None):
     now = now or timezone.now()
     escalation, created = ControlRoomAssignmentEscalation.objects.get_or_create(
         case=case, generation=case.assignment_generation,
-        defaults={"reason": reason, "created_at": now},
+        defaults={
+            "reason": reason, "created_at": now,
+            "hq_due_at": now + timedelta(
+                minutes=HQ_ESCALATION_MINUTES.get(case.incident.severity, 20)
+            ),
+        },
     )
     if created:
         AuditEvent.objects.create(
@@ -112,3 +123,88 @@ def scan_unanswered_assignments(now=None, lookback_days=30):
                 case, ControlRoomAssignmentEscalation.Reason.UNANSWERED, now=now
             ))
     return {"unanswered_assignments": created_count}
+
+
+def _head_office_recipients(case):
+    """Company-wide managers only; branch-only and cross-tenant users cannot receive HQ notices."""
+    return list(AccessGrant.objects.filter(
+        organisation_id=case.incident.organisation_id,
+        role__in=HQ_MANAGER_ROLES,
+        user__is_active=True,
+        branch__isnull=True,
+        region__isnull=True,
+        client__isnull=True,
+        site__isnull=True,
+    ).order_by("user_id").values_list("user_id", flat=True).distinct()[:150])
+
+
+def scan_hq_escalations(now=None, lookback_days=30):
+    """Promote still-unresolved responder reassignment escalations to Head Office.
+
+    A supervisor's review acknowledgment does not stop the timer. Only a real
+    replacement assignment clears the escalation; no SMS, calls or push are sent.
+    Lock case before alert, consistent with the reassignment write path.
+    """
+    now = now or timezone.now()
+    floor = now - timedelta(days=lookback_days)
+    rows = list(ControlRoomAssignmentEscalation.objects.filter(
+        created_at__gte=floor, created_at__lte=now,
+        cleared_at__isnull=True, hq_escalated_at__isnull=True,
+        case__state=ControlRoomCase.State.ASSIGNED,
+    ).order_by("pk").values_list("pk", "case_id")[:10000])
+    created = 0
+    for escalation_id, case_id in rows:
+        with transaction.atomic():
+            case = ControlRoomCase.objects.select_for_update().select_related(
+                "incident", "incident__site"
+            ).get(pk=case_id)
+            escalation = ControlRoomAssignmentEscalation.objects.select_for_update().get(
+                pk=escalation_id
+            )
+            if (escalation.cleared_at is not None or
+                escalation.hq_escalated_at is not None or
+                escalation.generation != case.assignment_generation or
+                case.state != ControlRoomCase.State.ASSIGNED):
+                continue
+            due_at = escalation.hq_due_at
+            if due_at is None:
+                # Legacy rows created before this release use their original event time.
+                due_at = escalation.created_at + timedelta(
+                    minutes=HQ_ESCALATION_MINUTES.get(case.incident.severity, 20)
+                )
+                escalation.hq_due_at = due_at
+                escalation.save(update_fields=["hq_due_at"])
+            if now < due_at:
+                continue
+            people = _head_office_recipients(case)
+            for user_id in people:
+                _inbox(
+                    case, user_id, f"hq-reassignment:{escalation.generation}",
+                    (f"HEAD OFFICE FOLLOW-UP: {case.incident.reference} at "
+                     f"{case.incident.site.name} still has an unresolved "
+                     f"{escalation.reason.replace('_', ' ')} responder assignment. "
+                     "Coordinate an authorized branch replacement in iCommand360; "
+                     "no external dispatch has occurred."),
+                )
+            escalation.hq_escalated_at = now
+            escalation.hq_inbox_recipients = len(people)
+            escalation.save(update_fields=["hq_escalated_at", "hq_inbox_recipients"])
+            AuditEvent.objects.create(
+                organisation_id=case.incident.organisation_id,
+                actor=None,
+                action="control_room_assignment_escalated_to_hq",
+                resource="ControlRoomAssignmentEscalation",
+                resource_id=str(escalation.pk),
+                changes={
+                    "case_id": case.pk,
+                    "branch_id": case.incident.branch_id,
+                    "assignment_generation": escalation.generation,
+                    "due_at": due_at.isoformat(),
+                    "detected_at": now.isoformat(),
+                    "hq_inbox_recipients": len(people),
+                    "internal_only": True,
+                    "external_dispatch": False,
+                },
+            )
+            created += 1
+    return {"head_office_escalations": created}

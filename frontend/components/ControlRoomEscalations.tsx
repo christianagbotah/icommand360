@@ -9,6 +9,7 @@ type Escalation={
   reason:"unanswered"|"declined";generation:number;created_at:string;
   cleared_at:string|null;acknowledged_at:string|null;acknowledged_by:string|null;
   acknowledgment_note:string;assignment_status:string;case_state:string;assigned_name:string|null;
+  hq_due_at:string|null;hq_escalated_at:string|null;hq_inbox_recipients:number;
 };
 function csrftoken(){
   if(typeof document==="undefined")return "";
@@ -82,12 +83,14 @@ export default function ControlRoomEscalations({orgId,branchId,refreshKey}:{
     finally{setBusy(false)}
   }
   const outstanding=items.filter(x=>x.cleared_at===null).length;
+  const hqElevated=items.filter(x=>x.cleared_at===null&&x.hq_escalated_at!==null).length;
   return <section className="cr-reassignment-queue">
     <header>
       <div><h3><ShieldAlert size={18}/> Reassignment escalation queue</h3>
         <p>Unanswered or declined responder requests needing management attention.</p></div>
       <div className="cr-reassignment-tools">
         <span>{outstanding} outstanding</span>
+        {hqElevated>0&&<span className="cr-hq-urgent">{hqElevated} elevated to HQ</span>}
         <button onClick={()=>setShowHistory(!showHistory)}>{showHistory?"Active only":"View history"}</button>
         <button aria-label="Refresh escalations" disabled={loading||busy} onClick={()=>void load()}>
           <RefreshCw size={16}/>
@@ -107,11 +110,17 @@ export default function ControlRoomEscalations({orgId,branchId,refreshKey}:{
               {item.cleared_at?"Reassigned":"Requires reassignment"}
             </span>
             <span className="cr-reassignment-severity">{item.severity.toUpperCase()}</span>
+            {item.hq_escalated_at&&<span className="cr-hq-flag">HEAD OFFICE FOLLOW-UP</span>}
           </div>
           <strong>{item.reference} · {item.title}</strong>
           <p>{item.branch_name} · {item.site_name} · {item.assigned_name||"Responder unassigned"}</p>
           <p>{item.reason==="declined"?"Responder declined":"Responder did not answer on time"} · Generation {item.generation}</p>
           <small><Clock3 size={13}/> Raised {date(item.created_at)}</small>
+          <small>Head Office follow-up deadline: {date(item.hq_due_at)}</small>
+          {item.hq_escalated_at&&<small className="cr-hq-event">
+            Elevated on {date(item.hq_escalated_at)} · {item.hq_inbox_recipients} authorized HQ inbox {item.hq_inbox_recipients===1?"recipient":"recipients"}
+            {item.hq_inbox_recipients===0&&" (no eligible HQ login was available)"}
+          </small>}
           {item.acknowledged_at&&<small className="cr-reassignment-reviewed">
             Reviewed by {item.acknowledged_by} on {date(item.acknowledged_at)} · {item.acknowledgment_note}
           </small>}
@@ -135,7 +144,7 @@ export default function ControlRoomEscalations({orgId,branchId,refreshKey}:{
         </form>}
       </article>)}</div>}
     <small className="cr-reassignment-footnote">
-      Reviewed {date(checkedAt)} · Showing up to 200 escalations. Acknowledging a review never assigns a responder or confirms arrival.
+      Reviewed {date(checkedAt)} · Showing up to 200 escalations. Head Office alerts use internal inboxes only; no external SMS or dispatch. Acknowledging a review never assigns a responder or confirms arrival.
     </small>
   </section>;
 }

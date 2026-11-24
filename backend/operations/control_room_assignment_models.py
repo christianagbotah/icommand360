@@ -22,6 +22,9 @@ class ControlRoomAssignmentEscalation(models.Model):
     )
     acknowledged_at = models.DateTimeField(null=True, blank=True)
     acknowledgment_note = models.CharField(max_length=700, blank=True)
+    hq_due_at = models.DateTimeField(null=True, blank=True)
+    hq_escalated_at = models.DateTimeField(null=True, blank=True)
+    hq_inbox_recipients = models.PositiveSmallIntegerField(default=0)
     cleared_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:

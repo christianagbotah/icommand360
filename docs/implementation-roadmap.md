@@ -281,3 +281,15 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Regression coverage for branch isolation, revocation, self-review prohibition, duplicate acknowledgment, reassign archival behavior and input validation.
 - [ ] HQ escalation tiers by a second deadline, case-level escalation action routing, browser push delivery, SMS/phone dispatch, verified receipt or physical responder arrival remain unimplemented.
 - [ ] Shared VPS is near 90% disk utilization; audit confirmed 33 GB free and ~1.2 GB system-wide logs. Do not delete shared rotated logs or other applications' backups without a coordinated retention policy. Storage cleanup is a separate maintenance task, not part of this code deployment.
+
+
+## Second-level Head Office reassignment escalation (2026-11-24)
+
+- [x] Every responder-declined or unanswered assignment now receives a fixed second-level HQ follow-up deadline at initial escalation creation.
+- [x] Initial example targets after unresolved branch escalation: critical 5 minutes, high 10 minutes, medium 20 minutes, low 30 minutes. These are not contractual or certified SLAs, and must be reviewed before production security operations.
+- [x] The existing five-minute internal scanner detects open, unresolved escalations even if a branch supervisor has acknowledged the review; acknowledgment alone does not stop the follow-up timer.
+- [x] One-time scoped HQ inbox notifications go only to active company-wide admin/executive/operations grant holders. Branch-only, unrelated-company and inactive users are excluded, and read access re-checks current permissions.
+- [x] The escalation retains hq_due_at, hq_escalated_at, and number of eligible in-app recipients, even when no authorized HQ user exists; audit logs record each escalation. Existing records without a deadline are computed from their original creation time.
+- [x] Actual branch reassignment clears the underlying escalation, retaining its complete history. Scanner uses case-first PostgreSQL row locks to avoid race conditions with reassignment.
+- [x] Supervisor queue now displays HQ follow-up status, due time, event time and recipient count, with mobile-responsive styling and one-minute foreground refresh.
+- [ ] No SMS, native push, radio, external emergency-service dispatch, physical arrival verification, or general guaranteed message delivery. A user must open the iCommand360 inbox to read internal notifications.
