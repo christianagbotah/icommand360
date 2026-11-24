@@ -320,3 +320,16 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [ ] Antivirus scanning, metadata redaction/EXIF review, encrypted object storage, retention/hold policy, forensic WORM chain-of-custody certification, large video storage, native NVR/CCTV ingestion and preview playback remain out of scope. Do not upload genuine sensitive production evidence until these risks are operationally reviewed and a suitable data retention policy is agreed.
 
 - [ ] **Backup and recovery caveat:** PostgreSQL dumps contain evidence metadata and SHA digests, not the private attachment bytes. Off-server encrypted evidence-file backups and a tested joint database+file restoration procedure are required before accepting sensitive client evidence for production use.
+
+
+## Malware quarantine, Head Office legal holds, retention reviews (2026-11-24)
+
+- [x] File evidence records explicit malware-scan status (unscanned, clean, infected, error); recorder references are not_applicable. Pre-existing file attachments migrate as unscanned and remain quarantined until a real scanner reports clean. A prior human review or checksum does not replace antivirus screening.
+- [x] Only locally configured ClamAV INSTREAM Unix-socket scans can mark a file clean. Missing scanner, timeout, malformed reply, or malware detection never authorizes access. No arbitrary remote scanner endpoints.
+- [x] Downloads and independent positive verification reject quarantined files. A prior review cannot bypass malware quarantine. Suspicious files can still be independently rejected. Portal shows status and hides forbidden downloads.
+- [x] Real-client file uploads fail closed without an installed/configured scanner. Demo synthetic file uploads may be recorded but stay quarantined. CCTV recorder reference metadata remains available without scanning.
+- [x] Run python manage.py scan_incident_evidence for a read-only count; --apply requires a configured local scanner socket, checks stored checksum, updates scan verdict, and audits each attempt. No evidence is deleted.
+- [x] Company-wide admin/executive grants can place/release evidence legal holds or set/clear a future retention REVIEW date with a written reason. Revoked users, branch managers and other tenants are denied custody changes. Actions are audited.
+- [x] Neither retention-review dates nor releasing a hold deletes, modifies, distributes or exports files; there is no deletion endpoint. Real customers must establish their own contractual/legal retention periods.
+- [ ] The shared VPS has no installed ClamAV daemon or socket. NO real evidence is malware-scanned today; no attachments may be released until actual scanning succeeds. Example configuration IC_EVIDENCE_CLAMD_SOCKET=/run/clamav/clamd.ctl only after it exists and the service user can connect.
+- [ ] Sanitized image previews, EXIF redaction, encrypted offsite evidence backups, tested file+database recovery, automated retention notification, WORM storage and actual CCTV integrations remain unfinished. No forensic certification is claimed.

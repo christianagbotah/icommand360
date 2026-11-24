@@ -2,6 +2,10 @@
 import base64
 import os
 import tempfile
+from unittest.mock import patch
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from io import StringIO
 from pathlib import Path
 
 from django.conf import settings
@@ -58,9 +62,20 @@ class IncidentEvidenceTests(TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix="icommand-evidence-test-")
         self.addCleanup(self.temp.cleanup)
-        override=self.settings(IC_EVIDENCE_ROOT=Path(self.temp.name))
+        override=self.settings(
+            IC_EVIDENCE_ROOT=Path(self.temp.name),
+            IC_EVIDENCE_CLAMD_SOCKET="/tmp/icommand-test-clamd.sock",
+        )
         override.enable()
         self.addCleanup(override.disable)
+        # Existing positive-custody tests use a simulated clean scanner. There is
+        # no malware scanner installed or invoked on this test machine.
+        fake_scan=patch(
+            "operations.control_room_evidence_views.scan_stream",
+            return_value=("clean","Test ClamAV fixture"),
+        )
+        fake_scan.start()
+        self.addCleanup(fake_scan.stop)
         self.api=APIClient()
         self.api.force_authenticate(user=self.manager)
         response=self.api.post("/api/v1/control-room/cases/",{
@@ -318,3 +333,195 @@ class IncidentEvidenceTests(TestCase):
         response=self.submit_cctv()
         self.assertEqual(response.status_code,409,response.data)
         self.assertEqual(IncidentEvidence.objects.count(),40)
+
+    def test_real_company_file_upload_blocked_until_scanner_configured(self):
+        with self.settings(IC_EVIDENCE_CLAMD_SOCKET=""):
+            result=self.submit_photo()
+        self.assertEqual(result.status_code,503,result.data)
+        self.assertFalse(IncidentEvidence.objects.exists())
+        reference=self.submit_cctv()
+        self.assertEqual(reference.status_code,201,reference.data)
+        self.assertEqual(reference.data["evidence"]["scan_status"],"not_applicable")
+
+    def test_failed_scan_quarantines_file_even_when_review_was_requested(self):
+        with patch(
+            "operations.control_room_evidence_views.scan_stream",
+            return_value=("error","Test socket failure"),
+        ):
+            result=self.submit_photo()
+        self.assertEqual(result.status_code,201,result.data)
+        self.assertEqual(result.data["evidence"]["scan_status"],"error")
+        key=result.data["evidence"]["id"]
+        self.assertEqual(
+            self.api.get(f"/api/v1/control-room/evidence/{key}/download/").status_code,
+            423,
+        )
+        self.api.force_authenticate(user=self.reviewer)
+        denied=self.api.post(f"/api/v1/control-room/evidence/{key}/review/",{
+            "decision":"verified",
+            "note":"No unscanned or failed scan must pass independent verification.",
+        },format="json")
+        self.assertEqual(denied.status_code,409)
+        rejected=self.api.post(f"/api/v1/control-room/evidence/{key}/review/",{
+            "decision":"rejected",
+            "note":"No safe malware verdict was available for this upload.",
+        },format="json")
+        self.assertEqual(rejected.status_code,200,rejected.data)
+        self.assertEqual(rejected.data["evidence"]["status"],"rejected")
+        self.assertTrue(IncidentEvidence.objects.filter(pk=key,scan_status="error").exists())
+        self.assertFalse(AuditEvent.objects.filter(
+            action="control_room_evidence_downloaded",resource_id=str(key)
+        ).exists())
+
+    def test_demo_upload_quarantines_when_no_scanner_is_installed(self):
+        # The demo is the only allowed tenant for scanner-less synthetic uploads.
+        self.org.slug="icommand360-demo"
+        self.org.save(update_fields=["slug"])
+        with self.settings(IC_EVIDENCE_CLAMD_SOCKET=""):
+            with patch(
+                "operations.control_room_evidence_views.scan_stream",
+                return_value=("unscanned",""),
+            ):
+                uploaded=self.submit_photo()
+        self.assertEqual(uploaded.status_code,201,uploaded.data)
+        key=uploaded.data["evidence"]["id"]
+        self.assertEqual(uploaded.data["evidence"]["scan_status"],"unscanned")
+        self.assertEqual(
+            self.api.get(f"/api/v1/control-room/evidence/{key}/download/").status_code,
+            423,
+        )
+
+    def test_malware_detection_cannot_be_downloaded_or_verified(self):
+        with patch(
+            "operations.control_room_evidence_views.scan_stream",
+            return_value=("infected","Test virus signature"),
+        ):
+            uploaded=self.submit_pdf()
+        self.assertEqual(uploaded.status_code,201,uploaded.data)
+        key=uploaded.data["evidence"]["id"]
+        self.assertEqual(uploaded.data["evidence"]["scan_status"],"infected")
+        self.assertEqual(
+            self.api.get(f"/api/v1/control-room/evidence/{key}/download/").status_code,423
+        )
+        self.api.force_authenticate(user=self.reviewer)
+        self.assertEqual(self.api.post(f"/api/v1/control-room/evidence/{key}/review/",{
+            "decision":"verified","note":"Malware flagged attachments cannot be marked safe.",
+        },format="json").status_code,409)
+
+    def test_command_dry_run_and_rescan_quarantined_file_are_audited(self):
+        from operations.control_room_evidence_scan import ENGINE
+        with patch(
+            "operations.control_room_evidence_views.scan_stream",
+            return_value=("error",ENGINE),
+        ):
+            uploaded=self.submit_photo()
+        key=uploaded.data["evidence"]["id"]
+        output=StringIO()
+        call_command("scan_incident_evidence",stdout=output)
+        self.assertIn("dry_run selected=1",output.getvalue())
+        with patch(
+            "operations.management.commands.scan_incident_evidence.scan_stream",
+            return_value=("clean",ENGINE),
+        ):
+            output=StringIO()
+            call_command("scan_incident_evidence",apply=True,limit=20,stdout=output)
+            self.assertIn("clean=1",output.getvalue())
+        item=IncidentEvidence.objects.get(pk=key)
+        self.assertEqual(item.scan_status,"clean")
+        self.assertEqual(self.api.get(
+            f"/api/v1/control-room/evidence/{key}/download/"
+        ).status_code,200)
+        self.assertEqual(AuditEvent.objects.filter(
+            action="control_room_evidence_malware_scan",resource_id=str(key)
+        ).count(),1)
+        with self.settings(IC_EVIDENCE_CLAMD_SOCKET=""):
+            with self.assertRaises(CommandError):
+                call_command("scan_incident_evidence",apply=True)
+
+    def test_corporate_legal_hold_and_retention_review_never_delete_bytes(self):
+        uploaded=self.submit_photo()
+        self.assertEqual(uploaded.status_code,201)
+        key=uploaded.data["evidence"]["id"]
+        original=IncidentEvidence.objects.get(pk=key)
+        location=Path(settings.IC_EVIDENCE_ROOT)/original.storage_key
+        endpoint=f"/api/v1/control-room/evidence/{key}/custody/"
+        self.assertEqual(self.api.post(endpoint,{
+            "action":"place_hold","note":"Branch manager may not place a corporate legal hold.",
+        },format="json").status_code,404)
+        self.api.force_authenticate(user=self.reviewer)
+        placed=self.api.post(endpoint,{
+            "action":"place_hold","note":"Preserve incident evidence pending headquarters review.",
+        },format="json")
+        self.assertEqual(placed.status_code,200,placed.data)
+        self.assertTrue(placed.data["evidence"]["legal_hold"])
+        self.assertEqual(placed.data["evidence"]["legal_hold_by"],self.reviewer.username)
+        self.assertEqual(self.api.post(endpoint,{
+            "action":"place_hold","note":"A duplicate hold should not be recorded.",
+        },format="json").status_code,409)
+        review_day=(timezone.now()+timezone.timedelta(days=365)).date().isoformat()
+        review=self.api.post(endpoint,{
+            "action":"set_retention_review","review_on":review_day,
+            "note":"Annual custody review date; no automatic destruction.",
+        },format="json")
+        self.assertEqual(review.status_code,200,review.data)
+        self.assertEqual(review.data["evidence"]["retention_review_on"],review_day)
+        self.assertTrue(location.is_file())
+        self.assertEqual(location.read_bytes(),PNG)
+        released=self.api.post(endpoint,{
+            "action":"release_hold","note":"Head office authorizes release of the legal hold; preserve file.",
+        },format="json")
+        self.assertEqual(released.status_code,200,released.data)
+        self.assertFalse(released.data["evidence"]["legal_hold"])
+        self.assertTrue(location.is_file())
+        self.assertEqual(AuditEvent.objects.filter(
+            action="control_room_evidence_custody",resource_id=str(key)
+        ).count(),3)
+
+    def test_custody_isolation_revocation_and_invalid_date(self):
+        uploaded=self.submit_photo()
+        key=uploaded.data["evidence"]["id"]
+        endpoint=f"/api/v1/control-room/evidence/{key}/custody/"
+        for user in (self.sibling,self.guard,self.foreign,self.manager):
+            self.api.force_authenticate(user=user)
+            self.assertEqual(self.api.post(endpoint,{
+                "action":"place_hold","note":"Unauthorized custody request must be denied.",
+            },format="json").status_code,404)
+        self.api.force_authenticate(user=self.reviewer)
+        self.assertEqual(self.api.post(endpoint,{
+            "action":"set_retention_review","review_on":"2020-01-01",
+            "note":"Historical date should be denied for new retention review.",
+        },format="json").status_code,400)
+        self.assertEqual(self.api.post(endpoint,{
+            "action":"release_hold","note":"No hold is active to be released.",
+        },format="json").status_code,409)
+        AccessGrant.objects.filter(user=self.reviewer).delete()
+        self.assertEqual(self.api.post(endpoint,{
+            "action":"place_hold","note":"Revoked headquarters access must fail.",
+        },format="json").status_code,404)
+
+    def test_scanner_adapter_denies_unavailable_or_unrecognized_verdicts(self):
+        import io
+        from operations.control_room_evidence_scan import scan_stream
+        with self.settings(IC_EVIDENCE_CLAMD_SOCKET=""):
+            self.assertEqual(scan_stream(io.BytesIO(PNG))[0],"unscanned")
+        with self.settings(IC_EVIDENCE_CLAMD_SOCKET="relative.sock"):
+            self.assertEqual(scan_stream(io.BytesIO(PNG))[0],"error")
+        with self.settings(IC_EVIDENCE_CLAMD_SOCKET="/tmp/does-not-exist-clamd-test.sock"):
+            self.assertEqual(scan_stream(io.BytesIO(PNG))[0],"error")
+
+    def test_legacy_file_with_prior_review_stays_quarantined_until_re_scanned(self):
+        uploaded=self.submit_photo()
+        key=uploaded.data["evidence"]["id"]
+        self.api.force_authenticate(user=self.reviewer)
+        accepted=self.api.post(f"/api/v1/control-room/evidence/{key}/review/",{
+            "decision":"verified","note":"Independent review recorded against a clean fake scan.",
+        },format="json")
+        self.assertEqual(accepted.status_code,200)
+        item=IncidentEvidence.objects.get(pk=key)
+        item.scan_status="unscanned"
+        item.scan_checked_at=None
+        item.scan_engine=""
+        item.save(update_fields=["scan_status","scan_checked_at","scan_engine"])
+        download=self.api.get(f"/api/v1/control-room/evidence/{key}/download/")
+        self.assertEqual(download.status_code,423)
+        self.assertEqual(download.data["scan_status"],"unscanned")

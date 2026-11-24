@@ -295,7 +295,7 @@ export default function ControlRoomStudio({orgId,branchId}:{
               onClick={()=>setEvidenceCase(evidenceCase===item.id?null:item.id)}>
               <FileWarning size={16}/> {evidenceCase===item.id?"Hide incident evidence":"View incident evidence & CCTV"}
             </button>
-            {evidenceCase===item.id&&<ControlRoomEvidence caseId={item.id}/>}
+            {evidenceCase===item.id&&<ControlRoomEvidence caseId={item.id} orgId={orgId}/>}
             <details className="command-room-timeline">
               <summary>Timeline · {item.events.length} event{item.events.length===1?"":"s"}</summary>
               <ol>{item.events.map(event=><li key={event.id}>

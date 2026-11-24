@@ -3,6 +3,8 @@
 No public media links, file mutation, external CCTV fetch or emergency dispatch.
 """
 from django.db import transaction
+from django.conf import settings
+from pathlib import Path
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
@@ -15,6 +17,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .branch_access import management_scopes
+from .control_room_evidence_scan import scan_stream
 from .control_room_evidence_storage import (
     remove_staged_evidence, store_evidence, verified_open,
 )
@@ -54,6 +57,13 @@ def _serial(item):
         "byte_size":item.byte_size,
         "sha256":item.sha256 if item.storage_key else None,
         "has_attachment":bool(item.storage_key),
+        "scan_status":item.scan_status,
+        "scan_checked_at":item.scan_checked_at.isoformat() if item.scan_checked_at else None,
+        "legal_hold":item.legal_hold,
+        "legal_hold_at":item.legal_hold_at.isoformat() if item.legal_hold_at else None,
+        "legal_hold_by":item.legal_hold_by.get_username() if item.legal_hold_by_id else None,
+        "legal_hold_reason":item.legal_hold_reason if item.legal_hold else "",
+        "retention_review_on":item.retention_review_on.isoformat() if item.retention_review_on else None,
         "submitted_by":item.submitted_by.get_username(),
         "submitted_at":item.submitted_at.isoformat(),
         "status":item.status,
@@ -100,6 +110,12 @@ def case_evidence(request,case_id):
             "limit":100,
             "notice":"Private evidence is accessible only through authorized requests. No CCTV recorder connection is made.",
         })
+    # Refuse oversized request bodies BEFORE invoking DRF's multipart parser.
+    # Leave room for the form's small textual fields and multipart boundaries.
+    content_length=request.META.get("CONTENT_LENGTH","")
+    if content_length and content_length.isdecimal():
+        if int(content_length) > settings.IC_EVIDENCE_FILE_MAX_BYTES + 1024*1024:
+            return Response({"detail":"Evidence request exceeds the 9 MB intake limit."},status=413)
     if not hasattr(request.data,"get"):
         raise ValidationError({"detail":"Provide a supported evidence record."})
     kind=request.data.get("kind")
@@ -128,6 +144,13 @@ def case_evidence(request,case_id):
             raise ValidationError({"source_reference":"Camera references must be entered as a separate CCTV record."})
         camera=reference=""
         recorded_at=None
+    # Public demo accepts only quarantined test uploads if no scanner is present.
+    # Any real tenant must first configure a local malware scanner socket.
+    if (attachment is not None and not settings.IC_EVIDENCE_CLAMD_SOCKET
+        and case.incident.organisation.slug != "icommand360-demo"):
+        return Response({
+            "detail":"Evidence files cannot be accepted for real clients until malware scanning is configured. CCTV reference records remain available."
+        },status=503)
     staged_key=None
     try:
         with transaction.atomic():
@@ -138,13 +161,24 @@ def case_evidence(request,case_id):
                     "detail":"This case has reached the 40-record evidence limit. Contact a supervisor."
                 },status=409)
             props={}
+            scan_status=IncidentEvidence.ScanStatus.NOT_APPLICABLE
+            scan_engine=""
+            scan_at=None
             if attachment is not None:
                 props=store_evidence(attachment,locked,kind)
                 staged_key=props["storage_key"]
+                # Scan the entire staged file before exposing it to any download
+                # or positive review endpoint; failure is always quarantined.
+                with (Path(settings.IC_EVIDENCE_ROOT)/staged_key).open("rb") as source:
+                    scan_status,scan_engine=scan_stream(source)
+                if scan_engine:
+                    scan_at=timezone.now()
             item=IncidentEvidence(
                 case=locked,kind=kind,title=title,description=description,
                 source_camera=camera,source_reference=reference,
                 recorded_at=recorded_at,submitted_by=request.user,
+                scan_status=scan_status,scan_engine=scan_engine,
+                scan_checked_at=scan_at,
                 **props,
             )
             try:
@@ -156,6 +190,7 @@ def case_evidence(request,case_id):
                 "title":title,"size":item.byte_size,
                 "submitted_at":item.submitted_at.isoformat(),
                 "review_status":item.status,
+                "malware_scan_status":item.scan_status,
             })
     except Exception:
         if staged_key:
@@ -184,7 +219,11 @@ def review_evidence(request,evidence_id):
         if item.submitted_by_id==request.user.pk:
             return Response({"detail":"Independent review is required; submitters cannot verify their own evidence."},status=403)
         if decision==IncidentEvidence.Status.VERIFIED and item.storage_key:
-            # No verification decision may pass while underlying file integrity fails.
+            if item.scan_status != IncidentEvidence.ScanStatus.CLEAN:
+                return Response({
+                    "detail":"Unscanned, infected or failed-scan attachments cannot be independently verified."
+                },status=409)
+            # No positive verification may pass while underlying file integrity fails.
             checked=verified_open(item)
             checked.close()
         item.status=decision
@@ -214,6 +253,11 @@ def download_evidence(request,evidence_id):
         return Response({"detail":"Evidence record not found."},status=404)
     if not item.storage_key:
         return Response({"detail":"This CCTV entry contains a reference, not an uploaded file."},status=404)
+    if item.scan_status != IncidentEvidence.ScanStatus.CLEAN:
+        return Response({
+            "detail":"Attachment is quarantined until the configured malware scanner confirms it is clean.",
+            "scan_status":item.scan_status,
+        },status=423)
     attachment=verified_open(item)
     _audit(request.user,item,"control_room_evidence_downloaded",{
         "downloaded_at":timezone.now().isoformat(),

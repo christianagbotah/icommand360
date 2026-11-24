@@ -520,3 +520,13 @@
 .cr-evidence-self-review{font-style:italic;color:#8a9ba3}
 .cr-evidence-footer{font-size:10px;color:#8099a0;line-height:1.75}
 @media(max-width:720px){.cr-evidence-vault{padding:12px}.cr-evidence-card{padding:13px}.cr-evidence-form{padding:12px}.cr-evidence-form-row{grid-template-columns:minmax(0,1fr)}.cr-evidence-actions{width:100%}.cr-evidence-actions button:first-child{flex:1}.cr-evidence-form-footer button{flex:1}.cr-evidence-review-form>div button{flex:1}}
+
+/* Evidence hardening: explicit quarantine and restricted HQ preservation controls */
+.cr-evidence-details .cr-evidence-quarantine{display:block;color:#9e583c;background:#fff1e8;border:1px solid #f0d6c6;padding:9px 10px;border-radius:8px;font-size:11px;font-weight:800;line-height:1.5}
+.cr-evidence-details .cr-evidence-scan-clean{display:block;color:#317c5b;background:#e8f7ee;padding:8px 10px;border-radius:8px;font-size:11px;font-weight:800}
+.cr-evidence-custody-state{display:flex;flex-direction:column;gap:7px;padding:10px;border:1px solid #eed4b8;background:#fff7ea;border-radius:9px;font-size:11px;color:#956538;font-weight:700}
+.cr-evidence-custody-state>span{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.cr-evidence-custody-toggle{display:inline-flex;gap:8px;align-items:center;justify-content:center;align-self:flex-start;min-height:40px;padding:9px 13px;background:#eff7f5;border:1px solid #cde3dc;color:#35776c;border-radius:9px;font-size:11px;font-weight:800;cursor:pointer}
+.cr-evidence-custody-toggle:hover{background:#e3f3ed}
+.cr-evidence-custody-toggle:disabled{opacity:.5;cursor:not-allowed}
+.cr-evidence-review-form input[type=date]{background:#fff;color:#294655;border:1px solid #d2e0e4;border-radius:8px;padding:10px 11px;min-height:42px;width:100%;min-width:0;font-size:12px}

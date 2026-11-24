@@ -15,6 +15,10 @@ type EvidenceRecord={
   content_type:string;byte_size:number;sha256:string|null;has_attachment:boolean;
   submitted_by:string;submitted_at:string;status:EvidenceStatus;
   reviewed_by:string|null;reviewed_at:string|null;review_note:string;
+  scan_status:"not_applicable"|"unscanned"|"clean"|"infected"|"error";
+  scan_checked_at:string|null;
+  legal_hold:boolean;legal_hold_at:string|null;legal_hold_by:string|null;
+  legal_hold_reason:string;retention_review_on:string|null;
 };
 type EvidenceResponse={results:EvidenceRecord[];limit:number;notice:string};
 const root="/api/v1/control-room/";
@@ -49,11 +53,17 @@ function kindLabel(kind:EvidenceKind){
   return kind==="photo"?"Photo":kind==="document"?"PDF document":"CCTV recorder reference";
 }
 
-export default function ControlRoomEvidence({caseId}:{
-  caseId:number;
+export default function ControlRoomEvidence({caseId,orgId}:{
+  caseId:number;orgId:number;
 }){
   const [items,setItems]=useState<EvidenceRecord[]>([]);
   const [username,setUsername]=useState("");
+  const [canManageCustody,setCanManageCustody]=useState(false);
+  const [custodyId,setCustodyId]=useState<number|null>(null);
+  const [custodyAction,setCustodyAction]=useState<"place_hold"|"release_hold"|"set_retention_review">("place_hold");
+  const [custodyNote,setCustodyNote]=useState("");
+  const [custodyDate,setCustodyDate]=useState("");
+  const [custodyBusy,setCustodyBusy]=useState(false);
   const [loading,setLoading]=useState(true);
   const [submitting,setSubmitting]=useState(false);
   const [reviewBusy,setReviewBusy]=useState(false);
@@ -84,11 +94,20 @@ export default function ControlRoomEvidence({caseId}:{
   useEffect(()=>{void load()},[load]);
   useEffect(()=>{
     let active=true;
-    void fetchEvidence<{username:string}>("/api/v1/me/").then(x=>{
-      if(active)setUsername(x.username);
+    void fetchEvidence<{
+      username:string;is_superuser:boolean;
+      grants:{organisation_id:number;role:string;branch_id:number|null;site_id:number|null;client_id:number|null;region_id:number|null}[];
+    }>("/api/v1/me/").then(x=>{
+      if(active){
+        setUsername(x.username);
+        setCanManageCustody(x.is_superuser||x.grants.some(g=>
+          g.organisation_id===orgId&&["executive","admin"].includes(g.role)&&
+          !g.branch_id&&!g.site_id&&!g.client_id&&!g.region_id
+        ));
+      }
     }).catch(()=>{});
     return ()=>{active=false};
-  },[]);
+  },[orgId]);
   useEffect(()=>{
     const timer=setInterval(()=>{
       if(document.visibilityState==="visible")void load(true);
@@ -125,10 +144,12 @@ export default function ControlRoomEvidence({caseId}:{
         body.append("description",description.trim());
         body.append("file",file);
       }
-      await fetchEvidence(root+`cases/${caseId}/evidence/`,{
+      const saved=await fetchEvidence<{evidence:EvidenceRecord}>(root+`cases/${caseId}/evidence/`,{
         method:"POST",body,
       });
-      setMessage("Evidence saved with an audit event. Independent review is still required.");
+      setMessage(saved.evidence.has_attachment&&saved.evidence.scan_status!=="clean"?
+        "File recorded in quarantine. Downloads and positive verification remain blocked until malware scanning succeeds.":
+        "Evidence recorded with an audit event. Independent review is still required.");
       resetForm();setShowForm(false);
       await load(true);
     }catch(e){setError(e instanceof Error?e.message:"Evidence submission was not saved.")}
@@ -152,6 +173,23 @@ export default function ControlRoomEvidence({caseId}:{
     finally{setReviewBusy(false)}
   }
 
+  async function custody(event:React.FormEvent){
+    event.preventDefault();
+    if(custodyBusy||custodyId===null||custodyNote.trim().length<10)return;
+    setCustodyBusy(true);setError("");setMessage("");
+    try{
+      const data:Record<string,unknown>={action:custodyAction,note:custodyNote.trim()};
+      if(custodyAction==="set_retention_review")data.review_on=custodyDate||null;
+      await fetchEvidence(root+`evidence/${custodyId}/custody/`,{
+        method:"POST",body:JSON.stringify(data)
+      });
+      setMessage("Head Office custody action saved and audited. No evidence was deleted.");
+      setCustodyId(null);setCustodyNote("");setCustodyDate("");
+      await load(true);
+    }catch(e){setError(e instanceof Error?e.message:"Could not update evidence custody.")}
+    finally{setCustodyBusy(false)}
+  }
+
   const pending=items.filter(item=>item.status==="pending").length;
   const verified=items.filter(item=>item.status==="verified").length;
   return <section className="cr-evidence-vault">
@@ -169,7 +207,7 @@ export default function ControlRoomEvidence({caseId}:{
       </div>
     </header>
     <p className="cr-evidence-advisory"><ShieldCheck size={15}/>
-      JPEG, PNG, WebP or PDF only (8 MB per attachment). Files are not virus-scanned yet: treat downloaded documents as untrusted. CCTV references identify externally held recordings; they do not fetch or play footage. Never enter recorder passwords or tokens.
+      Files require a successful malware scan before download or positive verification. Scanning is not installed on this VPS: real-client file uploads are disabled and synthetic demo files stay quarantined. CCTV recorder references remain available; no footage is fetched or played.
     </p>
     {error&&<p role="alert" className="command-room-error"><AlertTriangle size={15}/>{error}</p>}
     {message&&<p role="status" className="command-room-notice"><CheckCircle2 size={15}/>{message}</p>}
@@ -242,9 +280,18 @@ export default function ControlRoomEvidence({caseId}:{
           <div className="cr-evidence-details">
             <span><HardDriveDownload size={13}/> {item.original_filename} · {(item.byte_size/1024).toFixed(1)} KB</span>
             <span className="cr-evidence-sha">SHA-256: <code>{item.sha256}</code></span>
-            <a href={root+`evidence/${item.id}/download/`}>
-              <Download size={14}/> Protected download
-            </a>
+            <span className={item.scan_status==="clean"?"cr-evidence-scan-clean":"cr-evidence-quarantine"}>
+              {item.scan_status==="clean"?
+                "Scanner reported clean; file integrity will be checked again at download.":
+                item.scan_status==="infected"?"Malware detected — download prohibited.":
+                item.scan_status==="error"?"Scan unavailable or failed — file quarantined.":
+                "Not yet scanned — file quarantined."}
+            </span>
+            {item.scan_status==="clean"?
+              <a href={root+`evidence/${item.id}/download/`}>
+                <Download size={14}/> Protected download
+              </a>:
+              <small>Download and positive verification unavailable until a successful scan.</small>}
           </div>:
           <div className="cr-evidence-details">
             <span>Recorder/camera: <strong>{item.source_camera}</strong></span>
@@ -252,6 +299,40 @@ export default function ControlRoomEvidence({caseId}:{
             <span>Recorded {date(item.recorded_at)}</span>
             <span className="cr-evidence-cctv-note">Recorder reference only; no video was uploaded or retrieved.</span>
           </div>}
+        {(item.legal_hold||item.retention_review_on)&&<div className="cr-evidence-custody-state">
+          {item.legal_hold&&<span><FileLock2 size={14}/> Legal hold by {item.legal_hold_by} since {date(item.legal_hold_at)}</span>}
+          {item.retention_review_on&&<span>Retention review due {item.retention_review_on} (no automatic deletion)</span>}
+        </div>}
+        {canManageCustody&&<button type="button" className="cr-evidence-custody-toggle"
+          disabled={custodyBusy}
+          onClick={()=>{
+            setCustodyId(custodyId===item.id?null:item.id);
+            setCustodyAction(item.legal_hold?"release_hold":"place_hold");
+            setCustodyNote("");setCustodyDate(item.retention_review_on||"");setError("");
+          }}>
+          <ShieldCheck size={14}/> {custodyId===item.id?"Close custody controls":"Manage legal hold / retention"}
+        </button>}
+        {custodyId===item.id&&canManageCustody&&<form className="cr-evidence-review-form" onSubmit={event=>void custody(event)}>
+          <label>Custody action
+            <select value={custodyAction} onChange={event=>setCustodyAction(event.target.value as "place_hold"|"release_hold"|"set_retention_review")}>
+              {!item.legal_hold&&<option value="place_hold">Place legal hold</option>}
+              {item.legal_hold&&<option value="release_hold">Release active legal hold</option>}
+              <option value="set_retention_review">Set / clear retention review date</option>
+            </select>
+          </label>
+          {custodyAction==="set_retention_review"&&<label>Future review date (blank clears the reminder only)
+            <input type="date" value={custodyDate} onChange={event=>setCustodyDate(event.target.value)}/>
+          </label>}
+          <label>Recorded Head Office reason
+            <textarea rows={3} required minLength={10} maxLength={1000}
+              value={custodyNote} onChange={event=>setCustodyNote(event.target.value)}
+              placeholder="Explain the hold, release or retention-review change"/>
+          </label>
+          <div><button type="button" disabled={custodyBusy} onClick={()=>setCustodyId(null)}>Cancel</button>
+            <button type="submit" disabled={custodyBusy||custodyNote.trim().length<10}>
+              {custodyBusy?"Recording…":"Confirm custody update"}
+            </button></div>
+        </form>}
         {item.reviewed_at&&<div className="cr-evidence-review-result">
           {item.status==="verified"?<CheckCircle2 size={15}/>:<ShieldX size={15}/>}
           <div><strong>{item.status==="verified"?(item.kind==="cctv_reference"?"CCTV reference metadata reviewed":"Independent verification"):"Independent rejection"} · {item.reviewed_by} · {date(item.reviewed_at)}</strong>
@@ -260,7 +341,8 @@ export default function ControlRoomEvidence({caseId}:{
         {item.status==="pending"&&username&&item.submitted_by!==username&&
           <div className="cr-evidence-review-actions">
             <button type="button" disabled={reviewBusy} onClick={()=>{
-              setReviewId(reviewId===item.id?null:item.id);setReviewNote("");setDecision("verified");setError("");
+              setReviewId(reviewId===item.id?null:item.id);setReviewNote("");
+              setDecision(item.has_attachment&&item.scan_status!=="clean"?"rejected":"verified");setError("");
             }}><ClipboardCheck size={14}/> Independent review</button>
           </div>}
         {item.status==="pending"&&item.submitted_by===username&&
@@ -268,7 +350,9 @@ export default function ControlRoomEvidence({caseId}:{
         {reviewId===item.id&&<form className="cr-evidence-review-form" onSubmit={event=>void review(event)}>
           <label>Verification decision
             <select value={decision} onChange={event=>setDecision(event.target.value as "verified"|"rejected")}>
-              <option value="verified">Verified — independently inspected</option>
+              <option value="verified" disabled={item.has_attachment&&item.scan_status!=="clean"}>
+                Verified — independently inspected
+              </option>
               <option value="rejected">Rejected — unreliable or insufficient</option>
             </select>
           </label>
@@ -283,6 +367,6 @@ export default function ControlRoomEvidence({caseId}:{
             </button></div>
         </form>}
       </article>)}</div>}
-    <small className="cr-evidence-footer">Evidence cannot be edited or deleted from this interface. Downloads and decisions are audited; records are not a forensic-grade tamper-proof chain of custody. Access is checked on every request.</small>
+    <small className="cr-evidence-footer">No evidence deletion occurs from retention dates or legal-hold release. Head Office custody changes are audited. Scanning/quarantine is required before file access; an antivirus verdict is not forensic certification. Encrypted off-server evidence backups are not yet configured.</small>
   </section>;
 }

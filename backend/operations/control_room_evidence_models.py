@@ -20,6 +20,13 @@ class IncidentEvidence(models.Model):
         VERIFIED = "verified", "Verified by second person"
         REJECTED = "rejected", "Rejected by second person"
 
+    class ScanStatus(models.TextChoices):
+        NOT_APPLICABLE = "not_applicable", "CCTV reference; no file"
+        UNSCANNED = "unscanned", "Not yet scanned"
+        CLEAN = "clean", "Scanner reported clean"
+        INFECTED = "infected", "Scanner reported malicious content"
+        ERROR = "error", "Scan failed; quarantined"
+
     case = models.ForeignKey(
         "operations.ControlRoomCase", on_delete=models.PROTECT,
         related_name="evidence_records",
@@ -47,6 +54,19 @@ class IncidentEvidence(models.Model):
     )
     reviewed_at = models.DateTimeField(null=True, blank=True)
     review_note = models.CharField(max_length=1000, blank=True)
+    scan_status = models.CharField(
+        max_length=20, choices=ScanStatus.choices, default=ScanStatus.UNSCANNED
+    )
+    scan_checked_at = models.DateTimeField(null=True, blank=True)
+    scan_engine = models.CharField(max_length=80, blank=True)
+    legal_hold = models.BooleanField(default=False)
+    legal_hold_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="incident_evidence_holds",
+    )
+    legal_hold_at = models.DateTimeField(null=True, blank=True)
+    legal_hold_reason = models.CharField(max_length=1000, blank=True)
+    retention_review_on = models.DateField(null=True, blank=True)
 
     class Meta:
         ordering = ("-submitted_at", "-pk")
@@ -73,6 +93,11 @@ class IncidentEvidence(models.Model):
                 raise ValidationError("Document evidence must be a PDF.")
             if self.kind == self.Kind.PHOTO and not self.mime_type.startswith("image/"):
                 raise ValidationError("Photo evidence must be an accepted image format.")
+        if self.legal_hold and (
+            not self.legal_hold_by_id or not self.legal_hold_at
+            or len(self.legal_hold_reason.strip()) < 10
+        ):
+            raise ValidationError("A legal hold requires an authorized owner, time and reason.")
         if self.status != self.Status.PENDING and (
             not self.reviewed_by_id or not self.reviewed_at or len(self.review_note.strip()) < 10
         ):
