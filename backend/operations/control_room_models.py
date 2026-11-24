@@ -37,6 +37,17 @@ class ControlRoomCase(models.Model):
     responding_at = models.DateTimeField(null=True, blank=True)
     contained_at = models.DateTimeField(null=True, blank=True)
     closed_at = models.DateTimeField(null=True, blank=True)
+    assignment_generation = models.PositiveIntegerField(default=0)
+    assignment_status = models.CharField(max_length=15, choices=[
+        ("unassigned", "No assigned responder"),
+        ("pending", "Awaiting responder acceptance"),
+        ("accepted", "Accepted by responder"),
+        ("declined", "Declined by responder"),
+        ("overdue", "No answer by deadline"),
+    ], default="unassigned")
+    assignment_sent_at = models.DateTimeField(null=True, blank=True)
+    assignment_due_at = models.DateTimeField(null=True, blank=True)
+    assignment_responded_at = models.DateTimeField(null=True, blank=True)
     ack_due_at = models.DateTimeField(null=True, blank=True)
     response_due_at = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -262,3 +262,114 @@ export function ControlRoomInbox(){
     <p className="command-alert-disclaimer">Notifications are visible only while signed into iCommand360. Reading one does not acknowledge or complete the related security response.</p>
   </section>;
 }
+
+
+/** Scoped responder task acceptance; intentionally no dispatch confirmation. */
+export function ResponderAssignments(){
+  type Task={
+    id:number; reference:string;title:string;severity:string;
+    site_name:string;branch_name:string;
+    assignment_generation:number;
+    assignment_status:"pending"|"accepted"|"declined"|"overdue";
+    assigned_at:string|null;accept_by:string|null;responded_at:string|null;
+  };
+  const [tasks,setTasks]=useState<Task[]>([]);
+  const [loading,setLoading]=useState(true);
+  const [busy,setBusy]=useState<number|null>(null);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const [decision,setDecision]=useState<{id:number;action:"accept"|"decline"}|null>(null);
+  const [note,setNote]=useState("");
+  const refresh=useCallback(async(quiet=false)=>{
+    if(!quiet)setLoading(true);
+    try{
+      const response=await fetchInternal<{results:Task[]}>("my-assignments/");
+      setTasks(response.results);
+      if(!quiet)setError("");
+    }catch(e){setError(e instanceof Error?e.message:"Unable to retrieve assigned response tasks.")}
+    finally{if(!quiet)setLoading(false)}
+  },[]);
+  useEffect(()=>{void refresh()},[refresh]);
+  useEffect(()=>{
+    const timer=setInterval(()=>{
+      if(document.visibilityState==="visible")void refresh(true);
+    },60000);
+    return ()=>clearInterval(timer);
+  },[refresh]);
+  async function decide(event:React.FormEvent,task:Task){
+    event.preventDefault();
+    if(!decision||busy!==null||note.trim().length<10)return;
+    if(decision.action==="decline"&&!window.confirm(
+      "Decline this assignment? The control room will be alerted to choose another responder."
+    ))return;
+    setBusy(task.id);setError("");setNotice("");
+    try{
+      await fetchInternal(`my-assignments/${task.id}/decision/`,{
+        method:"POST",body:JSON.stringify({
+          action:decision.action,
+          generation:task.assignment_generation,
+          note:note.trim(),
+        }),
+      });
+      setNotice(decision.action==="accept"?
+        "Assignment accepted and timestamped. Await control-room coordination; no physical dispatch is confirmed.":
+        "Decline recorded. An internal escalation has been sent to the control-room managers.");
+      setDecision(null);setNote("");
+      await refresh(true);
+    }catch(e){setError(e instanceof Error?e.message:"Unable to record your decision.")}
+    finally{setBusy(null)}
+  }
+  return <section className="command-assignment-panel">
+    <header className="command-inbox-heading">
+      <div><h3><ShieldCheck size={19}/> My responder assignments</h3>
+        <p>Confirm or decline only tasks assigned to your account and operating branch.</p></div>
+      <button title="Refresh responder assignments" disabled={loading}
+        className="command-assignment-refresh" onClick={()=>void refresh()}><RefreshCw size={16}/></button>
+    </header>
+    {error&&<p className="command-room-error">{error}</p>}
+    {notice&&<p className="command-room-notice">{notice}</p>}
+    {loading?<p className="command-inbox-empty">Checking assigned responses…</p>:
+      !tasks.length?<div className="command-inbox-empty">
+        No active responder assignments for your authorized account.
+      </div>:
+      <div className="command-assignment-list">
+        {tasks.map(task=><article key={task.id} className="command-assignment-card">
+          <div className="command-assignment-card-head">
+            <div><small>{task.reference} · {task.severity.toUpperCase()}</small>
+              <strong>{task.title}</strong>
+              <p>{task.site_name} · {task.branch_name}</p></div>
+            <span className={task.assignment_status}>{task.assignment_status}</span>
+          </div>
+          <p className="command-assignment-deadline">Acceptance due {localTime(task.accept_by)}</p>
+          {task.assignment_status==="pending" && (!task.accept_by || Date.now()<=Date.parse(task.accept_by))?
+            <div className="command-assignment-actions">
+              <button type="button" className="accept" disabled={busy!==null}
+                onClick={()=>{setDecision({id:task.id,action:"accept"});setNote("")}}>Accept assignment</button>
+              <button type="button" className="decline" disabled={busy!==null}
+                onClick={()=>{setDecision({id:task.id,action:"decline"});setNote("")}}>Decline assignment</button>
+            </div>:
+            <p className="command-assignment-notice">
+              {task.assignment_status==="accepted"?"Accepted "+localTime(task.responded_at):
+               task.assignment_status==="declined"?"Declined; manager reassignment required":
+               task.assignment_status==="overdue"?"Acceptance window expired; manager reassignment required":
+               "Acceptance window ended; refresh to see escalation status"}
+            </p>}
+          {decision?.id===task.id&&<form className="command-assignment-response"
+            onSubmit={event=>void decide(event,task)}>
+            <label>{decision.action==="accept"?"Confirm your availability and response readiness":"Reason for declining the assignment"}
+              <textarea rows={3} minLength={10} maxLength={1000} required
+                value={note} onChange={e=>setNote(e.target.value)}
+                placeholder="Record your decision in at least 10 characters"/>
+            </label>
+            <div>
+              <button type="button" onClick={()=>setDecision(null)} disabled={busy!==null}>Cancel</button>
+              <button type="submit" className="primary" disabled={busy!==null||note.trim().length<10}>
+                {busy===task.id?"Recording…":"Confirm "+decision.action}
+              </button>
+            </div>
+          </form>}
+        </article>)}
+      </div>}
+    <p className="command-alert-disclaimer">Digital acceptance does not establish arrival at a security post, an emergency-service dispatch, or that an external message was delivered.</p>
+  </section>;
+}

@@ -21,6 +21,7 @@ DEMO_ROLES = (
     ("demo.takoradi", "Takoradi branch manager", "operations", "TAK"),
     ("demo.finance", "Finance officer", "finance", None),
     ("demo.guard", "Security officer", "guard", "ACC"),
+    ("demo.supervisor", "Accra response supervisor", "supervisor", "ACC"),
 )
 
 

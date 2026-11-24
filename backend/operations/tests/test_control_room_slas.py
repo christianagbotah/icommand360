@@ -149,6 +149,13 @@ class ControlRoomSlaTests(TestCase):
         self.assertIsNotNone(a.cleared_at)
         self.assertEqual(ControlRoomAlert.objects.filter(case=item).count(),2)
         self.assertEqual(self.action(item,"assign",assigned_to=self.responder.pk).status_code,200)
+        self.api.force_authenticate(user=self.supervisor)
+        self.assertEqual(self.api.post(
+            f"/api/v1/control-room/my-assignments/{item.pk}/decision/",{
+                "action":"accept", "generation":1,
+                "note":"I accept this internal test assignment immediately."
+            },format="json").status_code,200)
+        self.api.force_authenticate(user=self.manager)
         self.assertEqual(self.action(item,"start_response").status_code,200)
         r=ControlRoomAlert.objects.get(case=item,kind=ControlRoomAlert.Kind.RESPONSE)
         self.assertIsNotNone(r.cleared_at)

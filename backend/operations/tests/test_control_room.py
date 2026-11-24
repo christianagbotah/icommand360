@@ -31,13 +31,17 @@ class ControlRoomLifecycleTests(TestCase):
         cls.sibling_manager = User.objects.create_user("sibling-manager", password="testing-only")
         cls.guard = User.objects.create_user("room-guard", password="testing-only")
         cls.executive = User.objects.create_user("hq-exec", password="testing-only")
+        cls.responder_user = User.objects.create_user("example-responder", password="testing-only")
+        AccessGrant.objects.create(user=cls.responder_user, organisation=cls.org,
+                                   branch=cls.branch, role="supervisor")
         AccessGrant.objects.create(user=cls.manager, organisation=cls.org, branch=cls.branch, role="operations")
         AccessGrant.objects.create(user=cls.sibling_manager, organisation=cls.org, branch=cls.sibling, role="operations")
         AccessGrant.objects.create(user=cls.guard, organisation=cls.org, branch=cls.branch, role="guard")
         AccessGrant.objects.create(user=cls.executive, organisation=cls.org, role="executive")
         cls.responder = Employee.objects.create(
             organisation=cls.org, branch=cls.branch, first_name="Ama", last_name="Responder",
-            role="supervisor", employee_number="S-1", status="active"
+            role="supervisor", employee_number="S-1", status="active",
+            user=cls.responder_user,
         )
         cls.other_responder = Employee.objects.create(
             organisation=cls.org, branch=cls.sibling, first_name="Kojo", last_name="Other",
@@ -78,6 +82,13 @@ class ControlRoomLifecycleTests(TestCase):
         self.assertEqual(self.act(pk,"acknowledge").status_code,409)
         self.assertEqual(self.act(pk,"start_response").status_code,409)
         self.assertEqual(self.act(pk,"assign",assigned_to=self.responder.pk).status_code,200)
+        self.assertEqual(self.act(pk,"start_response").status_code,409)
+        self.api.force_authenticate(user=self.responder_user)
+        self.assertEqual(self.api.post(f"/api/v1/control-room/my-assignments/{pk}/decision/",{
+            "action":"accept", "generation":1,
+            "note":"I accept this fictional digital response assignment."
+        },format="json").status_code,200)
+        self.api.force_authenticate(user=self.manager)
         self.assertEqual(self.act(pk,"start_response").status_code,200)
         self.assertEqual(self.act(pk,"contain").status_code,200)
         self.assertEqual(self.act(pk,"close").status_code,200)
@@ -87,7 +98,7 @@ class ControlRoomLifecycleTests(TestCase):
         self.assertEqual(case.assigned_to_id,self.responder.pk)
         self.assertIsNotNone(case.acknowledged_at)
         self.assertIsNotNone(case.closed_at)
-        self.assertEqual(ControlRoomEvent.objects.filter(case=case).count(),6)
+        self.assertEqual(ControlRoomEvent.objects.filter(case=case).count(),7)
         self.incident.refresh_from_db()
         self.assertEqual(self.incident.status,Incident.Status.OPEN)  # Incident workflow remains independent.
 
@@ -96,6 +107,12 @@ class ControlRoomLifecycleTests(TestCase):
         self.act(pk,"acknowledge")
         self.assertEqual(self.act(pk,"assign",assigned_to=self.other_responder.pk).status_code,404)
         self.assertEqual(self.act(pk,"assign",assigned_to=self.responder.pk).status_code,200)
+        self.api.force_authenticate(user=self.responder_user)
+        self.assertEqual(self.api.post(f"/api/v1/control-room/my-assignments/{pk}/decision/",{
+            "action":"accept","generation":1,
+            "note":"I acknowledge and accept the response assignment."
+        },format="json").status_code,200)
+        self.api.force_authenticate(user=self.manager)
         self.responder.status="suspended"
         self.responder.save()
         self.assertEqual(self.act(pk,"start_response").status_code,400)

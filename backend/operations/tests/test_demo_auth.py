@@ -3,9 +3,10 @@ import os
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.test import Client, TestCase
 
-from operations.models import AccessGrant, Branch, Organisation
+from operations.models import AccessGrant, Branch, Employee, Organisation
 
 
 class DemoAuthenticationTests(TestCase):
@@ -26,7 +27,8 @@ class DemoAuthenticationTests(TestCase):
         with patch.dict(os.environ, {"ICOMMAND_PUBLIC_DEMO_ENABLED":"1"}):
             r = self.client.get("/api/v1/auth/demo-accounts/")
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(len(r.json()["accounts"]), 5)
+        self.assertEqual(len(r.json()["accounts"]), 6)
+        self.assertTrue(any(x["username"]=="demo.supervisor" for x in r.json()["accounts"]))
         self.assertNotIn("password", r.content.decode().lower())
 
     def test_correct_scoped_account_can_enter_demo(self):
@@ -65,3 +67,29 @@ class DemoAuthenticationTests(TestCase):
             r = self.client.post("/api/v1/auth/demo-login/",data='{"username":"demo.accra"}',
                                  content_type="application/json")
         self.assertEqual(r.status_code,503)
+
+    def test_supervisor_persona_provisioning_is_explicit_and_isolated(self):
+        Employee.objects.create(
+            organisation=self.org, branch=self.branch,
+            employee_number="DEMO-SUP-001", first_name="Fictional", last_name="Supervisor",
+            role=Employee.Role.SUPERVISOR, status=Employee.Status.ACTIVE,
+        )
+        call_command("provision_demo_responder",verbosity=0)
+        self.assertFalse(get_user_model().objects.filter(username="demo.supervisor").exists())
+        call_command("provision_demo_responder","--apply",verbosity=0)
+        call_command("provision_demo_responder","--apply",verbosity=0)
+        supervisor=get_user_model().objects.get(username="demo.supervisor")
+        self.assertFalse(supervisor.has_usable_password())
+        self.assertFalse(supervisor.is_superuser)
+        self.assertFalse(supervisor.is_staff)
+        self.assertEqual(AccessGrant.objects.filter(user=supervisor).count(),1)
+        grant=AccessGrant.objects.get(user=supervisor)
+        self.assertEqual(grant.organisation,self.org)
+        self.assertEqual(grant.branch,self.branch)
+        self.assertEqual(grant.role,AccessGrant.Role.SUPERVISOR)
+        self.assertEqual(Employee.objects.filter(user=supervisor,organisation=self.org).count(),1)
+        self.assertFalse(AccessGrant.objects.filter(user=supervisor,organisation=self.real_org).exists())
+        with patch.dict(os.environ, {"ICOMMAND_PUBLIC_DEMO_ENABLED":"1"}):
+            r=self.client.post("/api/v1/auth/demo-login/",data=json.dumps({"username":"demo.supervisor"}),
+                               content_type="application/json")
+        self.assertEqual(r.status_code,200,r.content)

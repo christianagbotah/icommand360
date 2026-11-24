@@ -7,7 +7,7 @@ import {
   FileWarning, Headset, MapPin, RefreshCw, Radio, ShieldCheck, UserRoundCheck,
 } from "lucide-react";
 
-type Action = "acknowledge"|"assign"|"start_response"|"contain"|"close"|"note";
+type Action = "acknowledge"|"assign"|"reassign"|"start_response"|"contain"|"close"|"note";
 type Stage = "queued"|"acknowledged"|"assigned"|"responding"|"contained"|"closed";
 type IncidentCandidate = {
   id:number; reference:string; title:string; severity:string;
@@ -23,6 +23,9 @@ type CommandCase = {
   severity:string; incident_status:string; organisation:number;
   branch:number; branch_name:string; site_name:string;
   state:Stage; assigned_to:number|null; assigned_name:string|null;
+  assignment_status:"unassigned"|"pending"|"accepted"|"declined"|"overdue";
+  assignment_generation:number; assignment_due_at:string|null;
+  assignment_responded_at:string|null;
   opened_at:string; acknowledged_at:string|null; responding_at:string|null;
   contained_at:string|null; closed_at:string|null; events:CaseEvent[];
 };
@@ -60,6 +63,15 @@ async function read<T>(url:string, init:RequestInit={}):Promise<T>{
       `Request failed (${r.status})`
   );
   return data as T;
+}
+function actionFor(item:CommandCase):{action:Action;label:string}|null{
+  if(item.state==="assigned"){
+    if(item.assignment_status==="accepted")return {action:"start_response",label:"Start response"};
+    if(["unassigned","declined","overdue"].includes(item.assignment_status))
+      return {action:"reassign",label:"Reassign responder"};
+    return null;
+  }
+  return nextAction[item.state]||null;
 }
 function date(value:string|null){
   if(!value)return "—";
@@ -128,7 +140,7 @@ export default function ControlRoomStudio({orgId,branchId}:{
   async function prepare(caseItem:CommandCase, action:Action){
     setActionTarget({id:caseItem.id,action});
     setActionNote("");setResponderId("");setResponders([]);setError("");
-    if(action==="assign"){
+    if(action==="assign"||action==="reassign"){
       try{
         const result=await read<{results:Responder[]}>(root+
           `responders/?organisation=${caseItem.organisation}&branch=${caseItem.branch}`);
@@ -140,7 +152,7 @@ export default function ControlRoomStudio({orgId,branchId}:{
   async function act(e:React.FormEvent){
     e.preventDefault();
     if(!actionTarget||busy||actionNote.trim().length<10)return;
-    if(actionTarget.action==="assign"&&!responderId)return;
+    if((actionTarget.action==="assign"||actionTarget.action==="reassign")&&!responderId)return;
     if(actionTarget.action==="start_response"&&!window.confirm(
       "Record that internal response has begun? This is not an emergency-service dispatch."
     ))return;
@@ -153,7 +165,7 @@ export default function ControlRoomStudio({orgId,branchId}:{
         method:"POST",
         body:JSON.stringify({
           action:actionTarget.action,note:actionNote.trim(),
-          ...(actionTarget.action==="assign"?{assigned_to:Number(responderId)}:{}),
+          ...(["assign","reassign"].includes(actionTarget.action)?{assigned_to:Number(responderId)}:{}),
         }),
       });
       setNotice("Response action recorded with timestamp and audit history.");
@@ -228,17 +240,24 @@ export default function ControlRoomStudio({orgId,branchId}:{
               <span><Clock3 size={14}/> Opened {date(item.opened_at)}</span>
               <span><UserRoundCheck size={14}/> {item.assigned_name||"No responder assigned"}</span>
             </div>
+            {item.state==="assigned"&&<div className="command-room-assignment-status">
+              <strong>Responder: {item.assignment_status.replaceAll("_"," ")}</strong>
+              <small>Acceptance deadline {date(item.assignment_due_at)}</small>
+              <small>Response {date(item.assignment_responded_at)}</small>
+              {item.assignment_status==="pending"&&<em>Awaiting the assigned responder's explicit decision. This is not a confirmed dispatch.</em>}
+              {(["unassigned","declined","overdue"].includes(item.assignment_status))&&<em>Manager action required: issue a new responder acceptance request.</em>}
+            </div>}
             {item.state!=="closed"&&<div className="command-room-actions">
-              {nextAction[item.state]&&<button onClick={()=>void prepare(item,nextAction[item.state]!.action)}
+              {actionFor(item)&&<button onClick={()=>void prepare(item,actionFor(item)!.action)}
                 disabled={busy} className="command-room-primary">
-                {nextAction[item.state]!.label} <ArrowRight size={15}/></button>}
+                {actionFor(item)!.label} <ArrowRight size={15}/></button>}
               <button className="command-room-secondary" disabled={busy} onClick={()=>void prepare(item,"note")}>
                 Add coordination note
               </button>
             </div>}
             {actionTarget?.id===item.id&&<form className="command-room-action-form" onSubmit={e=>void act(e)}>
-              <strong>{actionTarget.action==="note"?"Record coordination note":nextAction[item.state]?.label}</strong>
-              {actionTarget.action==="assign"&&<label>Choose responder
+              <strong>{actionTarget.action==="note"?"Record coordination note":actionFor(item)?.label}</strong>
+              {(actionTarget.action==="assign"||actionTarget.action==="reassign")&&<label>Choose responder
                 <select value={responderId} required onChange={e=>setResponderId(e.target.value)}>
                   <option value="">Select control-room operator or supervisor</option>
                   {responders.map(x=><option key={x.id} value={x.id}>{x.name} · {x.role.replaceAll("_"," ")}</option>)}
@@ -251,7 +270,7 @@ export default function ControlRoomStudio({orgId,branchId}:{
               </label>
               <div><button type="button" className="command-room-secondary" onClick={()=>setActionTarget(null)} disabled={busy}>Cancel</button>
                 <button type="submit" className="command-room-primary"
-                  disabled={busy||actionNote.trim().length<10||(actionTarget.action==="assign"&&!responderId)}>
+                  disabled={busy||actionNote.trim().length<10||(["assign","reassign"].includes(actionTarget.action)&&!responderId)}>
                   {busy?"Saving…":"Confirm action"}
                 </button></div>
             </form>}

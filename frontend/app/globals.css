@@ -347,3 +347,44 @@
   .command-inbox-list article{flex-direction:column;align-items:stretch}
   .command-inbox-list article button{width:100%}
 }
+
+/* Explicit responder decision and reassignment — responsive command room */
+.command-room-assignment-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 13px;border:1px solid #d9e8e8;border-radius:9px;background:#f4f9f9;padding:11px 13px;font-size:11px;color:#607784}
+.command-room-assignment-status strong{color:#2e6670;text-transform:capitalize}
+.command-room-assignment-status small{font-size:10px;color:#849aa6}
+.command-room-assignment-status em{font-style:normal;flex-basis:100%;color:#8c622e;font-size:11px;line-height:1.6}
+.command-assignment-panel{display:flex;flex-direction:column;gap:13px;background:#fff;border:1px solid #dfe7eb;border-radius:13px;padding:20px;box-shadow:0 5px 20px #1735490c;min-width:0}
+.command-assignment-refresh{border:1px solid #d7e6e7;border-radius:9px;background:#f1f8f7;padding:10px;color:#436d76}
+.command-assignment-list{display:flex;flex-direction:column;gap:11px}
+.command-assignment-card{border:1px solid #dce6e9;border-radius:12px;padding:17px;background:linear-gradient(180deg,#fff,#fbfdfd)}
+.command-assignment-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.command-assignment-card-head>div{min-width:0;flex:1}
+.command-assignment-card-head small{display:block;font-size:10px;color:#287f77;font-weight:800;margin-bottom:8px}
+.command-assignment-card-head strong{display:block;font-size:14px;color:#2b4756;line-height:1.4;overflow-wrap:anywhere}
+.command-assignment-card-head p{color:#748b98;font-size:11px;margin-top:6px}
+.command-assignment-card-head>span{font-size:10px;font-weight:800;border-radius:20px;padding:7px 10px;background:#edf1f3;color:#638092;white-space:nowrap;text-transform:capitalize}
+.command-assignment-card-head>span.pending{background:#fff0d8;color:#9e6b2b}
+.command-assignment-card-head>span.accepted{background:#e0f5e9;color:#218164}
+.command-assignment-card-head>span.declined,.command-assignment-card-head>span.overdue{background:#ffe7df;color:#a75438}
+.command-assignment-deadline{font-size:11px;color:#778a99;margin:12px 0;line-height:1.5}
+.command-assignment-actions{display:flex;gap:9px;flex-wrap:wrap}
+.command-assignment-actions button{min-height:44px;min-width:143px;flex:1;border-radius:9px;padding:10px 13px;font-size:12px;font-weight:800}
+.command-assignment-actions button.accept{background:var(--brand-accent,var(--teal));border:1px solid var(--brand-accent,var(--teal));color:#fff}
+.command-assignment-actions button.decline{background:#fff4ef;border:1px solid #f3d6cb;color:#9a543e}
+.command-assignment-actions button:disabled{opacity:.5;cursor:not-allowed}
+.command-assignment-response{background:#f7fbfb;border:1px solid #d8e8e7;border-radius:10px;padding:14px;margin-top:12px;display:flex;flex-direction:column;gap:12px}
+.command-assignment-response label{font-size:11px;font-weight:800;color:#54707e;display:flex;flex-direction:column;gap:7px}
+.command-assignment-response textarea{min-height:77px;width:100%;border:1px solid #cddfe1;background:#fff;color:#304953;padding:11px;border-radius:9px;font-size:12px;resize:vertical}
+.command-assignment-response>div{display:flex;justify-content:flex-end;gap:9px}
+.command-assignment-response>div button{min-height:41px;padding:10px 14px;border:1px solid #d5e2e4;background:#fff;color:#53717c;border-radius:8px;font-weight:800;font-size:11px}
+.command-assignment-response>div button.primary{color:#fff;background:var(--brand-accent,var(--teal));border-color:var(--brand-accent,var(--teal))}
+.command-assignment-notice{font-size:11px;color:#718897;line-height:1.65;margin-top:10px}
+@media(max-width:650px){
+  .command-assignment-panel{padding:15px}
+  .command-assignment-card{padding:14px}
+  .command-assignment-card-head{flex-wrap:wrap}
+  .command-assignment-actions{display:flex;flex-direction:column}
+  .command-assignment-actions button{width:100%;min-width:0}
+  .command-room-assignment-status{flex-direction:column;align-items:flex-start}
+  .command-room-assignment-status em{flex-basis:auto}
+}

@@ -256,3 +256,16 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Mobile-friendly alert board and personal notice inbox; browser refresh every 60 seconds only while the relevant page is open. No native push or background mobile delivery.
 - [x] Scheduled idempotent five-minute server scan using scan_control_room_slas --days 30; timer definitions are under deploy/icommand360-controlroom-sla.* and must be explicitly enabled on each authorized environment.
 - [ ] No SMS, email, web push, vendor dispatch or emergency hotline integration, certified acknowledgment/response SLA or verified responder arrival. The recorded response represents internal coordination only. Site CCTV and patrol GPS are not verified by this feature.
+
+
+## Responder acknowledgment and reassignment routing (2026-11-24)
+
+- [x] Assigned response supervisors and control-room operators now need an active linked login and branch-scoped security grant before they can receive an assignment.
+- [x] A separately authenticated responder must explicitly **accept or decline** each assignment, with a required written note, timestamp, assignment generation and audit event. This is digital acceptance only, not verification of arrival or actual dispatch.
+- [x] Initial illustrative responder-decision windows: critical 3 minutes, high 5, medium 10, low 15. Every assignment snapshots its own acceptance deadline.
+- [x] Manager action "response underway" is now blocked until the assigned responder accepts the current generation; cases issued before this update may be reissued for explicit acknowledgment.
+- [x] Declined and unanswered assignments create one persistent escalation per generation, notifying currently authorized branch/HQ managers via the in-app inbox; the existing five-minute control-room SLA timer also scans unanswered assignments.
+- [x] Supervisors may reassign to a different authorized, login-enabled responder with a mandatory note; the previous escalation is retained and closed, and a new generation receives a separate inbox task. Repeat decisions, stale generations, inactive users, revoked access and cross-branch actions are rejected.
+- [x] Mobile-friendly "My responder assignments" cards are visible in the existing My response alerts workspace, with accept/decline and private audit notes.
+- [x] Opt-in demo-only Accra Response Supervisor persona, provisioned explicitly against the fictional demonstration company and employee; no real Cedar tenant information is edited.
+- [ ] No SMS, email, native push, radio/dispatch integrations, actual attendance proof, GIS location proof, or automatic emergency-service escalation. Internal assignment acceptance is not legal confirmation of deployment.

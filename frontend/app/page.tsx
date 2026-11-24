@@ -11,7 +11,7 @@ import LedgerStudio from "../components/LedgerStudio";
 import ProcurementStudio from "../components/ProcurementStudio";
 import PatrolStudio from "../components/PatrolStudio";
 import ControlRoomStudio from "../components/ControlRoomStudio";
-import { ControlRoomInbox } from "../components/ControlRoomAlerts";
+import { ControlRoomInbox, ResponderAssignments } from "../components/ControlRoomAlerts";
 import type { Branding } from "../components/WebsiteCanvas";
 import type { CSSProperties } from "react";
 import {
@@ -564,7 +564,7 @@ export default function Home() {
         {!orgId&&!section.startsWith("my-")?<section className="empty-state welcome-empty"><Building2 size={35}/><h3>Set up your first organization</h3>
           <p>Ask the system administrator to create the organization and assign you an access grant. No company data is loaded by default.</p></section>:
         section==="my-response-alerts"?
-          <ControlRoomInbox/>
+          <><ResponderAssignments/><ControlRoomInbox/></>
         :section==="control-room" && orgId?
           <ControlRoomStudio orgId={orgId} branchId={branchId}/>
         :section==="patrol" && orgId?
