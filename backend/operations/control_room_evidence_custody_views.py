@@ -33,9 +33,11 @@ def custody_action(request,evidence_id):
         raise ValidationError({"action":"Choose place_hold, release_hold, or set_retention_review."})
     note=_note(request.data)
     with transaction.atomic():
+        # PostgreSQL cannot SELECT FOR UPDATE across nullable outer joins.
+        # Do not join nullable reviewed_by/legal_hold_by relations here.
         item=get_object_or_404(
             IncidentEvidence.objects.select_for_update().select_related(
-                "case","case__incident","submitted_by","reviewed_by","legal_hold_by"
+                "case","case__incident","submitted_by"
             ),pk=evidence_id
         )
         if item.case.incident.organisation_id not in corporate_orgs(request.user,HOLD_ROLES):
