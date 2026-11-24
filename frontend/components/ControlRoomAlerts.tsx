@@ -1,4 +1,5 @@
 "use client";
+import {useConfirmAction} from "./ConfirmationProvider";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -273,6 +274,7 @@ export function ResponderAssignments(){
     assignment_status:"pending"|"accepted"|"declined"|"overdue";
     assigned_at:string|null;accept_by:string|null;responded_at:string|null;
   };
+  const confirmAction=useConfirmAction();
   const [tasks,setTasks]=useState<Task[]>([]);
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState<number|null>(null);
@@ -299,9 +301,11 @@ export function ResponderAssignments(){
   async function decide(event:React.FormEvent,task:Task){
     event.preventDefault();
     if(!decision||busy!==null||note.trim().length<10)return;
-    if(decision.action==="decline"&&!window.confirm(
-      "Decline this assignment? The control room will be alerted to choose another responder."
-    ))return;
+    if(decision.action==="decline"&&!(await confirmAction({
+      title:"Decline responder assignment",
+      description:`Decline the response assignment for ${task.reference}? Control-room managers will receive an internal escalation to select another responder. No external notification or emergency dispatch is triggered.`,
+      confirmLabel:"Decline assignment",tone:"caution",
+    })))return;
     setBusy(task.id);setError("");setNotice("");
     try{
       await fetchInternal(`my-assignments/${task.id}/decision/`,{

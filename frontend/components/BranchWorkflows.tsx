@@ -1,4 +1,5 @@
 "use client";
+import {useConfirmAction} from "./ConfirmationProvider";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowRight, Building2, Check, CheckCircle2, CircleAlert, Clock3, KeyRound, RefreshCw, Search, ShieldCheck, UserRoundPlus, Users, X } from "lucide-react";
 
@@ -38,6 +39,7 @@ async function request<T>(path:string,init?:RequestInit):Promise<T>{
 }
 const niceDate=(iso:string)=>new Date(iso).toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"});
 export default function BranchWorkflows({organisationId,branchId,canRequest,canApprove,canInvite,currentUsername}:Props){
+  const confirmAction=useConfirmAction();
   const [tab,setTab]=useState<"transfers"|"invitations">("transfers");
   const [transfers,setTransfers]=useState<Transfer[]>([]);
   const [invitations,setInvitations]=useState<Invitation[]>([]);
@@ -126,7 +128,11 @@ export default function BranchWorkflows({organisationId,branchId,canRequest,canA
     finally{setBusy(false);}
   }
   async function revoke(item:Invitation){
-    if(!confirm("Revoke this invitation? The setup link will stop working."))return;
+    if(!(await confirmAction({
+      title:"Revoke manager invitation",
+      description:`Disable the invitation for ${item.email} at ${item.branch_name}. Its secure setup link will stop working; the audit history is retained.`,
+      confirmLabel:"Revoke invitation",tone:"danger",
+    })))return;
     setBusy(true);setError("");setSuccess("");
     try{
       await request(`/branch-invitations/${item.id}/revoke/`,{method:"POST",body:"{}"});

@@ -5,6 +5,7 @@ import ControlRoomAlertBoard from "./ControlRoomAlerts";
 import ControlRoomEscalations from "./ControlRoomEscalations";
 import ControlRoomBackupRosters from "./ControlRoomBackupRosters";
 import ControlRoomEvidence from "./ControlRoomEvidence";
+import ActionConfirmDialog from "./ActionConfirmDialog";
 import {
   AlertCircle, ArrowRight, CheckCircle2, ClipboardCheck, Clock3,
   FileWarning, Headset, MapPin, RefreshCw, Radio, ShieldCheck, UserRoundCheck,
@@ -12,6 +13,11 @@ import {
 
 type Action = "acknowledge"|"assign"|"reassign"|"start_response"|"contain"|"close"|"note";
 type Stage = "queued"|"acknowledged"|"assigned"|"responding"|"contained"|"closed";
+type PendingConfirmation =
+  | {kind:"intake";incident:number;reference:string;title:string;branch:string;note:string}
+  | {kind:"case_action";caseId:number;reference:string;title:string;
+     action:"start_response"|"close";note:string};
+type CaseActionPayload={caseId:number;action:Action;note:string;assignedTo?:number};
 type IncidentCandidate = {
   id:number; reference:string; title:string; severity:string;
   site_name:string; branch:number; branch_name:string;
@@ -103,6 +109,7 @@ export default function ControlRoomStudio({orgId,branchId}:{
   const [refreshed,setRefreshed]=useState("");
   const [escalationRefresh,setEscalationRefresh]=useState(0);
   const [evidenceCase,setEvidenceCase]=useState<number|null>(null);
+  const [pendingConfirmation,setPendingConfirmation]=useState<PendingConfirmation|null>(null);
 
   const refresh=useCallback(async()=>{
     setLoading(true);setError("");
@@ -120,6 +127,11 @@ export default function ControlRoomStudio({orgId,branchId}:{
     finally{setLoading(false)}
   },[orgId,branchId,showAll]);
   useEffect(()=>{void refresh()},[refresh]);
+  // A confirmation prepared for one branch must not carry into another branch.
+  useEffect(()=>{
+    setPendingConfirmation(null);
+    setActionTarget(null);
+  },[orgId,branchId]);
 
   const counts=useMemo(()=>({
     queued:cases.filter(x=>x.state==="queued").length,
@@ -127,17 +139,29 @@ export default function ControlRoomStudio({orgId,branchId}:{
     responding:cases.filter(x=>x.state==="responding").length,
   }),[cases]);
 
-  async function openCase(e:React.FormEvent){
+  function openCase(e:React.FormEvent){
     e.preventDefault();
     if(busy||!incidentId||intakeNote.trim().length<10)return;
-    if(!window.confirm("Open a control-room case for this recorded incident? No external dispatch will occur."))return;
+    const candidate=candidates.find(x=>x.id===Number(incidentId));
+    if(!candidate)return;
+    setError("");setNotice("");
+    setPendingConfirmation({
+      kind:"intake",incident:candidate.id,reference:candidate.reference,
+      title:candidate.title,branch:candidate.branch_name,
+      note:intakeNote.trim(),
+    });
+  }
+
+  async function submitIntake(request:Extract<PendingConfirmation,{kind:"intake"}>){
+    if(busy)return;
     setBusy(true);setError("");setNotice("");
     try{
       await read(root+"cases/",{
         method:"POST",body:JSON.stringify({
-          incident:Number(incidentId),note:intakeNote.trim(),
+          incident:request.incident,note:request.note,
         }),
       });
+      setPendingConfirmation(null);
       setIntakeNote("");setIncidentId("");
       setNotice("Incident accepted into the digital control-room queue.");
       await refresh();
@@ -158,25 +182,42 @@ export default function ControlRoomStudio({orgId,branchId}:{
     }
   }
 
-  async function act(e:React.FormEvent){
+  function act(e:React.FormEvent){
     e.preventDefault();
     if(!actionTarget||busy||actionNote.trim().length<10)return;
     if((actionTarget.action==="assign"||actionTarget.action==="reassign")&&!responderId)return;
-    if(actionTarget.action==="start_response"&&!window.confirm(
-      "Record that internal response has begun? This is not an emergency-service dispatch."
-    ))return;
-    if(actionTarget.action==="close"&&!window.confirm(
-      "Close this control-room case? The original incident remains open until independently resolved."
-    ))return;
+    const payload:CaseActionPayload={
+      caseId:actionTarget.id,action:actionTarget.action,
+      note:actionNote.trim(),
+      ...(["assign","reassign"].includes(actionTarget.action)?
+        {assignedTo:Number(responderId)}:{}),
+    };
+    if(payload.action==="start_response"||payload.action==="close"){
+      const selected=cases.find(item=>item.id===payload.caseId);
+      if(!selected)return;
+      setError("");setNotice("");
+      setPendingConfirmation({
+        kind:"case_action",caseId:payload.caseId,
+        action:payload.action,reference:selected.reference,
+        title:selected.title,note:payload.note,
+      });
+      return;
+    }
+    void saveAction(payload);
+  }
+
+  async function saveAction(payload:CaseActionPayload){
+    if(busy)return;
     setBusy(true);setError("");setNotice("");
     try{
-      await read(root+`cases/${actionTarget.id}/action/`,{
+      await read(root+`cases/${payload.caseId}/action/`,{
         method:"POST",
         body:JSON.stringify({
-          action:actionTarget.action,note:actionNote.trim(),
-          ...(["assign","reassign"].includes(actionTarget.action)?{assigned_to:Number(responderId)}:{}),
+          action:payload.action,note:payload.note,
+          ...(payload.assignedTo?{assigned_to:payload.assignedTo}:{}),
         }),
       });
+      setPendingConfirmation(null);
       setNotice("Response action recorded with timestamp and audit history.");
       setActionTarget(null);setActionNote("");setResponderId("");
       await refresh();
@@ -309,5 +350,35 @@ export default function ControlRoomStudio({orgId,branchId}:{
         <p className="command-room-footer">Up to 150 cases in this view · Refreshed {date(refreshed)} · Internal actions only</p>
       </div>
     </div>
+    {pendingConfirmation&&<ActionConfirmDialog
+      title={pendingConfirmation.kind==="intake"?"Open incident response case":
+        pendingConfirmation.action==="start_response"?"Confirm response start":"Close control-room case"}
+      description={pendingConfirmation.kind==="intake"?
+        "Create an internal coordination case for this already-recorded incident. No external dispatch, call, SMS or emergency response will occur.":
+        pendingConfirmation.action==="start_response"?
+        "Record that the internal responder's work has begun. This does not confirm physical arrival or dispatch emergency services.":
+        "Close the digital coordination workflow. The original security incident remains open until it is separately resolved."}
+      confirmLabel={pendingConfirmation.kind==="intake"?"Open coordination case":
+        pendingConfirmation.action==="start_response"?"Record response start":"Close coordination case"}
+      tone={pendingConfirmation.kind==="intake"?"standard":
+        pendingConfirmation.action==="close"?"danger":"caution"}
+      busy={busy}
+      error={error}
+      details={<>
+        <div><span>Incident</span><strong>{pendingConfirmation.reference}</strong></div>
+        <div><span>Summary</span><strong>{pendingConfirmation.title}</strong></div>
+        {pendingConfirmation.kind==="intake"&&
+          <div><span>Branch</span><strong>{pendingConfirmation.branch}</strong></div>}
+        <div><span>Audit note</span><p>{pendingConfirmation.note}</p></div>
+      </>}
+      onCancel={()=>{setPendingConfirmation(null);setError("");}}
+      onConfirm={()=>{
+        if(pendingConfirmation.kind==="intake")void submitIntake(pendingConfirmation);
+        else void saveAction({
+          caseId:pendingConfirmation.caseId,action:pendingConfirmation.action,
+          note:pendingConfirmation.note,
+        });
+      }}
+    />}
   </section>;
 }

@@ -1,4 +1,5 @@
 "use client";
+import {useConfirmAction} from "./ConfirmationProvider";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight, BookOpen, Check, CheckCircle2, ChevronDown, CircleAlert,
@@ -56,6 +57,7 @@ function downloadCsv(name:string,headers:string[],rows:(string|number)[][]){
 const TYPES:[string,string][]=[["asset","Asset"],["liability","Liability"],["equity","Equity"],["revenue","Revenue"],["expense","Expense"]];
 
 export default function LedgerStudio({organisationId,branchId,branches,canManage,canDraft,username}:Props){
+  const confirmAction=useConfirmAction();
   const [section,setSection]=useState<"reports"|"journals"|"accounts"|"periods">("reports");
   const [accounts,setAccounts]=useState<Account[]>([]);
   const [periods,setPeriods]=useState<Period[]>([]);
@@ -284,7 +286,14 @@ export default function LedgerStudio({organisationId,branchId,branches,canManage
             {TYPES.map(([code,label])=><option key={code} value={code}>{label}</option>)}</select></label>
           <button className="primary" disabled={busy} type="submit"><Plus size={16}/> Create account</button>
           <div className="workflow-footnote"><ShieldCheck size={15}/> New companies may start with the security company chart template. It never replaces or renames a customized existing code.</div>
-          <button type="button" className="secondary" disabled={busy} onClick={()=>{if(confirm("Add missing accounts from the security company starter chart? Existing account names will remain unchanged."))void transact("/ledger-accounts/starter/",{organisation:organisationId},"Starter chart applied; existing customized codes were preserved.")}}>Install starter chart</button>
+          <button type="button" className="secondary" disabled={busy} onClick={async()=>{
+            if(await confirmAction({
+              title:"Install accounting starter chart",
+              description:"Add any missing security-company chart of accounts. Existing account codes, names, journal history and customized entries will remain unchanged.",
+              confirmLabel:"Install missing accounts",tone:"caution",
+            }))void transact("/ledger-accounts/starter/",{organisation:organisationId},
+              "Starter chart applied; existing customized codes were preserved.");
+          }}>Install starter chart</button>
         </form>:<div className="workflow-empty"><LockKeyhole size={20}/> HQ finance manages the account directory. Authorized branch accountants can select valid posting codes.</div>}
       </section>
       <section className="panel workflow-panel">

@@ -1,4 +1,5 @@
 "use client";
+import {useConfirmAction} from "./ConfirmationProvider";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -48,6 +49,7 @@ async function fetchJson<T>(url:string,options:RequestInit={}):Promise<T>{
 }
 
 export default function PatrolExceptions({orgId,branchId}:{orgId:number;branchId:number|null}){
+  const confirmAction=useConfirmAction();
   const [filter,setFilter]=useState<"active"|"all">("active");
   const [items,setItems]=useState<ExceptionItem[]>([]);
   const [loading,setLoading]=useState(true);
@@ -80,9 +82,11 @@ export default function PatrolExceptions({orgId,branchId}:{orgId:number;branchId
   async function decide(e:React.FormEvent){
     e.preventDefault();
     if(!selection || busy || reviewNote.trim().length<10)return;
-    if(selection.action==="escalate"&&!window.confirm(
-      "Create a formal incident in the security control-room register for this patrol exception?"
-    ))return;
+    if(selection.action==="escalate"&&!(await confirmAction({
+      title:"Escalate patrol exception",
+      description:"Create a formal security incident linked to this patrol exception. The control room will receive an internal record; no external dispatch, call or SMS is sent.",
+      confirmLabel:"Create security incident",tone:"caution",
+    })))return;
     setBusy(true);setError("");setNotice("");
     try{
       const path=API+selection.id+"/"+(selection.action==="escalate"?"escalate/":"review/");

@@ -1,4 +1,5 @@
 "use client";
+import {useConfirmAction} from "../components/ConfirmationProvider";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import InspectionDialog, { type Inspection } from "../components/InspectionDialog";
@@ -302,6 +303,7 @@ function Exports({rows,columns,title}:{rows:Item[];columns:{key:string;title:str
   return <button className="secondary" onClick={download} disabled={!rows.length}><ArrowDownToLine size={16}/> Export visible rows</button>;
 }
 export default function Home() {
+  const confirmAction=useConfirmAction();
   const [booting,setBooting]=useState(true);
   const [person,setPerson]=useState<Person|null>(null);
   const [organisations,setOrganisations]=useState<Organisation[]>([]);
@@ -392,7 +394,12 @@ export default function Home() {
     const id=Number(record.id);
     if(!action||!Number.isInteger(id)||attendanceBusy!==null)return;
     const verb=action==="check-in"?"check in":"check out";
-    if(!window.confirm(`Confirm you want to ${verb} for ${String(record.site_name||"your assigned site")}? This is a self-reported attendance record, not location or biometric verification.`))return;
+    if(!(await confirmAction({
+      title:action==="check-in"?"Confirm duty check-in":"Confirm duty check-out",
+      description:`Record that you want to ${verb} for ${String(record.site_name||"your assigned site")}. This is a self-reported attendance timestamp, not location or biometric verification.`,
+      confirmLabel:action==="check-in"?"Record check-in":"Record check-out",
+      tone:"standard",
+    })))return;
     setAttendanceBusy(id);setAttendanceNotice("");setError("");
     try{
       await api(`/my-shifts/${id}/${action}/`,{method:"POST",body:"{}"});

@@ -532,3 +532,40 @@
 .cr-evidence-custody-toggle:hover{background:#e3f3ed}
 .cr-evidence-custody-toggle:disabled{opacity:.5;cursor:not-allowed}
 .cr-evidence-review-form input[type=date]{background:#fff;color:#294655;border:1px solid #d2e0e4;border-radius:8px;padding:10px 11px;min-height:42px;width:100%;min-width:0;font-size:12px}
+
+/* Reusable accessible confirmation dialog: incident command and other critical approvals. */
+.ic-confirm-backdrop{position:fixed;inset:0;z-index:1100;display:flex;align-items:center;justify-content:center;overflow-y:auto;padding:calc(20px + env(safe-area-inset-top,0px)) calc(16px + env(safe-area-inset-right,0px)) calc(20px + env(safe-area-inset-bottom,0px)) calc(16px + env(safe-area-inset-left,0px));background:rgba(10,25,38,.7);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.ic-confirm-dialog{width:min(100%,510px);max-height:min(92dvh,740px);overflow-y:auto;border:1px solid rgba(208,228,233,.9);border-radius:19px;background:linear-gradient(165deg,#fff 0%,#fbfefe 100%);color:#284452;box-shadow:0 36px 94px rgba(7,24,39,.34),0 8px 22px rgba(7,24,39,.16);padding:0;animation:ic-dialog-in .18s ease-out}
+.ic-confirm-header{display:flex;justify-content:space-between;align-items:flex-start;padding:23px 25px 0}
+.ic-confirm-symbol{display:grid;place-items:center;width:49px;height:49px;flex-shrink:0;border-radius:15px;background:#e5f6f1;color:#177b68;border:1px solid #d0ece2}
+.ic-confirm-caution .ic-confirm-symbol{background:#fff3dc;color:#9c7022;border-color:#f4dfb9}
+.ic-confirm-danger .ic-confirm-symbol{background:#fff0e9;color:#b34b40;border-color:#f5d7cf}
+.ic-confirm-dismiss{display:grid;place-items:center;width:34px;height:34px;border:1px solid #e4ebef;background:#f6fafb;border-radius:9px;color:#7b8e99;cursor:pointer}
+.ic-confirm-dismiss:hover{background:#ecf3f5;color:#334e58}
+.ic-confirm-dismiss:disabled{opacity:.5;cursor:not-allowed}
+.ic-confirm-body{padding:18px 25px 10px;display:flex;flex-direction:column;gap:10px}
+.ic-confirm-body h2{font-size:20px;line-height:1.3;letter-spacing:-.3px;font-weight:850;color:#253f4e;margin:0}
+.ic-confirm-body>p{font-size:12.5px;line-height:1.75;color:#667f8b;margin:0}
+.ic-confirm-details{margin-top:5px;padding:13px 15px;border:1px solid #e0ebed;background:#f6fafb;border-radius:12px;display:grid;gap:10px}
+.ic-confirm-details>div{display:grid;grid-template-columns:100px minmax(0,1fr);align-items:start;gap:10px;padding-bottom:9px;border-bottom:1px solid #e7eff0}
+.ic-confirm-details>div:last-child{border-bottom:0;padding-bottom:0}
+.ic-confirm-details span{font-size:10.5px;line-height:1.55;color:#81949e;font-weight:750}
+.ic-confirm-details strong{font-size:11.5px;line-height:1.6;color:#335362;overflow-wrap:anywhere;font-weight:800}
+.ic-confirm-details p{margin:0;font-size:11.5px;line-height:1.65;color:#4d6f7a;white-space:pre-wrap;overflow-wrap:anywhere}
+.ic-confirm-error{display:flex;align-items:flex-start;gap:9px;padding:11px 12px;background:#fff0eb;border:1px solid #efc9be;border-radius:9px;font-size:11.5px;line-height:1.6;color:#a14a3c}
+.ic-confirm-error svg{flex:none;margin-top:1px}
+.ic-confirm-footer{display:flex;gap:10px;padding:18px 25px 8px}
+.ic-confirm-footer button{flex:1;min-width:0;min-height:45px;display:flex;align-items:center;justify-content:center;padding:11px 16px;border-radius:10px;font-size:12px;font-weight:800;cursor:pointer;transition:background .15s,border-color .15s,box-shadow .15s}
+.ic-confirm-cancel{background:#f2f6f7;border:1px solid #dce6e9;color:#4b6571}
+.ic-confirm-cancel:hover{background:#e9f1f2}
+.ic-confirm-approve{background:var(--brand-accent,#167e73);border:1px solid var(--brand-accent,#167e73);color:#fff;box-shadow:0 6px 15px rgba(17,112,101,.15)}
+.ic-confirm-approve:hover{filter:brightness(.94)}
+.ic-confirm-danger .ic-confirm-approve{background:#b34f46;border-color:#b34f46;box-shadow:0 6px 15px rgba(168,56,47,.15)}
+.ic-confirm-caution .ic-confirm-approve{background:#9b7324;border-color:#9b7324;box-shadow:0 6px 15px rgba(144,102,22,.15)}
+.ic-confirm-footer button:disabled{opacity:.5;cursor:not-allowed;filter:none}
+.ic-confirm-footnote{display:flex;align-items:flex-start;justify-content:center;gap:6px;color:#93a5ae;font-size:10px;line-height:1.5;text-align:center;padding:8px 23px 19px}
+.ic-confirm-footnote svg{flex-shrink:0}
+.ic-confirm-dialog :is(button,input,select,textarea):focus-visible{outline:3px solid #73b9a8;outline-offset:2px}
+@keyframes ic-dialog-in{from{opacity:0;transform:translateY(12px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+@media(max-width:600px){.ic-confirm-dialog{max-height:90dvh;border-radius:16px}.ic-confirm-header{padding:17px 17px 0}.ic-confirm-body{padding:14px 17px 8px}.ic-confirm-body h2{font-size:18px}.ic-confirm-details{padding:12px}.ic-confirm-details>div{grid-template-columns:1fr;gap:2px}.ic-confirm-footer{padding:15px 17px 7px}.ic-confirm-footer button{font-size:11px;padding:10px}.ic-confirm-footnote{padding:7px 17px 16px}}
+@media(prefers-reduced-motion:reduce){.ic-confirm-dialog{animation:none}.ic-confirm-footer button{transition:none}}

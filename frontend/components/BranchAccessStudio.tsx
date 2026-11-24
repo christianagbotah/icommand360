@@ -1,4 +1,5 @@
 "use client";
+import {useConfirmAction} from "./ConfirmationProvider";
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, CircleAlert, KeyRound, LockKeyhole, RefreshCw, ShieldCheck, UserRoundCog, Users, X } from "lucide-react";
 
@@ -21,6 +22,7 @@ async function api<T>(path:string,init?:RequestInit):Promise<T>{
   return body as T;
 }
 export default function BranchAccessStudio({organisationId,branches,currentUsername}:Props){
+  const confirmAction=useConfirmAction();
   const [users,setUsers]=useState<ExistingUser[]>([]);const [selected,setSelected]=useState("");
   const [branch,setBranch]=useState("");const [role,setRole]=useState("operations");
   const [search,setSearch]=useState("");const [busy,setBusy]=useState(false);
@@ -48,7 +50,11 @@ export default function BranchAccessStudio({organisationId,branches,currentUsern
     finally{setBusy(false)}
   }
   async function revoke(item:Grant,user:ExistingUser){
-    if(!confirm(`Remove ${item.role} access to ${item.branch_name} for ${user.username}?`))return;
+    if(!(await confirmAction({
+      title:"Remove branch access",
+      description:`Revoke ${item.role} access to ${item.branch_name} for @${user.username}. Existing audit history remains, and this account loses the affected branch permissions.`,
+      confirmLabel:"Revoke branch permission",tone:"danger",
+    })))return;
     setError("");setSuccess("");setBusy(true);
     try{
       await api(`/branch-user-access/${item.id}/`,{method:"DELETE"});

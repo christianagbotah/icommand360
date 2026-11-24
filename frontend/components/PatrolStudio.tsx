@@ -1,4 +1,5 @@
 "use client";
+import {useConfirmAction} from "./ConfirmationProvider";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import PatrolExceptions from "./PatrolExceptions";
@@ -48,6 +49,7 @@ function validStart(item:PatrolRound){
 export default function PatrolStudio({orgId,branchId,canManage}:{
   orgId:number;branchId:number|null;canManage:boolean
 }){
+  const confirmAction=useConfirmAction();
   const [view,setView]=useState<"my"|"monitor"|"routes"|"exceptions">(canManage?"monitor":"my");
   const [routes,setRoutes]=useState<PatrolRoute[]>([]);
   const [allRounds,setAllRounds]=useState<PatrolRound[]>([]);
@@ -136,7 +138,11 @@ export default function PatrolStudio({orgId,branchId,canManage}:{
     },"Checkpoint added. Copy its code and securely place it at the physical post.");
   }
   async function rotateCode(routeId:number,checkpointId:number){
-    if(!window.confirm("Rotate this checkpoint code? The previous code will stop working."))return;
+    if(!(await confirmAction({
+      title:"Rotate checkpoint code",
+      description:"The previous code stops working immediately. Replace the old physical site label with the new code after it is issued, and share it only with authorized personnel.",
+      confirmLabel:"Rotate code",tone:"caution",
+    })))return;
     await perform(async()=>{
       const result=await post<{checkpoint_code_once:string}>(
         base+`/routes/${routeId}/checkpoints/${checkpointId}/rotate/`);
@@ -156,8 +162,14 @@ export default function PatrolStudio({orgId,branchId,canManage}:{
     },"Patrol assigned. The officer can find it under My patrols.");
   }
   async function runAction(item:PatrolRound,action:"start"|"finish"){
-    if(!window.confirm(action==="start"?"Start your scheduled patrol now?":
-      "Finish this patrol? Your recorded checkpoints and exceptions will be retained."))return;
+    if(!(await confirmAction({
+      title:action==="start"?"Start scheduled patrol":"Finish patrol round",
+      description:action==="start"?
+        `Record the start of the internal patrol for ${item.site_name}. This timestamp does not independently verify your location or physical presence.`:
+        `Finish the patrol for ${item.site_name}. The existing checkpoint timestamps and exceptions remain part of the audit trail.`,
+      confirmLabel:action==="start"?"Record patrol start":"Complete patrol round",
+      tone:action==="start"?"standard":"caution",
+    })))return;
     await perform(async()=>{await post(base+`/rounds/${item.id}/${action}/`)},
       action==="start"?"Patrol started. Visit checkpoints in order.":"Patrol completed and audited.");
   }

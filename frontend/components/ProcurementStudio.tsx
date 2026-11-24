@@ -1,4 +1,5 @@
 "use client";
+import {useConfirmAction} from "./ConfirmationProvider";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import SupplierCreditsStudio from "./SupplierCreditsStudio";
 import PurchaseOrderClosuresStudio from "./PurchaseOrderClosuresStudio";
@@ -46,6 +47,7 @@ async function api<T>(path:string,init?:RequestInit):Promise<T>{
 function labelStatus(status:string){return status.replaceAll("_"," ").replace(/^./,c=>c.toUpperCase())}
 
 export default function ProcurementStudio({organisationId,branchId,branches,username,canHQ,canBuy,canReceive,canFinance}:Props){
+  const confirmAction=useConfirmAction();
   const [tab,setTab]=useState<"orders"|"receipts"|"invoices"|"suppliers"|"credits"|"aging"|"closures"|"payment_plans"|"bank_reconciliation">("orders");
   const [suppliers,setSuppliers]=useState<Supplier[]>([]);
   const [orders,setOrders]=useState<Order[]>([]);
@@ -259,7 +261,16 @@ export default function ProcurementStudio({organisationId,branchId,branches,user
           <small>{s.code}</small><div className="proc-card-detail">{s.email||"No email provided"}{s.phone?" · "+s.phone:""}</div>
           {canHQ&&<div className="proc-actions">
             <button type="button" onClick={()=>editSupplier(s)}>Edit profile</button>
-            <button type="button" disabled={busy} onClick={()=>{if(confirm(s.active?`Disable ${s.name} for future purchase orders? Existing orders remain.`:`Reactivate ${s.name}?`))void toggleSupplier(s)}}>{s.active?"Disable":"Reactivate"}</button>
+            <button type="button" disabled={busy} onClick={async()=>{
+              if(await confirmAction({
+                title:s.active?"Disable supplier for new orders":"Reactivate supplier",
+                description:s.active?
+                  `Stop new purchasing against ${s.name}. Existing orders, invoices, payments and audit history will remain available.`:
+                  `Reactivate ${s.name} for new purchasing, subject to normal approval and compliance controls.`,
+                confirmLabel:s.active?"Disable supplier":"Reactivate supplier",
+                tone:s.active?"danger":"standard",
+              }))void toggleSupplier(s);
+            }}>{s.active?"Disable":"Reactivate"}</button>
           </div>}
         </article>)}
         {!loading&&!suppliers.length&&<div className="section-empty"><Building2 size={26}/><strong>No suppliers registered</strong><span>Head office can create vetted company supplier accounts before purchasing starts.</span></div>}</div>
