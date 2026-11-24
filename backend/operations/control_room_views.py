@@ -16,6 +16,9 @@ from .models import (
     AccessGrant, AuditEvent, ControlRoomCase, ControlRoomEvent,
     Employee, Incident,
 )
+from .control_room_alert_service import (
+    evaluate_case, notify_assignment, set_deadlines,
+)
 
 CONTROL_ROLES = {"admin", "executive", "operations", "supervisor"}
 ACTIONS = {
@@ -62,6 +65,8 @@ def _item(case):
         "responding_at": case.responding_at.isoformat() if case.responding_at else None,
         "contained_at": case.contained_at.isoformat() if case.contained_at else None,
         "closed_at": case.closed_at.isoformat() if case.closed_at else None,
+        "ack_due_at": case.ack_due_at.isoformat() if case.ack_due_at else None,
+        "response_due_at": case.response_due_at.isoformat() if case.response_due_at else None,
         "events": [
             {"id": e.pk, "action": e.action, "actor": e.actor.get_username(),
              "note": e.note, "recorded_at": e.recorded_at.isoformat(),
@@ -158,6 +163,7 @@ def cases(request):
         case = ControlRoomCase(incident=incident, opened_by=request.user)
         case.full_clean()
         case.save()
+        set_deadlines(case)
         _record(case, request.user, "opened", note)
     return Response({"ok": True, "case": _item(_cases(request.user).get(pk=case.pk))}, status=201)
 
@@ -235,6 +241,9 @@ def case_action(request, case_id):
 
         person = None
         now = timezone.now()
+        # Preserve SLA breaches that occurred before this action (even if a scan
+        # was delayed) using immutable original timestamps.
+        evaluate_case(case, now=now)
         if action in ACTIONS:
             required_state, next_state = ACTIONS[action]
             if case.state != required_state:
@@ -271,5 +280,8 @@ def case_action(request, case_id):
             case.state = next_state
             case.full_clean()
             case.save()
+            if action == "assign":
+                notify_assignment(case)
+            evaluate_case(case, now=now)
         _record(case, request.user, action, note, assigned_to=person)
     return Response({"ok": True, "case": _item(_cases(request.user).get(pk=case.pk))})

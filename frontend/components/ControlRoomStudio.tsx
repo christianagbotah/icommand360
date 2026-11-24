@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import ControlRoomAlertBoard from "./ControlRoomAlerts";
 import {
   AlertCircle, ArrowRight, CheckCircle2, ClipboardCheck, Clock3,
   FileWarning, Headset, MapPin, RefreshCw, Radio, ShieldCheck, UserRoundCheck,
@@ -177,6 +178,7 @@ export default function ControlRoomStudio({orgId,branchId}:{
       <div><span>Awaiting acknowledgement</span><strong>{counts.queued}</strong></div>
       <div><span>Response underway</span><strong>{counts.responding}</strong></div>
     </div>
+    <ControlRoomAlertBoard orgId={orgId} branchId={branchId}/>
     <div className="command-room-grid">
       <form className="command-room-intake" onSubmit={e=>void openCase(e)}>
         <h3><FileWarning size={17}/> Open response case</h3>

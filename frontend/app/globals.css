@@ -288,3 +288,62 @@
   .command-room-case{padding:14px}.command-room-actions button{flex:1}
   .command-room-detail{flex-direction:column;gap:8px}
 }
+
+/* SLA dashboard and personal response notices — iCommand360 design system. */
+.command-alert-board,.command-inbox{display:flex;flex-direction:column;gap:14px;background:#fff;border:1px solid #e0e8ec;border-radius:13px;box-shadow:0 6px 22px #19324309;padding:20px;min-width:0}
+.command-alert-heading,.command-inbox-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.command-alert-heading h3,.command-inbox-heading h3{display:flex;align-items:center;gap:9px;font-size:16px;color:#284555;margin:0}
+.command-alert-heading h3 svg{color:#b97a36}.command-inbox-heading h3 svg{color:var(--brand-accent,var(--teal))}
+.command-alert-heading p,.command-inbox-heading p{font-size:11px;color:#8295a1;line-height:1.6;margin-top:5px}
+.command-alert-actions,.command-inbox-heading>div:last-child{display:flex;align-items:center;gap:6px}
+.command-alert-actions button,.command-inbox-heading button{background:#f2f7f8;border:1px solid #dce6e8;border-radius:8px;color:#557482;padding:9px 11px;min-height:36px;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
+.command-alert-actions button.selected{background:#e6f3f0;color:#127d72;border-color:#acd7d0}
+.command-alert-summary{display:flex;gap:11px;align-items:stretch;flex-wrap:wrap}
+.command-alert-summary>span{display:flex;align-items:center;gap:7px;background:#f8fafb;border:1px solid #e7eef0;border-radius:9px;padding:11px 13px;font-size:11px;color:#718391;line-height:1.5}
+.command-alert-summary strong{font-size:20px;font-weight:800;color:#9d6729}
+.command-alert-summary>span:last-child{margin-left:auto;font-size:10px}
+.command-alert-empty{background:#f8fbfb;border:1px dashed #d4e1e3;text-align:center;padding:23px;border-radius:9px;color:#8396a0;font-size:12px}
+.command-alert-cards,.command-inbox-list{display:flex;flex-direction:column;gap:9px;max-height:390px;overflow-y:auto;overscroll-behavior:contain}
+.command-alert-card{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:15px;border:1px solid #e5ebee;border-radius:10px;background:#fff}
+.command-alert-card>div:first-child{flex:1;min-width:0}
+.command-alert-card strong{display:block;font-size:12px;color:#364e5b}
+.command-alert-card p{font-size:11px;color:#6c8290;line-height:1.6;margin-top:5px;overflow-wrap:anywhere}
+.command-alert-card small{font-size:10px;color:#90a0ab;display:block;margin-top:5px}
+.command-alert-card-side{display:flex;align-items:flex-end;flex-direction:column;gap:8px}
+.command-alert-card-side>span{font-size:10px;font-weight:800;white-space:nowrap;border-radius:18px;padding:6px 9px}
+.command-alert-card-side .breached{background:#fff0e5;color:#a2642b}
+.command-alert-card-side .cleared{background:#eaf6ee;color:#228264}
+.command-alert-card-side button,.command-alert-policy-bottom button{border-radius:8px;background:var(--brand-accent,var(--teal));color:#fff;border:1px solid var(--brand-accent,var(--teal));font-size:11px;font-weight:800;min-height:36px;padding:9px 11px;white-space:nowrap}
+.command-alert-card-side button:disabled,.command-alert-policy-bottom button:disabled{opacity:.55;cursor:not-allowed}
+.command-alert-policy{background:#f8fbfb;border:1px solid #e7eef0;border-radius:10px;padding:12px 14px}
+.command-alert-policy-toggle{display:flex;align-items:center;gap:9px;color:#366b70;font-weight:800;font-size:12px;background:transparent;min-height:32px}
+.command-alert-policy-content{padding:12px 3px 2px}
+.command-alert-policy-content>p,.command-alert-policy-content form>p{font-size:11px;color:#738995;line-height:1.6;margin-bottom:11px}
+.command-alert-policy-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+.command-alert-policy-grid label{display:flex;flex-direction:column;gap:7px;min-width:0;color:#526979;font-weight:700;font-size:10px}
+.command-alert-policy-grid input,.command-alert-policy-grid select{width:100%;max-width:100%;min-width:0;border:1px solid #d4e2e5;border-radius:8px;min-height:40px;padding:9px 10px;background:#fff;color:#315264;font-size:12px}
+.command-alert-policy-bottom{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:13px;flex-wrap:wrap}
+.command-alert-policy-bottom>span{font-size:10px;color:#8296a0}
+.command-alert-disclaimer{font-size:11px;color:#8a9aa5;line-height:1.6;padding-top:3px}
+.command-inbox-unread{border-radius:25px;background:#e2f4f0;color:#11766c;font-size:10px;font-weight:800;padding:8px 11px}
+.command-inbox-empty{background:#f8fbfb;border:1px dashed #d4e1e3;border-radius:10px;min-height:118px;color:#8a9da5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:20px;text-align:center;font-size:12px}
+.command-inbox-list{max-height:650px}
+.command-inbox-list article{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:15px;border:1px solid #e5ebee;border-radius:9px}
+.command-inbox-list article.unread{background:#f3faf7;border-color:#cbe9df}
+.command-inbox-list article.read{background:#fff}
+.command-inbox-list article>div{flex:1;min-width:0}
+.command-inbox-list strong{font-size:12px;color:#2c5860}
+.command-inbox-list p{font-size:12px;line-height:1.6;color:#586e7c;margin-top:5px;overflow-wrap:anywhere}
+.command-inbox-list small{font-size:10px;color:#91a1a8;display:block;margin-top:7px}
+.command-inbox-list button{display:flex;align-items:center;justify-content:center;gap:6px;background:var(--brand-accent,var(--teal));color:#fff;border-radius:8px;padding:9px 10px;min-height:36px;font-size:11px;font-weight:800;white-space:nowrap}
+.command-inbox-list button:disabled{opacity:.6}
+.command-inbox-list article>span{font-size:10px;color:#8a9ea7}
+@media(max-width:720px){
+  .command-alert-board,.command-inbox{padding:15px}
+  .command-alert-summary>span:last-child{margin-left:0;width:100%}
+  .command-alert-card{flex-direction:column}
+  .command-alert-card-side{width:100%;flex-direction:row;justify-content:space-between;align-items:center;flex-wrap:wrap}
+  .command-alert-policy-grid{grid-template-columns:minmax(0,1fr)}
+  .command-inbox-list article{flex-direction:column;align-items:stretch}
+  .command-inbox-list article button{width:100%}
+}

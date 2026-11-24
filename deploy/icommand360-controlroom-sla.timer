@@ -1,0 +1,12 @@
+[Unit]
+Description=Check iCommand360 internal control-room SLA deadlines every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Persistent=true
+Unit=icommand360-controlroom-sla.service
+
+[Install]
+WantedBy=timers.target

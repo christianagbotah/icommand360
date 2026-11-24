@@ -244,3 +244,15 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] PostgreSQL row locks on case transitions, case lifecycle regression tests and audit events for every change. Control-room case closure deliberately does **not** close the separate original incident; incident closure requires its own review.
 - [ ] No live external emergency dispatch, SMS/push/email delivery, CCTV camera controls, radio integrations, proof of responder arrival, client notifications, SLA paging, GIS map of responders, reliable offline capture, or regulatory security certification yet.
 - The current module is **digital coordination only**; do not interpret a status marked "responding" as third-party or emergency-service dispatch confirmation.
+
+
+## Control-room SLA engine and private notification inbox (2026-11-24)
+
+- [x] Per-branch, per-incident-severity SLA targets for acknowledgment and starting response. Defaults are initial examples, not contract-certified thresholds: critical 5/15 minutes, high 10/30, medium 20/60, low 30/120. Branch managers or HQ may override targets for future cases.
+- [x] Snapshot of both deadlines when each case opens. Changing policy cannot retroactively alter existing case commitments; legacy cases without snapshots are populated once during first scan using the then-current branch policy.
+- [x] Durable, idempotent deadline breaches for missed acknowledgment and missing response start. Recorded action times preserve late breaches even if a five-minute scheduled scan was delayed. Breaches remain in history after their condition clears.
+- [x] Internal-only alerts visible to scoped branch and HQ management. Optional audited alert acknowledgment does not mark the incident as responded, contained, or dispatched.
+- [x] Private in-app notification inbox for assigned login-enabled responders, and branch/HQ managers for breached deadlines. Dynamic permission re-check hides messages on grant revocation or branch transfer. Marking a message read does not acknowledge an incident.
+- [x] Mobile-friendly alert board and personal notice inbox; browser refresh every 60 seconds only while the relevant page is open. No native push or background mobile delivery.
+- [x] Scheduled idempotent five-minute server scan using scan_control_room_slas --days 30; timer definitions are under deploy/icommand360-controlroom-sla.* and must be explicitly enabled on each authorized environment.
+- [ ] No SMS, email, web push, vendor dispatch or emergency hotline integration, certified acknowledgment/response SLA or verified responder arrival. The recorded response represents internal coordination only. Site CCTV and patrol GPS are not verified by this feature.
