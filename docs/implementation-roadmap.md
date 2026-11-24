@@ -269,3 +269,15 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Mobile-friendly "My responder assignments" cards are visible in the existing My response alerts workspace, with accept/decline and private audit notes.
 - [x] Opt-in demo-only Accra Response Supervisor persona, provisioned explicitly against the fictional demonstration company and employee; no real Cedar tenant information is edited.
 - [ ] No SMS, email, native push, radio/dispatch integrations, actual attendance proof, GIS location proof, or automatic emergency-service escalation. Internal assignment acceptance is not legal confirmation of deployment.
+
+
+## Branch-level responder reassignment review queue (2026-11-24)
+
+- [x] Persistent branch/HQ escalation queue for declined and unanswered responder assignments. Only company-wide or authorized branch managers can view the queue. Other branches and ordinary guards cannot inspect the reasons or case metadata.
+- [x] Per-generation escalation review acknowledgment with mandatory explanatory note, recorded reviewer/timestamp and a separate immutable AuditEvent. The assigned responder is prohibited from approving their own escalation.
+- [x] Acknowledging a review **does not** clear the escalation, assign a new responder, start incident response, or initiate external dispatch.
+- [x] Escalations are automatically marked cleared only when a manager explicitly assigns a qualified replacement. Historical records retain their original reason and acknowledgment information.
+- [x] Responsive control-room management queue with outstanding counts, active/history filter, review note form, branch/site detail and 60-second visibility-aware refresh.
+- [x] Regression coverage for branch isolation, revocation, self-review prohibition, duplicate acknowledgment, reassign archival behavior and input validation.
+- [ ] HQ escalation tiers by a second deadline, case-level escalation action routing, browser push delivery, SMS/phone dispatch, verified receipt or physical responder arrival remain unimplemented.
+- [ ] Shared VPS is near 90% disk utilization; audit confirmed 33 GB free and ~1.2 GB system-wide logs. Do not delete shared rotated logs or other applications' backups without a coordinated retention policy. Storage cleanup is a separate maintenance task, not part of this code deployment.

@@ -1,5 +1,6 @@
 """Scoped responder acceptance and idempotent reassignment escalations."""
 from django.db import models
+from django.conf import settings
 from django.utils import timezone
 
 
@@ -15,6 +16,12 @@ class ControlRoomAssignmentEscalation(models.Model):
     generation = models.PositiveIntegerField()
     reason = models.CharField(max_length=15, choices=Reason.choices)
     created_at = models.DateTimeField(default=timezone.now)
+    acknowledged_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="acknowledged_response_escalations",
+    )
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+    acknowledgment_note = models.CharField(max_length=700, blank=True)
     cleared_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:

@@ -190,3 +190,75 @@ class ResponderAssignmentTests(TestCase):
         self.assertEqual(self.answer(pk,1,"accept").status_code,409)
         self.assertEqual(ControlRoomAssignmentEscalation.objects.filter(case_id=pk).count(),1)
         self.assertEqual(ControlRoomCase.objects.get(pk=pk).assignment_status,"overdue")
+
+    def test_escalation_queue_isolation_review_and_reassignment_history(self):
+        pk = self.initialize()
+        self.assertEqual(self.manager_action(pk, "assign", self.first_emp).status_code, 200)
+        self.assertEqual(self.answer(pk, 1, "decline").status_code, 200)
+        self.api.force_authenticate(user=self.manager)
+        queue = self.api.get("/api/v1/control-room/assignment-escalations/",{
+            "organisation":self.org.id,"branch":self.branch.id,
+        })
+        self.assertEqual(queue.status_code,200,queue.data)
+        self.assertEqual(len(queue.data["results"]),1)
+        entry = queue.data["results"][0]
+        self.assertEqual(entry["case_id"],pk)
+        self.assertEqual(entry["reason"],"declined")
+        self.assertIsNone(entry["acknowledged_at"])
+        url=f"/api/v1/control-room/assignment-escalations/{entry['id']}/acknowledge/"
+        self.assertEqual(self.api.post(url,{"note":"too short"},format="json").status_code,400)
+        review=self.api.post(url,{"note":"Supervisor reviewed and will assign backup."},format="json")
+        self.assertEqual(review.status_code,200,review.data)
+        self.assertIsNotNone(review.data["escalation"]["acknowledged_at"])
+        self.assertEqual(self.api.post(url,{"note":"Repeated review must not overwrite."},format="json").status_code,409)
+        self.assertEqual(self.manager_action(pk,"reassign",self.second_emp).status_code,200)
+        self.assertEqual(
+            self.api.get("/api/v1/control-room/assignment-escalations/").data["results"],[]
+        )
+        archive=self.api.get("/api/v1/control-room/assignment-escalations/?status=all")
+        self.assertEqual(len(archive.data["results"]),1)
+        self.assertIsNotNone(archive.data["results"][0]["cleared_at"])
+        self.assertIsNotNone(archive.data["results"][0]["acknowledged_at"])
+        self.assertEqual(self.api.post(url,{"note":"Already reassigned to backup."},format="json").status_code,409)
+        self.assertEqual(
+            AuditEvent.objects.filter(action="control_room_assignment_escalation_reviewed").count(),1
+        )
+
+    def test_escalation_queue_not_available_to_other_branches_or_revoked_manager(self):
+        pk=self.initialize()
+        self.manager_action(pk,"assign",self.first_emp)
+        self.answer(pk,1,"decline")
+        esc=ControlRoomAssignmentEscalation.objects.get(case_id=pk)
+        self.api.force_authenticate(user=self.other_officer)
+        self.assertEqual(self.api.get("/api/v1/control-room/assignment-escalations/").data["results"],[])
+        self.assertEqual(self.api.post(
+            f"/api/v1/control-room/assignment-escalations/{esc.pk}/acknowledge/",
+            {"note":"Attempt to review another branch's response."},format="json"
+        ).status_code,404)
+        self.api.force_authenticate(user=self.manager)
+        AccessGrant.objects.filter(user=self.manager).delete()
+        self.assertEqual(self.api.get("/api/v1/control-room/assignment-escalations/").data["results"],[])
+        self.assertEqual(self.api.post(
+            f"/api/v1/control-room/assignment-escalations/{esc.pk}/acknowledge/",
+            {"note":"Access revoked from this manager account."},format="json"
+        ).status_code,404)
+
+    def test_responder_cannot_approve_their_own_escalation(self):
+        pk=self.initialize()
+        self.manager_action(pk,"assign",self.first_emp)
+        self.answer(pk,1,"decline")
+        esc=ControlRoomAssignmentEscalation.objects.get(case_id=pk)
+        self.assertEqual(self.api.post(
+            f"/api/v1/control-room/assignment-escalations/{esc.pk}/acknowledge/",
+            {"note":"I cannot review my own declined assignment."},format="json"
+        ).status_code,403)
+        esc.refresh_from_db()
+        self.assertIsNone(esc.acknowledged_at)
+
+    def test_bad_escalation_list_filters_are_rejected(self):
+        self.assertEqual(self.api.get(
+            "/api/v1/control-room/assignment-escalations/?status=invalid"
+        ).status_code,400)
+        self.assertEqual(self.api.get(
+            "/api/v1/control-room/assignment-escalations/?branch=abc"
+        ).status_code,400)

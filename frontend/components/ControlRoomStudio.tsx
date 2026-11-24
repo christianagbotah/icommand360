@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import ControlRoomAlertBoard from "./ControlRoomAlerts";
+import ControlRoomEscalations from "./ControlRoomEscalations";
 import {
   AlertCircle, ArrowRight, CheckCircle2, ClipboardCheck, Clock3,
   FileWarning, Headset, MapPin, RefreshCw, Radio, ShieldCheck, UserRoundCheck,
@@ -95,6 +96,7 @@ export default function ControlRoomStudio({orgId,branchId}:{
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [refreshed,setRefreshed]=useState("");
+  const [escalationRefresh,setEscalationRefresh]=useState(0);
 
   const refresh=useCallback(async()=>{
     setLoading(true);setError("");
@@ -133,6 +135,7 @@ export default function ControlRoomStudio({orgId,branchId}:{
       setIntakeNote("");setIncidentId("");
       setNotice("Incident accepted into the digital control-room queue.");
       await refresh();
+      setEscalationRefresh(x=>x+1);
     }catch(e){setError(e instanceof Error?e.message:"Unable to open case.")}
     finally{setBusy(false)}
   }
@@ -171,6 +174,7 @@ export default function ControlRoomStudio({orgId,branchId}:{
       setNotice("Response action recorded with timestamp and audit history.");
       setActionTarget(null);setActionNote("");setResponderId("");
       await refresh();
+      setEscalationRefresh(x=>x+1);
     }catch(err){setError(err instanceof Error?err.message:"Response action could not be saved.")}
     finally{setBusy(false)}
   }
@@ -191,6 +195,7 @@ export default function ControlRoomStudio({orgId,branchId}:{
       <div><span>Response underway</span><strong>{counts.responding}</strong></div>
     </div>
     <ControlRoomAlertBoard orgId={orgId} branchId={branchId}/>
+    <ControlRoomEscalations orgId={orgId} branchId={branchId} refreshKey={escalationRefresh}/>
     <div className="command-room-grid">
       <form className="command-room-intake" onSubmit={e=>void openCase(e)}>
         <h3><FileWarning size={17}/> Open response case</h3>
