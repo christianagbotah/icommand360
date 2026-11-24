@@ -14,6 +14,15 @@ LOCAL_REPOSITORY="$ROOT/encrypted-restic"
 PASSWORD=/etc/icommand360/evidence-restic.password
 TAG=icommand360-incident-vault
 MODE="${1:-backup}"
+stage=""
+restored_tmp=""
+cleanup(){
+  if [[ -n "$restored_tmp" ]]; then rm -rf -- "$restored_tmp"; fi
+  if [[ -n "$stage" ]]; then rm -rf -- "$stage"; fi
+}
+trap cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 
 if [[ "$EUID" -ne 0 ]]; then echo "Backup requires protected root service." >&2; exit 1; fi
 if [[ "$MODE" != backup && "$MODE" != verify ]]; then
@@ -22,8 +31,19 @@ fi
 if [[ ! -f "$TOOLS/verify-evidence-snapshot.py" || ! -f "$BACKEND/.env" ]]; then
   echo "Backup prerequisite missing." >&2; exit 1
 fi
-mkdir -p "$ROOT" /etc/icommand360
-chmod 0700 "$ROOT" /etc/icommand360
+# Refuse app-owned symlink redirections before root reads private file bytes.
+if [[ ! -d "$EVIDENCE" || "$(realpath -e -- "$EVIDENCE")" != "$EVIDENCE" ]]; then
+  echo "Private evidence root is missing or resolves through a symlink." >&2
+  exit 1
+fi
+mkdir -p "$ROOT"
+chmod 0700 "$ROOT"
+# The daily unit has ProtectSystem=full: only the root operator's bootstrap
+# may create/change /etc/icommand360. Scheduled jobs just validate it.
+if [[ ! -d /etc/icommand360 || "$(stat -c '%a:%U' /etc/icommand360)" != "700:root" ]]; then
+  echo "Root-owned private backup-key directory is not configured safely." >&2
+  exit 1
+fi
 exec 9>"$ROOT/.evidence-backup.lock"
 if ! flock -n 9; then echo "Another incident-evidence backup is active." >&2; exit 1; fi
 if [[ ! -f "$PASSWORD" ]]; then
@@ -32,10 +52,9 @@ if [[ ! -f "$PASSWORD" ]]; then
   fi
   openssl rand -hex 32 > "$PASSWORD"
 fi
-[[ "$(stat -c '%a' "$PASSWORD")" == 600 ]] || {
-  echo "Backup password file permissions are unsafe." >&2; exit 1;
+[[ "$(stat -c '%a:%U' "$PASSWORD")" == "600:root" ]] || {
+  echo "Backup password file permissions or owner are unsafe." >&2; exit 1;
 }
-chown root:root "$PASSWORD"
 if [[ ! -f "$LOCAL_REPOSITORY/config" ]]; then
   if [[ "$MODE" == verify ]]; then echo "No initialized backup repository." >&2; exit 1; fi
   install -d -m 0700 -o root -g root "$LOCAL_REPOSITORY"
@@ -50,8 +69,8 @@ restic_vault(){
     restic --repo "$1" --password-file "$PASSWORD" "${@:2}"
 }
 verify_repository(){
-  local repo="$1" stage_restore snapshot id stage_path
-  stage_restore="$(mktemp -d "$ROOT/.restore-check.XXXXXX")"
+  local repo="$1" snapshot id stage_path
+  restored_tmp="$(mktemp -d "$ROOT/.restore-check.XXXXXX")"
   restic_vault "$repo" check --quiet
   snapshot="$(restic_vault "$repo" snapshots --json --tag "$TAG")"
   readarray -t parsed < <(printf '%s' "$snapshot" | python3 -c '
@@ -66,25 +85,25 @@ print(paths[0])
 ')
   if [[ "${#parsed[@]}" -ne 2 ]]; then
     echo "No valid evidence snapshot metadata found." >&2
-    rm -rf -- "$stage_restore"
+    rm -rf -- "$restored_tmp"
     return 1
   fi
   id="${parsed[0]}"
   stage_path="${parsed[1]}"
   echo "ENCRYPTED_SNAPSHOT_RESTORE_CHECK repository=$([[ "$repo" == "$LOCAL_REPOSITORY" ]] && echo local || echo configured-offsite)"
-  if ! restic_vault "$repo" restore "$id" --target "$stage_restore" --quiet; then
-    rm -rf -- "$stage_restore"
+  if ! restic_vault "$repo" restore "$id" --target "$restored_tmp" --quiet; then
+    rm -rf -- "$restored_tmp"
     echo "Encrypted snapshot decryption/restore failed." >&2
     return 1
   fi
   if ! python3 "$TOOLS/verify-evidence-snapshot.py" verify \
-      "$stage_restore$stage_path/manifest.json" \
-      "$stage_restore$stage_path/database.dump" \
-      "$stage_restore$EVIDENCE"; then
-    rm -rf -- "$stage_restore"
+      "$restored_tmp$stage_path/manifest.json" \
+      "$restored_tmp$stage_path/database.dump" \
+      "$restored_tmp$EVIDENCE"; then
+    rm -rf -- "$restored_tmp"
     return 1
   fi
-  rm -rf -- "$stage_restore"
+  rm -rf -- "$restored_tmp"
 }
 if [[ "$MODE" == verify ]]; then
   verify_repository "$LOCAL_REPOSITORY"
@@ -98,11 +117,18 @@ if ((free_kb < 4*1024*1024)); then
   exit 1
 fi
 stage="$(mktemp -d "$ROOT/.evidence-staging.XXXXXX")"
-cleanup(){ rm -rf -- "$stage"; }
-trap cleanup EXIT
 echo "EVIDENCE_BACKUP_BEGIN"
+# Inventory BEFORE the database transaction snapshot, then AFTER pg_dump.
+# Otherwise a record added between dump and inventory could be omitted from
+# the restored database despite its attachment being present in the snapshot.
+runuser -u lightworld -- /bin/bash -c '
+  set -Eeuo pipefail
+  cd /home/lightworld/webapps/cedar-command360/backend
+  set -a; source .env; set +a
+  .venv/bin/python manage.py audit_incident_evidence
+' > "$stage/audit-before.json"
 # All app-controlled scripts and the .env run AS lightworld, never as root.
-# Root only owns the external signed backup wrapper and crypto repository.
+# Root only owns the installed backup wrapper and crypto repository.
 runuser -u lightworld -- /bin/bash -c '
   set -Eeuo pipefail
   cd /home/lightworld/webapps/cedar-command360/backend
@@ -116,6 +142,10 @@ runuser -u lightworld -- /bin/bash -c '
   set -a; source .env; set +a
   .venv/bin/python manage.py audit_incident_evidence
 ' > "$stage/audit.json"
+if ! cmp -s "$stage/audit-before.json" "$stage/audit.json"; then
+  echo "Evidence changed during PostgreSQL dump; backup needs a fresh run." >&2
+  exit 1
+fi
 python3 "$TOOLS/verify-evidence-snapshot.py" prepare \
   "$stage/audit.json" "$stage/database.dump" "$stage/manifest.json"
 # Never include the live .env, keys, or application source in the restic snapshot.

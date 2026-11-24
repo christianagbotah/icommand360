@@ -97,7 +97,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         try:
             result = inventory()
-        except (OSError, ValueError, Exception) as exc:
+        except Exception as exc:
             # Do not disclose private storage keys or file content in errors.
             raise CommandError(
                 f"Evidence inventory verification failed ({type(exc).__name__}). "
