@@ -17,3 +17,6 @@ staticfiles/
 *.egg-info/
 frontend/.tsbuildinfo
 *.tsbuildinfo
+
+# Internal-only custody files; never commit raw incident photos or documents
+backend/private-evidence/

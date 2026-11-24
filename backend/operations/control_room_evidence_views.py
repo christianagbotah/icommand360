@@ -1,0 +1,230 @@
+"""Branch-isolated control-room evidence intake, second-person review and download.
+
+No public media links, file mutation, external CCTV fetch or emergency dispatch.
+"""
+from django.db import transaction
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.http import FileResponse
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+from rest_framework.decorators import api_view, parser_classes, permission_classes
+from rest_framework.exceptions import ValidationError
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from .branch_access import management_scopes
+from .control_room_evidence_storage import (
+    remove_staged_evidence, store_evidence, verified_open,
+)
+from .models import AuditEvent, ControlRoomCase, IncidentEvidence
+
+ROLES={"admin", "executive", "operations", "supervisor"}
+LIMIT_PER_CASE=40
+
+
+def _can_manage(user, case):
+    orgs, branches=management_scopes(user,ROLES)
+    return (case.incident.branch_id is not None and
+            (case.incident.organisation_id in orgs
+             or case.incident.branch_id in branches))
+
+
+def _case(user, case_id):
+    case=get_object_or_404(ControlRoomCase.objects.select_related(
+        "incident", "incident__site", "incident__branch"
+    ),pk=case_id)
+    if not _can_manage(user,case):
+        return None
+    return case
+
+
+def _serial(item):
+    case=item.case
+    return {
+        "id":item.pk, "case_id":case.pk,
+        "incident_reference":case.incident.reference,
+        "kind":item.kind,"title":item.title,"description":item.description,
+        "source_camera":item.source_camera,
+        "source_reference":item.source_reference,
+        "recorded_at":item.recorded_at.isoformat() if item.recorded_at else None,
+        "original_filename":item.original_filename,
+        "content_type":item.mime_type,
+        "byte_size":item.byte_size,
+        "sha256":item.sha256 if item.storage_key else None,
+        "has_attachment":bool(item.storage_key),
+        "submitted_by":item.submitted_by.get_username(),
+        "submitted_at":item.submitted_at.isoformat(),
+        "status":item.status,
+        "reviewed_by":item.reviewed_by.get_username() if item.reviewed_by_id else None,
+        "reviewed_at":item.reviewed_at.isoformat() if item.reviewed_at else None,
+        "review_note":item.review_note,
+    }
+
+
+def _plain_text(value, label, low, high):
+    if not isinstance(value,str) or not low <= len(value.strip()) <= high:
+        raise ValidationError({label:f"Provide {low}–{high} characters."})
+    return value.strip()
+
+
+def _audit(user, item, action, extra=None):
+    AuditEvent.objects.create(
+        actor=user,organisation_id=item.case.incident.organisation_id,
+        action=action, resource="IncidentEvidence",resource_id=str(item.pk),
+        changes={
+            "case_id":item.case_id,
+            "incident_reference":item.case.incident.reference,
+            "branch_id":item.case.incident.branch_id,
+            "kind":item.kind,
+            "sha256":item.sha256 if item.storage_key else None,
+            **(extra or {}),
+        },
+    )
+
+
+@api_view(["GET","POST"])
+@permission_classes([IsAuthenticated])
+@parser_classes([JSONParser,MultiPartParser,FormParser])
+def case_evidence(request,case_id):
+    case=_case(request.user,case_id)
+    if case is None:
+        return Response({"detail":"Control-room case not found."},status=404)
+    if request.method=="GET":
+        items=IncidentEvidence.objects.filter(case=case).select_related(
+            "case","case__incident","submitted_by","reviewed_by"
+        ).order_by("-submitted_at","-pk")[:100]
+        return Response({
+            "results":[_serial(item) for item in items],
+            "limit":100,
+            "notice":"Private evidence is accessible only through authorized requests. No CCTV recorder connection is made.",
+        })
+    if not hasattr(request.data,"get"):
+        raise ValidationError({"detail":"Provide a supported evidence record."})
+    kind=request.data.get("kind")
+    if kind not in IncidentEvidence.Kind.values:
+        raise ValidationError({"kind":"Choose photo, document or cctv_reference."})
+    title=_plain_text(request.data.get("title"),"title",3,160)
+    description=_plain_text(request.data.get("description"),"description",10,2000)
+    attachment=request.FILES.get("file")
+    if kind==IncidentEvidence.Kind.CCTV_REFERENCE:
+        if attachment:
+            raise ValidationError({"file":"CCTV references are metadata only; upload a PDF/photo record separately."})
+        camera=_plain_text(request.data.get("source_camera"),"source_camera",2,130)
+        reference=_plain_text(request.data.get("source_reference"),"source_reference",3,300)
+        if "://" in reference or "\n" in reference or "\r" in reference:
+            raise ValidationError({"source_reference":"Enter a recorder or clip identifier, not a URL or credential."})
+        raw_recorded=request.data.get("recorded_at")
+        recorded_at=parse_datetime(raw_recorded) if isinstance(raw_recorded,str) else None
+        if recorded_at is None or timezone.is_naive(recorded_at):
+            raise ValidationError({"recorded_at":"Provide an ISO-8601 date/time with timezone."})
+        if recorded_at > timezone.now() + timezone.timedelta(minutes=5):
+            raise ValidationError({"recorded_at":"Recording time cannot be in the future."})
+    else:
+        if not attachment:
+            raise ValidationError({"file":"Select a JPEG, PNG, WebP or PDF attachment."})
+        if request.data.get("source_camera") or request.data.get("source_reference"):
+            raise ValidationError({"source_reference":"Camera references must be entered as a separate CCTV record."})
+        camera=reference=""
+        recorded_at=None
+    staged_key=None
+    try:
+        with transaction.atomic():
+            # Serialize intake per case, including the bounded per-case evidence count.
+            locked=ControlRoomCase.objects.select_for_update().get(pk=case.pk)
+            if IncidentEvidence.objects.filter(case=locked).count() >= LIMIT_PER_CASE:
+                return Response({
+                    "detail":"This case has reached the 40-record evidence limit. Contact a supervisor."
+                },status=409)
+            props={}
+            if attachment is not None:
+                props=store_evidence(attachment,locked,kind)
+                staged_key=props["storage_key"]
+            item=IncidentEvidence(
+                case=locked,kind=kind,title=title,description=description,
+                source_camera=camera,source_reference=reference,
+                recorded_at=recorded_at,submitted_by=request.user,
+                **props,
+            )
+            try:
+                item.full_clean()
+            except DjangoValidationError as error:
+                raise ValidationError({"evidence": error.messages})
+            item.save()
+            _audit(request.user,item,"control_room_evidence_submitted",{
+                "title":title,"size":item.byte_size,
+                "submitted_at":item.submitted_at.isoformat(),
+                "review_status":item.status,
+            })
+    except Exception:
+        if staged_key:
+            remove_staged_evidence(staged_key)
+        raise
+    return Response({"ok":True,"evidence":_serial(item)},status=201)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def review_evidence(request,evidence_id):
+    if not isinstance(request.data,dict):
+        raise ValidationError({"detail":"Provide a verification decision and note."})
+    decision=request.data.get("decision")
+    if decision not in (IncidentEvidence.Status.VERIFIED,IncidentEvidence.Status.REJECTED):
+        raise ValidationError({"decision":"Choose verified or rejected."})
+    note=_plain_text(request.data.get("note"),"note",10,1000)
+    with transaction.atomic():
+        item=get_object_or_404(
+            IncidentEvidence.objects.select_for_update(),pk=evidence_id
+        )
+        if not _can_manage(request.user,item.case):
+            return Response({"detail":"Evidence record not found."},status=404)
+        if item.status!=IncidentEvidence.Status.PENDING:
+            return Response({"detail":"Evidence has already received a final review."},status=409)
+        if item.submitted_by_id==request.user.pk:
+            return Response({"detail":"Independent review is required; submitters cannot verify their own evidence."},status=403)
+        if decision==IncidentEvidence.Status.VERIFIED and item.storage_key:
+            # No verification decision may pass while underlying file integrity fails.
+            checked=verified_open(item)
+            checked.close()
+        item.status=decision
+        item.review_note=note
+        item.reviewed_by=request.user
+        item.reviewed_at=timezone.now()
+        try:
+            item.full_clean()
+        except DjangoValidationError as error:
+            raise ValidationError({"evidence": error.messages})
+        item.save(update_fields=["status","review_note","reviewed_by","reviewed_at"])
+        _audit(request.user,item,"control_room_evidence_reviewed",{
+            "decision":decision,"note":note,
+            "reviewed_at":item.reviewed_at.isoformat(),
+        })
+    return Response({"ok":True,"evidence":_serial(item)})
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def download_evidence(request,evidence_id):
+    item=get_object_or_404(
+        IncidentEvidence.objects.select_related("case","case__incident","submitted_by"),
+        pk=evidence_id,
+    )
+    if not _can_manage(request.user,item.case):
+        return Response({"detail":"Evidence record not found."},status=404)
+    if not item.storage_key:
+        return Response({"detail":"This CCTV entry contains a reference, not an uploaded file."},status=404)
+    attachment=verified_open(item)
+    _audit(request.user,item,"control_room_evidence_downloaded",{
+        "downloaded_at":timezone.now().isoformat(),
+    })
+    result=FileResponse(
+        attachment,as_attachment=True,
+        filename=item.original_filename,
+        content_type="application/octet-stream",
+    )
+    result["Cache-Control"]="private, no-store, max-age=0"
+    result["Pragma"]="no-cache"
+    result["X-Content-Type-Options"]="nosniff"
+    result["Content-Security-Policy"]="default-src 'none'; sandbox"
+    return result

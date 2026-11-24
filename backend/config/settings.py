@@ -85,3 +85,9 @@ EMAIL_HOST_PASSWORD = os.getenv('IC_SMTP_PASSWORD', '')
 EMAIL_USE_TLS = os.getenv('IC_SMTP_TLS', '1') == '1'
 EMAIL_TIMEOUT = 12
 DEFAULT_FROM_EMAIL = os.getenv('IC_FROM_EMAIL', '')
+
+# Internal incident-evidence storage. Never expose this path through a web route.
+# Production installations may override the absolute path using IC_EVIDENCE_ROOT.
+IC_EVIDENCE_ROOT = Path(os.getenv("IC_EVIDENCE_ROOT", str(BASE_DIR / "private-evidence"))).resolve()
+IC_EVIDENCE_FILE_MAX_BYTES = 8 * 1024 * 1024
+IC_EVIDENCE_GLOBAL_MAX_BYTES = 512 * 1024 * 1024

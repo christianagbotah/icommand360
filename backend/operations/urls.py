@@ -7,6 +7,7 @@ from . import control_room_views
 from . import control_room_alert_views
 from . import control_room_responder_views
 from . import control_room_backup_views
+from . import control_room_evidence_views
 from . import control_room_escalation_views
 from . import views, branding_views, branch_reports, transfer_views, invitation_views, access_management, finance_views, ledger_views, procurement_views, credit_views, closure_views, payment_plan_views, bank_views, bank_reversal_views, bank_fee_views, bank_fee_refund_views, bank_exception_views
 
@@ -29,6 +30,9 @@ for prefix, viewset in [
     router.register(prefix, viewset, basename=prefix)
 
 urlpatterns = [
+    path("control-room/cases/<int:case_id>/evidence/", control_room_evidence_views.case_evidence),
+    path("control-room/evidence/<int:evidence_id>/review/", control_room_evidence_views.review_evidence),
+    path("control-room/evidence/<int:evidence_id>/download/", control_room_evidence_views.download_evidence),
     path("control-room/backup-options/", control_room_backup_views.backup_options),
     path("control-room/backups/", control_room_backup_views.backups),
     path("control-room/backups/<int:backup_id>/disable/", control_room_backup_views.disable_backup),

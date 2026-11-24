@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import ControlRoomAlertBoard from "./ControlRoomAlerts";
 import ControlRoomEscalations from "./ControlRoomEscalations";
 import ControlRoomBackupRosters from "./ControlRoomBackupRosters";
+import ControlRoomEvidence from "./ControlRoomEvidence";
 import {
   AlertCircle, ArrowRight, CheckCircle2, ClipboardCheck, Clock3,
   FileWarning, Headset, MapPin, RefreshCw, Radio, ShieldCheck, UserRoundCheck,
@@ -101,6 +102,7 @@ export default function ControlRoomStudio({orgId,branchId}:{
   const [notice,setNotice]=useState("");
   const [refreshed,setRefreshed]=useState("");
   const [escalationRefresh,setEscalationRefresh]=useState(0);
+  const [evidenceCase,setEvidenceCase]=useState<number|null>(null);
 
   const refresh=useCallback(async()=>{
     setLoading(true);setError("");
@@ -288,6 +290,12 @@ export default function ControlRoomStudio({orgId,branchId}:{
                   {busy?"Saving…":"Confirm action"}
                 </button></div>
             </form>}
+            <button type="button" className="cr-evidence-case-toggle"
+              aria-expanded={evidenceCase===item.id}
+              onClick={()=>setEvidenceCase(evidenceCase===item.id?null:item.id)}>
+              <FileWarning size={16}/> {evidenceCase===item.id?"Hide incident evidence":"View incident evidence & CCTV"}
+            </button>
+            {evidenceCase===item.id&&<ControlRoomEvidence caseId={item.id}/>}
             <details className="command-room-timeline">
               <summary>Timeline · {item.events.length} event{item.events.length===1?"":"s"}</summary>
               <ol>{item.events.map(event=><li key={event.id}>

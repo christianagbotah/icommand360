@@ -304,3 +304,19 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Tenancy and branch isolation enforced on roster creation, listing, deactivation, options and case-specific recommendations, including head-office branch selection.
 - [x] Only managers can initiate assignments, and the nominated responder must separately accept. Roster membership **does not certify on-duty presence, travel readiness, mobile device reachability, receipt of a notification, or physical dispatch**.
 - [ ] Automated backup promotion, shift-roster availability verification, GPS location/ETA, biometric/geofenced attendance, external SMS/email/native push, and emergency dispatch are not implemented; do not infer them from rankings.
+
+
+## Private incident evidence, independent review, and CCTV references (2026-11-24)
+
+- [x] Each tenant- and branch-scoped control-room case has a private evidence vault with photo (JPEG/PNG/WebP), PDF document, and CCTV recorder-reference entries.
+- [x] Files are stored outside public media/static routing in an app-private, ignored directory with mode-0600 file permissions. Attachment downloads go through a session-authenticated API that checks current organisation/branch management grants each time. User-provided file paths and remote CCTV URLs are never followed.
+- [x] File intake validates content magic bytes against the extension, restricts individual uploads to 8 MiB, limits each case to 40 evidence records, and applies a 512 MiB application-wide private-evidence quota. Uploads pause when free disk space is dangerously low; server-generated storage names avoid path traversal.
+- [x] Intake records a SHA-256 checksum; downloads and positive review decisions re-check the stored bytes against the intake digest using one private file handle. An integrity mismatch blocks download and approval. Original filename is sanitized.
+- [x] Append-only API: no edit or delete endpoints. Independent verification/rejection requires a different authorized account plus a mandatory review note; the verdict cannot be changed from the API. Rejected attachments remain available to authorized auditors.
+- [x] Submission, independent review, and each successful protected download produce role- and organisation-scoped AuditEvents. These are application audit logs, not cryptographically tamper-proof WORM records.
+- [x] CCTV references capture recorder/camera identifier, clip reference and recorded timestamp without contacting an NVR, connecting to a live stream, or storing passwords. A reviewer may assess the reference metadata; this is not verification of actual footage.
+- [x] Case-level responsive evidence panel supports automatic refresh after upload/review, complete pending/verified/rejected history, SHA digest display, and protected downloads.
+- [x] Added isolated tests for privacy, permissions, revoked access, reviewer separation, file spoofing, limits, SHA mismatch, symlink rejection and CCTV reference validation.
+- [ ] Antivirus scanning, metadata redaction/EXIF review, encrypted object storage, retention/hold policy, forensic WORM chain-of-custody certification, large video storage, native NVR/CCTV ingestion and preview playback remain out of scope. Do not upload genuine sensitive production evidence until these risks are operationally reviewed and a suitable data retention policy is agreed.
+
+- [ ] **Backup and recovery caveat:** PostgreSQL dumps contain evidence metadata and SHA digests, not the private attachment bytes. Off-server encrypted evidence-file backups and a tested joint database+file restoration procedure are required before accepting sensitive client evidence for production use.
