@@ -525,3 +525,79 @@ class IncidentEvidenceTests(TestCase):
         download=self.api.get(f"/api/v1/control-room/evidence/{key}/download/")
         self.assertEqual(download.status_code,423)
         self.assertEqual(download.data["scan_status"],"unscanned")
+
+    def test_backup_inventory_contains_every_file_with_original_sha256(self):
+        from operations.management.commands.audit_incident_evidence import inventory
+        uploaded=self.submit_photo()
+        self.assertEqual(uploaded.status_code,201,uploaded.data)
+        recorded=self.submit_cctv()
+        self.assertEqual(recorded.status_code,201,recorded.data)
+        result=inventory()
+        self.assertEqual(result["schema_version"],1)
+        self.assertEqual(result["file_count"],1)
+        self.assertEqual(result["file_bytes"],len(PNG))
+        self.assertEqual(len(result["records"]),1)
+        item=result["records"][0]
+        self.assertEqual(item["organisation_id"],self.org.pk)
+        self.assertEqual(item["branch_id"],self.accra.pk)
+        self.assertEqual(item["sha256"],IncidentEvidence.objects.get(
+            pk=uploaded.data["evidence"]["id"]).sha256)
+        self.assertNotIn("original_filename",item)
+        output=StringIO()
+        call_command("audit_incident_evidence",stdout=output)
+        self.assertEqual(__import__("json").loads(output.getvalue()),result)
+
+    def test_backup_inventory_rejects_unregistered_attachment(self):
+        from operations.management.commands.audit_incident_evidence import inventory
+        uploaded=self.submit_photo()
+        self.assertEqual(uploaded.status_code,201,uploaded.data)
+        orphan=Path(settings.IC_EVIDENCE_ROOT)/"unregistered.pdf"
+        orphan.write_bytes(b"%PDF-1.7\n%%EOF")
+        orphan.chmod(0o600)
+        with self.assertRaisesRegex(ValueError,"unregistered"):
+            inventory()
+        with self.assertRaises(CommandError):
+            call_command("audit_incident_evidence",stdout=StringIO())
+
+    def test_backup_inventory_rejects_modified_evidence_bytes(self):
+        from operations.management.commands.audit_incident_evidence import inventory
+        result=self.submit_photo()
+        self.assertEqual(result.status_code,201,result.data)
+        item=IncidentEvidence.objects.get(pk=result.data["evidence"]["id"])
+        file=Path(settings.IC_EVIDENCE_ROOT)/item.storage_key
+        altered=bytearray(file.read_bytes())
+        altered[-5]^=1
+        file.write_bytes(altered)
+        with self.assertRaises(Exception):
+            inventory()
+        with self.assertRaises(CommandError):
+            call_command("audit_incident_evidence",stdout=StringIO())
+
+    def test_backup_inventory_rejects_group_accessible_directory(self):
+        from operations.management.commands.audit_incident_evidence import inventory
+        result=self.submit_photo()
+        self.assertEqual(result.status_code,201,result.data)
+        file=Path(settings.IC_EVIDENCE_ROOT)/IncidentEvidence.objects.get(
+            pk=result.data["evidence"]["id"]).storage_key
+        file.parent.chmod(0o775)
+        with self.assertRaisesRegex(ValueError,"Unsafe directory"):
+            inventory()
+        file.parent.chmod(0o700)
+        self.assertEqual(inventory()["file_count"],1)
+
+    def test_backup_inventory_rejects_symlinked_attachment(self):
+        from operations.management.commands.audit_incident_evidence import inventory
+        uploaded=self.submit_photo()
+        self.assertEqual(uploaded.status_code,201,uploaded.data)
+        item=IncidentEvidence.objects.get(pk=uploaded.data["evidence"]["id"])
+        file=Path(settings.IC_EVIDENCE_ROOT)/item.storage_key
+        real=file.with_suffix(".original")
+        file.rename(real)
+        file.symlink_to(real)
+        with self.assertRaises(Exception):
+            inventory()
+        with self.assertRaises(CommandError):
+            call_command("audit_incident_evidence",stdout=StringIO())
+        file.unlink()
+        real.rename(file)
+        self.assertEqual(inventory()["file_count"],1)

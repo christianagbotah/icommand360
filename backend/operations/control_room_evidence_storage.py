@@ -36,6 +36,9 @@ def _root():
     if not root.is_absolute():
         raise ValidationError("Evidence storage is misconfigured.")
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # mode=0700 on mkdir does not repair an existing directory.
+    # Ensure a previously created root cannot remain group/world accessible.
+    root.chmod(0o700)
     return root
 
 
@@ -86,6 +89,14 @@ def store_evidence(upload, case, kind):
     key=f"{case.incident.organisation_id}/{case.incident.branch_id}/{case.pk}/{uuid.uuid4().hex}{extension}"
     path=root / key
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # pathlib.mkdir(parents=True) creates intermediate levels with default
+    # permissions. Explicitly narrow EACH organisation/branch/case directory.
+    directory=path.parent
+    while directory != root:
+        if directory.is_symlink() or not directory.is_dir():
+            raise ValidationError("Unsafe private evidence directory.")
+        directory.chmod(0o700)
+        directory=directory.parent
     digest=hashlib.sha256()
     count=0
     fd=None

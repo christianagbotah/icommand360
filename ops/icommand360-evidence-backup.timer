@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily iCommand360 encrypted evidence backup and restore verification
+
+[Timer]
+OnCalendar=*-*-* 04:37:00 UTC
+Persistent=true
+AccuracySec=5min
+RandomizedDelaySec=3min
+Unit=icommand360-evidence-backup.service
+
+[Install]
+WantedBy=timers.target

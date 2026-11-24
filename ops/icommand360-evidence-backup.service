@@ -1,0 +1,29 @@
+[Unit]
+Description=iCommand360 encrypted incident evidence and PostgreSQL backup
+Documentation=https://github.com/christianagbotah/icommand360
+After=network-online.target cedar-command360-db.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/local/libexec/icommand360/evidence-backup.sh backup
+Nice=15
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+CPUQuota=50%
+MemoryMax=768M
+TimeoutStartSec=15min
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+ReadWritePaths=/home/lightworld/backups/icommand360
