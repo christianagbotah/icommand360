@@ -427,3 +427,40 @@
 .cr-reassignment-tools>span.cr-hq-urgent{background:#fce7dd;color:#aa4734}
 .cr-reassignment-flags>span.cr-hq-flag{background:#fae6df;color:#aa4934;letter-spacing:.3px}
 .cr-reassignment-info>small.cr-hq-event{color:#a44e3e;font-weight:700}
+
+/* Backup coverage administration for scoped control-room managers. */
+.cr-backups{display:flex;flex-direction:column;gap:13px;padding:19px;background:#fff;border:1px solid #dce8eb;border-radius:13px;min-width:0;box-shadow:0 5px 20px #193b5009}
+.cr-backups>header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.cr-backups>header h3{display:flex;align-items:center;gap:8px;font-size:16px;color:#2c4e5b;margin:0}
+.cr-backups>header h3 svg{color:#288778}
+.cr-backups>header p{font-size:11px;color:#7b919e;line-height:1.6;margin-top:5px}
+.cr-backups>header>div:last-child{display:flex;align-items:center;gap:7px}
+.cr-backups button{border-radius:8px;min-height:39px;padding:9px 12px;background:#f2f8f7;border:1px solid #d6e5e5;color:#326c69;font-weight:800;font-size:11px;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.cr-backups button:disabled{opacity:.5;cursor:not-allowed}
+.cr-backup-disclaimer{display:flex;gap:9px;align-items:flex-start;font-size:11px;color:#708895;line-height:1.65;background:#f4faf9;border:1px solid #dcece9;padding:11px 13px;border-radius:9px}
+.cr-backup-disclaimer svg{flex:none;margin-top:2px}
+.cr-backup-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.cr-backup-filters label,.cr-backup-form label,.cr-backup-remove label{display:flex;flex-direction:column;gap:7px;color:#4f6b79;font-size:11px;font-weight:800;min-width:0}
+.cr-backups select,.cr-backups textarea{background:#fff;border:1px solid #d1e1e3;color:#304e5d;padding:10px 11px;border-radius:8px;width:100%;min-width:0;font-size:12px;min-height:40px}
+.cr-backups textarea{resize:vertical;min-height:68px}
+.cr-backup-empty{border:1px dashed #d4e3e5;border-radius:9px;padding:20px;text-align:center;color:#8096a2;font-size:12px;background:#fafdfd;line-height:1.6}
+.cr-backup-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;max-height:260px;overflow-y:auto}
+.cr-backup-list article{border:1px solid #e1ebed;background:#fafdfc;border-radius:10px;padding:13px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.cr-backup-list article>div:first-child{display:flex;flex-direction:column;gap:5px;min-width:0;flex:1}
+.cr-backup-list article span{font-size:10px;color:#27786f;font-weight:800}
+.cr-backup-list article strong{font-size:12px;color:#315260;overflow-wrap:anywhere}
+.cr-backup-list article small{font-size:10px;line-height:1.5;color:#8398a3}
+.cr-backup-list article button{background:#fff3ef;color:#9f5c44;border-color:#edd7cf}
+.cr-backup-form{display:flex;flex-direction:column;gap:13px;background:#f7fbfa;border:1px solid #dce8e7;border-radius:10px;padding:14px}
+.cr-backup-form h4{font-size:13px;font-weight:800;color:#355a63}
+.cr-backup-form>div{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:11px}
+.cr-backup-form>button{background:var(--brand-accent,var(--teal));color:#fff;border-color:var(--brand-accent,var(--teal));align-self:flex-end}
+.cr-backup-form>small,.cr-backup-foot{font-size:10px;color:#8b9da7;line-height:1.6}
+.cr-backup-remove{display:flex;flex-wrap:wrap;gap:9px;align-items:flex-end;width:100%;border-top:1px solid #e5ecec;padding-top:11px}
+.cr-backup-remove label{width:100%}
+.cr-backup-remove button:last-child{background:#aa5a46;color:white;border-color:#aa5a46}
+@media(max-width:720px){.cr-backups{padding:14px}.cr-backup-filters,.cr-backup-form>div{grid-template-columns:minmax(0,1fr)}.cr-backup-list{grid-template-columns:minmax(0,1fr)}.cr-backup-form>button{width:100%}}
+
+.cr-backup-item-actions{display:flex;flex-direction:column;gap:7px;align-items:flex-end}
+.cr-backup-item-actions button:first-child{background:#eef7f4;color:#277568;border-color:#cce6dc}
+@media(max-width:720px){.cr-backup-item-actions{flex-direction:row;align-items:stretch;flex-wrap:wrap;width:100%}.cr-backup-item-actions button{flex:1}}

@@ -293,3 +293,14 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Actual branch reassignment clears the underlying escalation, retaining its complete history. Scanner uses case-first PostgreSQL row locks to avoid race conditions with reassignment.
 - [x] Supervisor queue now displays HQ follow-up status, due time, event time and recipient count, with mobile-responsive styling and one-minute foreground refresh.
 - [ ] No SMS, native push, radio, external emergency-service dispatch, physical arrival verification, or general guaranteed message delivery. A user must open the iCommand360 inbox to read internal notifications.
+
+
+## Priority backup responder rosters for branches and security sites (2026-11-24)
+
+- [x] Authorized branch/HQ managers can configure up to 10 prioritized backup responders per branch or individual client site, via the responsive control-room Backup responder coverage editor.
+- [x] Manager actions require a 10-700-character audit explanation for creating, reprioritizing, or deactivating a roster entry. Active priority and employee duplication are protected by database constraints (including for branch-level null site scopes).
+- [x] Case assignment/reassignment now requests eligible candidates for the actual incident, ranks site-specific backups before branch-wide fallbacks, and displays other eligible supervisors/operators after designated backups. The existing assignee is excluded on reassignment.
+- [x] Recommendations exclude suspended/inactive employees, revoked/inactive users and missing branch-scoped authorizations at query time; saved roster entries may be shown as currently ineligible for review.
+- [x] Tenancy and branch isolation enforced on roster creation, listing, deactivation, options and case-specific recommendations, including head-office branch selection.
+- [x] Only managers can initiate assignments, and the nominated responder must separately accept. Roster membership **does not certify on-duty presence, travel readiness, mobile device reachability, receipt of a notification, or physical dispatch**.
+- [ ] Automated backup promotion, shift-roster availability verification, GPS location/ETA, biometric/geofenced attendance, external SMS/email/native push, and emergency dispatch are not implemented; do not infer them from rankings.

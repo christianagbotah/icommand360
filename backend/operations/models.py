@@ -459,3 +459,4 @@ from .patrol_exception_models import PatrolException  # noqa: E402
 from .control_room_models import ControlRoomCase, ControlRoomEvent  # noqa: E402
 from .control_room_alert_models import ControlRoomSlaPolicy, ControlRoomAlert, ControlRoomInboxMessage  # noqa: E402
 from .control_room_assignment_models import ControlRoomAssignmentEscalation  # noqa: E402
+from .control_room_backup_models import ControlRoomBackupResponder  # noqa: E402

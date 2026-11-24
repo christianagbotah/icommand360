@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import ControlRoomAlertBoard from "./ControlRoomAlerts";
 import ControlRoomEscalations from "./ControlRoomEscalations";
+import ControlRoomBackupRosters from "./ControlRoomBackupRosters";
 import {
   AlertCircle, ArrowRight, CheckCircle2, ClipboardCheck, Clock3,
   FileWarning, Headset, MapPin, RefreshCw, Radio, ShieldCheck, UserRoundCheck,
@@ -14,7 +15,10 @@ type IncidentCandidate = {
   id:number; reference:string; title:string; severity:string;
   site_name:string; branch:number; branch_name:string;
 };
-type Responder = {id:number; name:string; role:string};
+type Responder = {
+  id:number; name:string; role:string;
+  backup?:boolean;backup_priority?:number|null;backup_scope?:"site"|"branch"|null;
+};
 type CaseEvent = {
   id:number; action:string; actor:string; note:string;
   recorded_at:string; assigned_to:number|null; assigned_name:string|null;
@@ -146,9 +150,9 @@ export default function ControlRoomStudio({orgId,branchId}:{
     if(action==="assign"||action==="reassign"){
       try{
         const result=await read<{results:Responder[]}>(root+
-          `responders/?organisation=${caseItem.organisation}&branch=${caseItem.branch}`);
+          `backup-suggestions/?case=${caseItem.id}`);
         setResponders(result.results);
-      }catch(e){setError(e instanceof Error?e.message:"Cannot load available responders.");}
+      }catch(e){setError(e instanceof Error?e.message:"Cannot load eligible backup responders.");}
     }
   }
 
@@ -196,6 +200,7 @@ export default function ControlRoomStudio({orgId,branchId}:{
     </div>
     <ControlRoomAlertBoard orgId={orgId} branchId={branchId}/>
     <ControlRoomEscalations orgId={orgId} branchId={branchId} refreshKey={escalationRefresh}/>
+    <ControlRoomBackupRosters orgId={orgId} branchId={branchId} onRosterChange={()=>setEscalationRefresh(x=>x+1)}/>
     <div className="command-room-grid">
       <form className="command-room-intake" onSubmit={e=>void openCase(e)}>
         <h3><FileWarning size={17}/> Open response case</h3>
@@ -265,9 +270,13 @@ export default function ControlRoomStudio({orgId,branchId}:{
               {(actionTarget.action==="assign"||actionTarget.action==="reassign")&&<label>Choose responder
                 <select value={responderId} required onChange={e=>setResponderId(e.target.value)}>
                   <option value="">Select control-room operator or supervisor</option>
-                  {responders.map(x=><option key={x.id} value={x.id}>{x.name} · {x.role.replaceAll("_"," ")}</option>)}
+                  {responders.map(x=><option key={x.id} value={x.id}>
+                    {x.backup?`★ ${x.backup_scope==="site"?"Site":"Branch"} backup #${x.backup_priority} · `:""}{x.name} · {x.role.replaceAll("_"," ")}
+                  </option>)}
                 </select>
               </label>}
+              {(actionTarget.action==="assign"||actionTarget.action==="reassign")&&
+                <small className="cr-backup-disclaimer">Backup rankings reflect roster preference and current access eligibility, not on-duty availability, confirmation of receipt, or physical dispatch.</small>}
               <label>Reason, instruction, or findings
                 <textarea required rows={3} minLength={10} maxLength={1000}
                   placeholder="Describe the action in at least 10 characters"
