@@ -65,6 +65,22 @@ jobs:
           python ops/package-runtime.py --root . --output dist/runtime --sha "$GITHUB_SHA"
           cd dist/runtime
           sha256sum -c SHA256SUMS
+      - name: Smoke-test extracted standalone runtime (not just compilation)
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/icommand-smoke"
+          tar -xzf "dist/runtime/icommand360-runtime-$GITHUB_SHA.tar.gz" -C "$RUNNER_TEMP/icommand-smoke"
+          cd "$RUNNER_TEMP/icommand-smoke/frontend"
+          HOSTNAME=127.0.0.1 PORT=3159 NODE_ENV=production node server.js > "$RUNNER_TEMP/icommand-smoke.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          ok=0
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent --show-error --max-time 2 http://127.0.0.1:3159/ -o /dev/null; then ok=1; break; fi
+            sleep 1
+          done
+          if [ "$ok" != 1 ]; then cat "$RUNNER_TEMP/icommand-smoke.log"; exit 1; fi
+          echo "STANDALONE_RUNTIME_HTTP_200"
       - uses: actions/upload-artifact@v4
         with:
           name: icommand360-runtime-${{ github.sha }}

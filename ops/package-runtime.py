@@ -31,7 +31,9 @@ def safe_copy(source: Path, target: Path):
             return {name for name in names
                     if name in BLACKLIST or name.endswith((".pyc", ".pyo", ".sqlite3"))
                     or name.endswith((".pem", ".key", ".p12", ".pfx"))}
-        shutil.copytree(source, target, ignore=skip, symlinks=False)
+        # Preserve pnpm's relative runtime links. Dereferencing the Next link
+        # breaks Node resolution of next -> .pnpm/next/.../styled-jsx.
+        shutil.copytree(source, target, ignore=skip, symlinks=True)
     elif source.is_file():
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
@@ -43,7 +45,11 @@ def check_tree(staging: Path):
     count = 0
     for path in staging.rglob("*"):
         relative = path.relative_to(staging)
-        if path.is_symlink() or not (path.is_file() or path.is_dir()):
+        if path.is_symlink():
+            target = path.resolve(strict=True)
+            if Path(os.readlink(path)).is_absolute() or not target.is_relative_to(staging.resolve()):
+                raise ValueError("Runtime symlink escapes the package")
+        elif not (path.is_file() or path.is_dir()):
             raise ValueError("Unsafe runtime file type")
         if any(part in BLACKLIST or part.startswith(".env.") for part in relative.parts):
             raise ValueError("Excluded private or development path in runtime")

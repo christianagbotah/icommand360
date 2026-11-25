@@ -89,3 +89,14 @@ The durable weekly timer is `icommand360-release-prune.timer`, and its
 script removes no more than one GitHub-recoverable old (>30 day) runtime,
 never the active and rollback versions. The timer is safe to enable before
 the first GitHub release; it will do nothing until two verified links exist.
+
+## First-release rehearsal safety finding
+
+The first GitHub release (`icommand360-v0.1.0`) passed its checksum
+but failed an independent VPS smoke because the packager dereferenced
+pnpm's Next.js symlink, making the internal `styled-jsx` package
+unresolvable. That release was explicitly marked as **quarantined
+prerelease** and never activated. The tagged `v0.1.1` workflow was
+cancelled before publication. The packager now preserves and validates
+relative pnpm runtime links, and GitHub itself runs an **extracted
+standalone HTTP smoke test before publishing any release asset**.

@@ -66,6 +66,22 @@ class RuntimePackagingTests(unittest.TestCase):
                              x.startswith(".git") for x in names), names)
         self.assertFalse(any("dev-only" in x for x in names))
 
+    def test_pnpm_links_remain_links_and_resolve_inside_package(self):
+        next_dir = self.root / "frontend/.next/standalone/node_modules/next"
+        import shutil
+        shutil.rmtree(next_dir)
+        store = self.root / "frontend/.next/standalone/node_modules/.pnpm/next@synthetic/node_modules/next"
+        store.mkdir(parents=True)
+        (store / "index.js").write_text("require('styled-jsx')")
+        link = next_dir
+        link.symlink_to(".pnpm/next@synthetic/node_modules/next", target_is_directory=True)
+        module.build(self.root, self.output, self.sha)
+        archive = self.output / f"icommand360-runtime-{self.sha}.tar.gz"
+        with tarfile.open(archive, "r:gz") as tar:
+            entry = tar.getmember("frontend/node_modules/next")
+        self.assertTrue(entry.issym(), "Node must resolve pnpm via its store path")
+        self.assertEqual(entry.linkname, ".pnpm/next@synthetic/node_modules/next")
+
     def test_wrong_sha_rejected(self):
         with self.assertRaisesRegex(ValueError, "does not match checkout"):
             module.build(self.root, self.output, "a" * 40)

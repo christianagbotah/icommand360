@@ -52,15 +52,22 @@ if [[ "$ref_type" = tag ]]; then
 fi
 [[ "$ref_sha" = "$sha" ]] || { echo "GitHub tag SHA does not match runtime manifest"; exit 1; }
 python3 - "$bundle" "$sha" <<'PY'
-import json, pathlib,sys,tarfile
+import json, pathlib,posixpath,sys,tarfile
 f, expected=sys.argv[1:]
 with tarfile.open(f,"r:gz") as archive:
     names=set()
     for member in archive:
         path=pathlib.PurePosixPath(member.name)
-        if (path.is_absolute() or ".." in path.parts or member.name in names
-            or not (member.isfile() or member.isdir())):
-            raise SystemExit("Unsafe tar entry")
+        if path.is_absolute() or ".." in path.parts or member.name in names:
+            raise SystemExit("Unsafe tar entry path")
+        if member.issym():
+            link = member.linkname
+            combined = posixpath.normpath(posixpath.join(posixpath.dirname(member.name), link))
+            if (posixpath.isabs(link) or combined in (".", "..")
+                or combined.startswith("../")):
+                raise SystemExit("Symlink escapes release directory")
+        elif not (member.isfile() or member.isdir()):
+            raise SystemExit("Unexpected tar entry type")
         names.add(member.name)
     payload=json.load(archive.extractfile("manifest.json"))
     if payload.get("application")!="icommand360" or payload.get("source_sha")!=expected:
