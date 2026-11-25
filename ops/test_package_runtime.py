@@ -35,6 +35,10 @@ class RuntimePackagingTests(unittest.TestCase):
             "backend/staticfiles/admin/css/base.css": "body{}",
             "backend/manage.py": "print('entry')",
             "backend/requirements.txt": "Django==5.2",
+            "backend/runtime-requirements.lock": "Django==5.2.19",
+            "dist/python-deps/django/__init__.py": "VERSION=(5,2,19)",
+            "dist/python-deps/gunicorn/__init__.py": "__version__='23.0.0'",
+
         }.items():
             p = self.root / name
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -60,6 +64,10 @@ class RuntimePackagingTests(unittest.TestCase):
         self.assertIn("frontend/node_modules/next/index.js", names)
         self.assertIn("frontend/.next/static/chunks/main.js", names)
         self.assertIn("backend/manage.py", names)
+        self.assertIn("python-deps/django/__init__.py",names)
+        self.assertIn("python-deps/gunicorn/__init__.py",names)
+        self.assertEqual(manifest["backend_python"],"3.11")
+
         self.assertIn("backend/staticfiles/admin/css/base.css", names)
         self.assertFalse(any("private-evidence" in x or x.endswith(".env") or
                              "/tests/" in x or "/.next/cache/" in x or

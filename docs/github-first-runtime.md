@@ -100,3 +100,41 @@ prerelease** and never activated. The tagged `v0.1.1` workflow was
 cancelled before publication. The packager now preserves and validates
 relative pnpm runtime links, and GitHub itself runs an **extracted
 standalone HTTP smoke test before publishing any release asset**.
+
+## Django runtime and scheduled-job migration (GitHub-built Python 3.11)
+
+The locked deployment dependencies in `backend/runtime-requirements.lock` are
+exactly versioned from the known-good production Python 3.11 interpreter.
+GitHub Actions installs those dependencies into an isolated `python-deps/`
+directory, includes it in the SHA-256-verified release package, imports the
+critical modules from that extracted runtime, and runs Django system/schema
+checks in GitHub. No dependency installation occurs on the shared VPS.
+
+Use `ops/activate-backend-runtime.sh rehearse icommand360-vX.Y.Z` to
+verify the previously downloaded, GitHub-verified **active** release. This
+runs only read-only database connectivity and schema checks and confirms that
+private evidence still points to the canonical original vault. It refuses
+disposition or production data changes. It requires the shared and project
+deployment locks and checks the exact pinned dependency list.
+
+Use `ops/activate-backend-runtime.sh api icommand360-vX.Y.Z` to activate
+the Django API in the existing `cedar-command360-api.service`. The new
+systemd drop-in keeps the original root-owned `backend/.env`, binds
+127.0.0.1:8184, uses only GitHub-packaged Python packages and Django source,
+and **explicitly preserves the original private evidence vault**. On failed
+restart, health, authorization or demo-catalog smoke, it restores the previous
+unit configuration and restarts the legacy API.
+
+After the API and verification pass, use
+`ops/activate-backend-runtime.sh jobs icommand360-vX.Y.Z` to migrate the
+three checked one-shot jobs (control-room SLA, patrol exceptions, scanner
+health) with individually reviewed systemd drop-ins. Backups, PostgreSQL and
+malware scanner remain on their original service paths.
+
+**Do not delete** the legacy backend, root-mounted private-evidence directory,
+its Python virtualenv, `.env`, Django staticfiles, or source until the backup
+scripts have separately been adapted to consume GitHub runtime binaries and
+their new independent restore drills have passed. The encrypted backup
+script currently runs a read-only source inventory from the old Django path;
+preserving that is an explicit safety gate, not a completed backend
+decommission. Rollbacks must also preserve the pinned dependency archive.

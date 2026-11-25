@@ -60,6 +60,12 @@ jobs:
           NEXT_TELEMETRY_DISABLED: '1'
       - run: python -m pip install -r backend/requirements.txt
       - run: DJANGO_TESTING=1 python backend/manage.py collectstatic --noinput --clear
+      - name: Assemble exact-locked deploy-only Python dependencies on GitHub
+        run: |
+          python -m pip install --no-compile --no-deps --target dist/python-deps \
+            -r backend/runtime-requirements.lock
+          PYTHONPATH="$PWD/dist/python-deps" python -c \
+            'import django,gunicorn,psycopg,cryptography; print("LOCKED_RUNTIME_IMPORTS_OK",django.get_version())'
       - name: Package exact-source runtime and SHA-256 receipt
         run: |
           python ops/package-runtime.py --root . --output dist/runtime --sha "$GITHUB_SHA"
@@ -81,6 +87,14 @@ jobs:
           done
           if [ "$ok" != 1 ]; then cat "$RUNNER_TEMP/icommand-smoke.log"; exit 1; fi
           echo "STANDALONE_RUNTIME_HTTP_200"
+      - name: Smoke-test extracted Django and management runtime
+        run: |
+          set -Eeuo pipefail
+          cd "$RUNNER_TEMP/icommand-smoke"
+          export PYTHONPATH="$PWD/python-deps"
+          DJANGO_TESTING=1 python backend/manage.py check
+          DJANGO_TESTING=1 python backend/manage.py makemigrations --check --dry-run
+          python -c 'import django,gunicorn,psycopg,cryptography,psycopg_binary; print("EXTRACTED_BACKEND_RUNTIME_IMPORTS_OK")'
       - uses: actions/upload-artifact@v4
         with:
           name: icommand360-runtime-${{ github.sha }}

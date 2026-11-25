@@ -20,7 +20,8 @@ BLACKLIST = {
     ".env", ".git", "private-evidence", "node_modules-dev", "tests", "__pycache__",
     ".pytest_cache", "test-results", "coverage", ".next-predeploy", "local.sqlite3",
 }
-ALLOWED_BACKEND = ("config", "operations", "manage.py", "requirements.txt", "staticfiles")
+ALLOWED_BACKEND = ("config", "operations", "manage.py", "requirements.txt",
+                   "runtime-requirements.lock", "staticfiles")
 
 
 def safe_copy(source: Path, target: Path):
@@ -73,6 +74,9 @@ def build(root: Path, out: Path, sha: str):
         raise FileNotFoundError("Standalone Next build not complete")
     if not (root / "backend/staticfiles/admin").is_dir():
         raise FileNotFoundError("Django staticfiles were not collected")
+    deps = root / "dist/python-deps"
+    if not (deps / "django" / "__init__.py").is_file() or not (deps / "gunicorn" / "__init__.py").is_file():
+        raise FileNotFoundError("GitHub-packaged Python runtime dependencies missing")
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="icommand-runtime-") as temporary:
         stage = Path(temporary) / "payload"
@@ -84,12 +88,15 @@ def build(root: Path, out: Path, sha: str):
             safe_copy(public, stage / "frontend/public")
         for name in ALLOWED_BACKEND:
             safe_copy(root / "backend" / name, stage / "backend" / name)
+        safe_copy(deps, stage / "python-deps")
         manifest = {
             "schema_version": 1,
             "application": "icommand360",
             "source_sha": sha,
             "frontend_entry": "frontend/server.js",
             "backend_entry": "backend/config/wsgi.py",
+            "backend_python": "3.11",
+            "python_dependencies": "python-deps",
             "deployment": "github-built-runtime",
             "excludes": ["production database", "private attachments", "credentials",
                          ".env", "development dependencies", "build caches"],
