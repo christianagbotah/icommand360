@@ -20,6 +20,16 @@ class BackendReleaseGuardTests(unittest.TestCase):
         self.assertIn("Live activation failed. Restoring former web/API source paths.",script)
         self.assertLess(script.index("backend_managed=0"),script.index("GITHUB_HOSTED_RELEASE_RESTORED_AND_SMOKED"))
 
+    def test_prepare_stages_unapproved_migration_without_a_live_switch(self):
+        script=(ROOT/"ops/deploy-github-runtime.sh").read_text()
+        self.assertIn('[[ "$CMD" != prepare ]]', script)
+        self.assertIn('if [[ "$CMD" = prepare ]]; then', script)
+        self.assertIn('LIVE_WEB_API_DB_UNCHANGED', script)
+        self.assertLess(script.index('if [[ "$CMD" = prepare ]]; then'),
+                        script.index('mv -Tf "$new_link" "$RUNTIME/current"'))
+        self.assertLess(script.index('MIGRATION_PACKAGE_PREPARED'),
+                        script.index('> "$release/.github-verified"'))
+
     def test_legacy_backup_is_not_implicitly_rewired(self):
         script=(ROOT/"ops/deploy-github-runtime.sh").read_text()
         self.assertNotIn("systemctl restart icommand360-evidence-backup.service",script)

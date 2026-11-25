@@ -56,3 +56,33 @@ the GitHub-packaged Python runtime before switching to that exact release.
 Keep `v0.2.1` and `v0.2.0` until the updated version and the rollback path
 have separately passed health checks. Never run migration in the frontend
 build, and never use arbitrary `pip install` or `next build` on the shared VPS.
+
+### Migration helper sequence (GitHub-first)
+
+When the tagged GitHub release is green and published, the authorized
+operator runs:
+
+1. `ops/deploy-github-runtime.sh prepare icommand360-v0.3.N` — download,
+   SHA-256 check, validate exact Git tag and startup smoke, extract the
+   complete new runtime, and **stop without changing production**.
+   A stage-only marker is not an activation receipt.
+2. `ops/apply-attendance-migration.sh --check icommand360-v0.3.N` —
+   read-only verification that 0030 is already applied, and that the only
+   remaining migration for operations is the additive 0031 table and
+   conditional uniqueness constraint.
+3. `ops/apply-attendance-migration.sh --apply icommand360-v0.3.N` —
+   full protected encrypted backup and restore first, followed by only
+   migration 0031 from the exact GitHub-built Python runtime. No web,
+   background job or payroll service is restarted by this step.
+4. `ops/deploy-github-runtime.sh rehearse icommand360-v0.3.N` —
+   production DB compatibility, evidence vault path and extracted Next.js
+   smoke; **no switch**.
+5. `ops/deploy-github-runtime.sh activate icommand360-v0.3.N` — atomic
+   web+API switch with health/auth checks and rollback to the previous
+   runtime if either service fails. Preserve the old two full-runtime
+   versions until a new rollback is independently verified.
+
+The new 0031 table may remain if application rollback is required. Do not
+automatically drop the table, alter prior attendance, or run any reverse
+schema migration during rollback. Production data and privacy custody
+rules remain independent of this code release.

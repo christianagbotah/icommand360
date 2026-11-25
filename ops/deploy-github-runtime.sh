@@ -7,8 +7,8 @@ REPO=christianagbotah/icommand360
 RUNTIME="$ROOT/runtime"
 CMD="${1:-}"
 TAG="${2:-}"
-if [[ "$CMD" != rehearse && "$CMD" != activate ]]; then
-  echo "Usage: $0 rehearse|activate icommand360-vMAJOR.MINOR.PATCH" >&2; exit 2
+if [[ "$CMD" != rehearse && "$CMD" != activate && "$CMD" != prepare ]]; then
+  echo "Usage: $0 prepare|rehearse|activate icommand360-vMAJOR.MINOR.PATCH" >&2; exit 2
 fi
 if [[ ! "$TAG" =~ ^icommand360-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "Invalid iCommand360 release tag" >&2; exit 2
@@ -96,7 +96,7 @@ backend_managed=0
 if [[ "$(systemctl show cedar-command360-api.service -p WorkingDirectory --value)" = "$ROOT/runtime/current/backend" ]]; then
   backend_managed=1
 fi
-if ((backend_managed)); then
+if ((backend_managed)) && [[ "$CMD" != prepare ]]; then
   runuser -u lightworld -- env ICOMMAND_NEXT_RELEASE="$release" /bin/bash -c '
     set -Eeuo pipefail
     cd "$ICOMMAND_NEXT_RELEASE/backend"
@@ -156,6 +156,16 @@ if [[ "$smoke_ok" != 1 ]]; then
 fi
 if [[ "$(curl -sS --max-time 6 -o /dev/null -w '%{http_code}' http://127.0.0.1:3159/api/v1/health/)" != 200 ]]; then
  echo "Standalone API proxy failed smoke test; refusing activation" >&2; exit 1
+fi
+# prepare is only for a separately-reviewed additive migration. The
+# package was checksum/tag/source/frontend verified, but must NOT become
+# active or be labelled fully GitHub-verified before Django schema checks.
+if [[ "$CMD" = prepare ]]; then
+  printf '%s\n' "$TAG" > "$release/.migration-stage-only"
+  chmod 0644 "$release/.migration-stage-only"
+  echo "MIGRATION_PACKAGE_PREPARED tag=$TAG sha=$sha path=$release"
+  echo "LIVE_WEB_API_DB_UNCHANGED"
+  exit 0
 fi
 # Successful GitHub download, checksum, source identity and live-like smoke.
 printf '%s\n' "$TAG" > "$release/.github-verified"

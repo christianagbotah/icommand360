@@ -127,9 +127,10 @@ class AttendanceCorrectionTests(TestCase):
         self.assertEqual(self.api.get("/api/v1/attendance/corrections/").data["results"], [])
         self.assertEqual(self.decide(item).status_code, 404)
         self.api.force_authenticate(user=self.site_grant)
-        self.assertEqual(self.decide(item).status_code, 403)
+        # Out-of-scope records are hidden rather than confirming their existence.
+        self.assertEqual(self.decide(item).status_code, 404)
         self.api.force_authenticate(user=self.other_guard)
-        self.assertEqual(self.decide(item).status_code, 403)
+        self.assertEqual(self.decide(item).status_code, 404)
 
     def test_hq_hr_can_review_scoped_company(self):
         self.request()
