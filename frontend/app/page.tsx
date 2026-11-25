@@ -588,8 +588,8 @@ export default function Home() {
         :section==="control-room" && orgId?
           <ControlRoomStudio orgId={orgId} branchId={branchId}/>
         :section==="attendance-reviews"?
-          <AttendanceCoverage organisation={orgId} branch={branchId}/>
-          <AttendanceCorrections mode="review" organisation={orgId} branch={branchId}/>
+          <><AttendanceCoverage organisation={orgId} branch={branchId}/>
+          <AttendanceCorrections mode="review" organisation={orgId} branch={branchId}/></>
         :section==="patrol" && orgId?
           <PatrolStudio orgId={orgId} branchId={branchId}
             canManage={person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&
