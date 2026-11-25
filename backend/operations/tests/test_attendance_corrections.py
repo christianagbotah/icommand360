@@ -132,6 +132,17 @@ class AttendanceCorrectionTests(TestCase):
         self.api.force_authenticate(user=self.other_guard)
         self.assertEqual(self.decide(item).status_code, 404)
 
+    def test_submission_queryset_does_not_lock_nullable_branch_join(self):
+        # PostgreSQL refuses FOR UPDATE on nullable outer-joined branch.
+        from pathlib import Path
+        source=Path(__file__).resolve().parents[1].joinpath(
+            "attendance_correction_views.py").read_text()
+        self.assertIn('.select_related("shift", "shift__site", "employee")', source)
+        self.assertNotIn(
+            '.select_related("shift", "shift__branch", "shift__site", "employee")',
+            source,
+        )
+
     def test_hq_hr_can_review_scoped_company(self):
         self.request()
         item = AttendanceCorrection.objects.get()

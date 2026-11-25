@@ -176,8 +176,12 @@ def corrections(request):
     check_in = _parsed_time(request.data, "check_in")
     check_out = _parsed_time(request.data, "check_out")
     with transaction.atomic():
+        # branch is a nullable FK: joining it with SELECT FOR UPDATE causes
+        # PostgreSQL to reject locking the nullable side of an OUTER JOIN.
+        # Lock only required nonnullable relations and load branch lazily
+        # for response metadata after validation.
         assignment = (ShiftAssignment.objects.select_for_update()
-                      .select_related("shift", "shift__branch", "shift__site", "employee")
+                      .select_related("shift", "shift__site", "employee")
                       .filter(pk=request.data["assignment_id"], employee__user=request.user)
                       .first())
         if assignment is None:
