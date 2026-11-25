@@ -89,6 +89,22 @@ if [[ "$MODE" = jobs ]];then
    [[ "$(systemctl is-active "$unit")" != active ]] || {
      echo "Cannot replace settings while a scheduled job is executing: $unit" >&2;exit 75; }
  done
+ # Preflight all overrides before writing any; trap restores all originals
+ # if a job cannot start or its on-demand health smoke is unsuccessful.
+ for unit in "${units[@]}"; do
+   if [[ -e "/etc/systemd/system/$unit.d/20-github-runtime.conf" ]];then
+     echo "Prior scheduled-job override exists; refusing partial replace: $unit" >&2
+     exit 1
+   fi
+ done
+ rollback_jobs(){
+   for rollback_unit in "${units[@]}";do
+     rm -f "/etc/systemd/system/$rollback_unit.d/20-github-runtime.conf"
+   done
+   systemctl daemon-reload
+   echo "SCHEDULED_JOBS_RESTORED_TO_LEGACY_RUNTIME" >&2
+ }
+ trap rollback_jobs ERR
  for unit in "${units[@]}"; do
    folder="/etc/systemd/system/$unit.d"
    mkdir -p "$folder"
@@ -97,7 +113,6 @@ if [[ "$MODE" = jobs ]];then
     icommand360-patrol-exceptions.service) exec_line='/usr/bin/python3.11 manage.py scan_patrol_exceptions --days 30' ;;
     icommand360-scanner-health.service) exec_line='/usr/bin/python3.11 manage.py check_incident_evidence_scanner' ;;
    esac
-   test ! -e "$folder/20-github-runtime.conf" || { echo "Prior job cutover exists; refusing replacement" >&2;exit 1; }
    cat > "$folder/20-github-runtime.conf" <<UNIT
 [Service]
 WorkingDirectory=$ROOT/runtime/current/backend
@@ -110,13 +125,18 @@ UNIT
  done
  systemctl daemon-reload
  for unit in "${units[@]}";do
-   systemctl start "$unit" || {
-     echo "One-shot job smoke failed: $unit; preserve and inspect the override" >&2
-     exit 1
+   systemctl start "$unit"
+   [[ "$(systemctl show "$unit" -p Result --value)" = success ]] || {
+     echo "One-shot job smoke failed: $unit" >&2
+     false
    }
-   [[ "$(systemctl show "$unit" -p Result --value)" = success ]] || exit 1
    echo "VERIFIED_GITHUB_SCHEDULED_JOB=$unit"
  done
+ [[ "$(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' http://127.0.0.1:8184/api/v1/health/)" = 200 ]]
+ for timer in icommand360-controlroom-sla.timer icommand360-patrol-exceptions.timer icommand360-scanner-health.timer icommand360-evidence-backup.timer;do
+   systemctl is-active --quiet "$timer"
+ done
+ trap - ERR
  echo "JOBS_CUTOVER_COMPLETED_BACKUP_SCRIPT_UNCHANGED"
  exit 0
 fi
