@@ -35,6 +35,7 @@ urlpatterns = [
     path("system/resilience/", resilience_views.resilience),
     path("control-room/cases/<int:case_id>/evidence/", control_room_evidence_views.case_evidence),
     path("control-room/evidence/<int:evidence_id>/review/", control_room_evidence_views.review_evidence),
+    path("control-room/evidence/retention-reviews/", control_room_evidence_custody_views.retention_review_queue),
     path("control-room/evidence/<int:evidence_id>/custody/", control_room_evidence_custody_views.custody_action),
     path("control-room/evidence/<int:evidence_id>/download/", control_room_evidence_views.download_evidence),
     path("control-room/backup-options/", control_room_backup_views.backup_options),

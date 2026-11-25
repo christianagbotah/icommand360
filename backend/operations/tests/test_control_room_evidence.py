@@ -664,3 +664,144 @@ class IncidentEvidenceTests(TestCase):
             blocked=self.submit_photo()
             self.assertEqual(blocked.status_code,503,blocked.data)
             self.assertEqual(IncidentEvidence.objects.count(),0)
+
+    def test_head_office_retention_review_queue_tracks_due_upcoming_and_holds(self):
+        from datetime import timedelta
+        day=timezone.localdate()
+        ids=[self.submit_cctv().data["evidence"]["id"] for _ in range(5)]
+        IncidentEvidence.objects.filter(pk=ids[0]).update(
+            retention_review_on=day-timedelta(days=3)
+        )
+        IncidentEvidence.objects.filter(pk=ids[1]).update(
+            retention_review_on=day
+        )
+        IncidentEvidence.objects.filter(pk=ids[2]).update(
+            retention_review_on=day+timedelta(days=12)
+        )
+        IncidentEvidence.objects.filter(pk=ids[3]).update(
+            retention_review_on=day+timedelta(days=60)
+        )
+        IncidentEvidence.objects.filter(pk=ids[4]).update(
+            legal_hold=True, legal_hold_by=self.reviewer,
+            legal_hold_at=timezone.now(),
+            legal_hold_reason="Keep this synthetic CCTV reference under active hold."
+        )
+        IncidentEvidence.objects.filter(pk=ids[0]).update(
+            legal_hold=True, legal_hold_by=self.reviewer,
+            legal_hold_at=timezone.now(),
+            legal_hold_reason="Preserve past-due synthetic incident evidence."
+        )
+        self.api.force_authenticate(user=self.reviewer)
+        url=f"/api/v1/control-room/evidence/retention-reviews/?organisation={self.org.pk}"
+        due=self.api.get(url)
+        self.assertEqual(due.status_code,200,due.data)
+        self.assertEqual(due.data["counts"],{
+            "due":2,"next30":1,"held":2,"held_without_date":1
+        })
+        self.assertEqual(due.data["total"],2)
+        by_id={row["id"]:row for row in due.data["results"]}
+        self.assertEqual(by_id[ids[0]]["state"],"overdue")
+        self.assertEqual(by_id[ids[0]]["days_until_review"],-3)
+        self.assertTrue(by_id[ids[0]]["legal_hold"])
+        self.assertEqual(by_id[ids[1]]["state"],"due_today")
+        self.assertEqual(self.api.get(url+"&view=next30").data["results"][0]["id"],ids[2])
+        held=self.api.get(url+"&view=held").data["results"]
+        self.assertEqual({x["id"] for x in held},{ids[0],ids[4]})
+        self.assertEqual(next(x for x in held if x["id"]==ids[4])["state"],"hold_without_date")
+        all_items=self.api.get(url+"&view=all").data["results"]
+        self.assertEqual({x["id"] for x in all_items},set(ids))
+        self.assertEqual(due["Cache-Control"],"private, no-store, max-age=0")
+
+    def test_review_queue_hides_private_file_and_has_no_mutating_side_effects(self):
+        from datetime import timedelta
+        uploaded=self.submit_photo()
+        self.assertEqual(uploaded.status_code,201,uploaded.data)
+        row=IncidentEvidence.objects.get(pk=uploaded.data["evidence"]["id"])
+        location=Path(settings.IC_EVIDENCE_ROOT)/row.storage_key
+        IncidentEvidence.objects.filter(pk=row.pk).update(
+            retention_review_on=timezone.localdate()-timedelta(days=1)
+        )
+        prior_audits=AuditEvent.objects.count()
+        self.api.force_authenticate(user=self.reviewer)
+        url=f"/api/v1/control-room/evidence/retention-reviews/?organisation={self.org.pk}"
+        response=self.api.get(url)
+        self.assertEqual(response.status_code,200)
+        entry=response.data["results"][0]
+        self.assertEqual(entry["id"],row.pk)
+        self.assertEqual(entry["reference"],self.incident.reference)
+        for secret in ("storage_key","sha256","description","source_reference",
+                       "source_camera","original_filename","legal_hold_reason"):
+            self.assertNotIn(secret,entry)
+        self.assertNotIn(row.storage_key,str(response.data))
+        self.assertTrue(location.is_file())
+        self.assertEqual(location.read_bytes(),PNG)
+        self.assertEqual(AuditEvent.objects.count(),prior_audits)
+        self.assertIsNone(IncidentEvidence.objects.get(pk=row.pk).legal_hold_at)
+
+    def test_retention_queue_is_head_office_only_and_branch_scoped(self):
+        from datetime import timedelta
+        reference=self.submit_cctv()
+        self.assertEqual(reference.status_code,201)
+        IncidentEvidence.objects.filter(pk=reference.data["evidence"]["id"]).update(
+            retention_review_on=timezone.localdate()+timedelta(days=2)
+        )
+        url=f"/api/v1/control-room/evidence/retention-reviews/?organisation={self.org.pk}&view=all"
+        for user in (self.manager,self.sibling,self.guard,self.foreign):
+            self.api.force_authenticate(user=user)
+            self.assertEqual(self.api.get(url).status_code,403)
+        self.api.force_authenticate(user=None)
+        self.assertIn(self.api.get(url).status_code,(401,403))
+        self.api.force_authenticate(user=self.reviewer)
+        own=self.api.get(url)
+        self.assertEqual(own.status_code,200,own.data)
+        self.assertEqual(own.data["total"],1)
+        sibling=self.api.get(url+f"&branch={self.takoradi.pk}")
+        self.assertEqual(sibling.status_code,200)
+        self.assertEqual(sibling.data["total"],0)
+        foreign_branch=Branch.objects.create(
+            organisation=self.other_org,name="Outside branch",code="OUT"
+        )
+        self.assertEqual(self.api.get(url+f"&branch={foreign_branch.pk}").status_code,400)
+        self.assertEqual(self.api.get(
+            f"/api/v1/control-room/evidence/retention-reviews/?organisation={self.other_org.pk}&view=all"
+        ).status_code,403)
+        AccessGrant.objects.filter(user=self.reviewer).delete()
+        self.assertEqual(self.api.get(url).status_code,403)
+
+    def test_retention_review_queue_filters_are_validated_and_pages_are_bounded(self):
+        url=f"/api/v1/control-room/evidence/retention-reviews/?organisation={self.org.pk}"
+        self.api.force_authenticate(user=self.reviewer)
+        for suffix in ("&view=private","&page=0","&page=10001","&page=n/a",
+                       "&branch=0","&branch=not-a-number"):
+            self.assertEqual(self.api.get(url+suffix).status_code,400,suffix)
+        self.assertEqual(self.api.get(
+            "/api/v1/control-room/evidence/retention-reviews/?view=due"
+        ).status_code,400)
+        from datetime import timedelta
+        sample=IncidentEvidence(
+            case_id=self.case_id,kind="cctv_reference",title="Fictional audit fixture",
+            description="Generated metadata-only custody test reference",
+            source_camera="CAM-1",source_reference="LOCAL-CLIP-1",
+            recorded_at=timezone.now(),submitted_by=self.manager,
+            scan_status="not_applicable",
+            retention_review_on=timezone.localdate()-timedelta(days=1),
+        )
+        IncidentEvidence.objects.bulk_create([
+            IncidentEvidence(
+                case_id=sample.case_id,kind=sample.kind,title=sample.title,
+                description=sample.description,source_camera=sample.source_camera,
+                source_reference=sample.source_reference,recorded_at=sample.recorded_at,
+                submitted_by=sample.submitted_by,scan_status=sample.scan_status,
+                retention_review_on=sample.retention_review_on,
+            ) for _ in range(52)
+        ])
+        first=self.api.get(url).data
+        self.assertEqual(first["total"],52)
+        self.assertEqual(len(first["results"]),50)
+        self.assertEqual(first["next_page"],2)
+        second=self.api.get(url+"&page=2").data
+        self.assertEqual(len(second["results"]),2)
+        self.assertIsNone(second["next_page"])
+        self.assertFalse(
+            {x["id"] for x in first["results"]}&{x["id"] for x in second["results"]}
+        )

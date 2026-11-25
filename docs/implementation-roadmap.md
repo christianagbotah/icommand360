@@ -393,3 +393,10 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Added immutable generated, bounded platform-only actions for backup failures, malware-scanner faults, disk capacity pressure and missing independent offsite certification. Only signed-in platform superusers can view; API projects fixed fields and rejects unrecognized alert codes. No external notification is claimed.
 - [x] Removed ~403 MB regenerable iCommand360 Next.js webpack build cache after checking no build was active. The deployed build remained intact and portal and API returned HTTP 200. Shared VPS application folders, logs, DB, evidence, legal holds and encrypted backups were not deleted.
 - [ ] Shared VPS remains >85% full; coordinated cross-project capacity review and approved disaster recovery destination are still pending.
+## Head Office evidence retention review inbox (2026-11-25)
+
+- [x] Added a tenant-scoped, Head Office-only read-only review queue under Security control room. It groups due/overdue items, next 30 days, legal holds (including holds without a review date), and all scheduled/held records across the selected organization and branch.
+- [x] The API returns only bounded schedule and case metadata. It never returns private attachment bytes, storage keys, checksums, source camera details, or custody reasons; it uses pagination, strict authorization and no-store caching.
+- [x] Authorized Head Office staff can open an existing incident evidence panel and update custody through the existing audited actions. Successful changes refresh the review queue immediately.
+- [x] Added integration tests for date boundaries, legal-hold visibility, tenant and branch isolation, invalid inputs, paging, non-disclosure and lack of mutation.
+- [ ] Contractual retention policies, independently authorized disposal, external notifications and forensic certification require future separate approvals. The queue never deletes or automatically releases evidence.

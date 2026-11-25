@@ -5,6 +5,7 @@ import ControlRoomAlertBoard from "./ControlRoomAlerts";
 import ControlRoomEscalations from "./ControlRoomEscalations";
 import ControlRoomBackupRosters from "./ControlRoomBackupRosters";
 import ControlRoomEvidence from "./ControlRoomEvidence";
+import RetentionReviewQueue from "./RetentionReviewQueue";
 import ActionConfirmDialog from "./ActionConfirmDialog";
 import {
   AlertCircle, ArrowRight, CheckCircle2, ClipboardCheck, Clock3,
@@ -241,6 +242,7 @@ export default function ControlRoomStudio({orgId,branchId}:{
       <div><span>Awaiting acknowledgement</span><strong>{counts.queued}</strong></div>
       <div><span>Response underway</span><strong>{counts.responding}</strong></div>
     </div>
+    <RetentionReviewQueue orgId={orgId} branchId={branchId}/>
     <ControlRoomAlertBoard orgId={orgId} branchId={branchId}/>
     <ControlRoomEscalations orgId={orgId} branchId={branchId} refreshKey={escalationRefresh}/>
     <ControlRoomBackupRosters orgId={orgId} branchId={branchId} onRosterChange={()=>setEscalationRefresh(x=>x+1)}/>

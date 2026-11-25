@@ -53,8 +53,8 @@ function kindLabel(kind:EvidenceKind){
   return kind==="photo"?"Photo":kind==="document"?"PDF document":"CCTV recorder reference";
 }
 
-export default function ControlRoomEvidence({caseId,orgId}:{
-  caseId:number;orgId:number;
+export default function ControlRoomEvidence({caseId,orgId,onCustodyChanged}:{
+  caseId:number;orgId:number;onCustodyChanged?:()=>void;
 }){
   const [items,setItems]=useState<EvidenceRecord[]>([]);
   const [username,setUsername]=useState("");
@@ -186,6 +186,7 @@ export default function ControlRoomEvidence({caseId,orgId}:{
       setMessage("Head Office custody action saved and audited. No evidence was deleted.");
       setCustodyId(null);setCustodyNote("");setCustodyDate("");
       await load(true);
+      onCustodyChanged?.();
     }catch(e){setError(e instanceof Error?e.message:"Could not update evidence custody.")}
     finally{setCustodyBusy(false)}
   }
@@ -207,7 +208,7 @@ export default function ControlRoomEvidence({caseId,orgId}:{
       </div>
     </header>
     <p className="cr-evidence-advisory"><ShieldCheck size={15}/>
-      Files require a successful malware scan before download or positive verification. Scanning is not installed on this VPS: real-client file uploads are disabled and synthetic demo files stay quarantined. CCTV recorder references remain available; no footage is fetched or played.
+      Files require a successful malware scan before download or positive verification. A private scanner is configured, but real-client uploads remain gated by independent offsite recovery and data-protection approval. CCTV references do not fetch or play footage.
     </p>
     {error&&<p role="alert" className="command-room-error"><AlertTriangle size={15}/>{error}</p>}
     {message&&<p role="status" className="command-room-notice"><CheckCircle2 size={15}/>{message}</p>}

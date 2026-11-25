@@ -611,3 +611,36 @@
 .resilience-alert-row>span:last-child{text-transform:uppercase;font-size:9px;letter-spacing:.35px;font-weight:800;border-radius:30px;background:#fff3de;color:#956b2a;padding:5px 8px;white-space:nowrap}
 .resilience-alert-critical>span:last-child{background:#ffede8;color:#a9443f}
 @media(max-width:620px){.resilience-alert-row{padding:14px;gap:9px;flex-wrap:wrap}.resilience-alert-row>span:last-child{margin-left:38px}.resilience-alerts-header{padding:14px}}
+
+/* Read-only headquarters custody review inbox */
+.cr-retention-board{display:flex;flex-direction:column;gap:13px;padding:18px;border:1px solid #d5e5e4;background:#fff;border-radius:14px;min-width:0;box-shadow:0 7px 22px #174b4808}
+.cr-retention-header{display:flex;justify-content:space-between;gap:14px;align-items:flex-start}
+.cr-retention-header h3{display:flex;gap:8px;align-items:center;margin:0;font-size:15px;color:#284d58}
+.cr-retention-header h3 svg{color:var(--brand-accent,var(--teal))}
+.cr-retention-header p{margin-top:5px;font-size:11px;color:#7a9097;line-height:1.65}
+.cr-retention-header>button{border:1px solid #d0e4e0;border-radius:9px;background:#f2faf7;color:#407c73;display:flex;align-items:center;justify-content:center;min-height:38px;min-width:40px;cursor:pointer}
+.cr-retention-header>button:disabled{opacity:.45}
+.cr-retention-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.cr-retention-metrics>div{display:flex;flex-direction:column;gap:5px;background:#f6faf9;border:1px solid #e4eeec;border-radius:9px;padding:12px 14px;min-width:0}
+.cr-retention-metrics span{font-size:10.5px;color:#718f93}
+.cr-retention-metrics strong{font-size:21px;color:#2d5963}
+.cr-retention-tabs{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.cr-retention-tabs button,.cr-retention-pagination button{min-height:35px;padding:8px 11px;border-radius:9px;border:1px solid #dbe7e7;background:#f7fafb;font-size:11px;font-weight:700;color:#607984;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.cr-retention-tabs button[aria-pressed=true]{background:var(--brand-accent,var(--teal));border-color:var(--brand-accent,var(--teal));color:#fff}
+.cr-retention-list{display:flex;flex-direction:column;gap:10px;max-height:1100px;overflow-y:auto;min-width:0}
+.cr-retention-item{padding:14px;border:1px solid #e4eaec;border-radius:10px;display:flex;flex-direction:column;gap:11px;min-width:0}
+.cr-retention-item-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;min-width:0}
+.cr-retention-item-top>div:first-child{min-width:0}
+.cr-retention-item-top strong{font-size:12px;color:#2e535e;overflow-wrap:anywhere}
+.cr-retention-item-top p,.cr-retention-item-top small{display:block;color:#78909b;font-size:10.5px;margin-top:4px;line-height:1.55}
+.cr-retention-states{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:50%}
+.cr-retention-states span{display:inline-flex;align-items:center;gap:5px;border-radius:20px;padding:6px 8px;font-weight:800;font-size:10px;white-space:nowrap;background:#ebf6ef;color:#458066}
+.cr-retention-states span.due{background:#fff0e8;color:#a2563e}
+.cr-retention-states span.held{background:#fff3dd;color:#906a2d}
+.cr-retention-open{display:flex;align-items:center;gap:7px;align-self:flex-start;min-height:37px;padding:8px 11px;border:1px solid #c8e3dd;border-radius:8px;background:#edf9f5;color:#35776b;cursor:pointer;font-weight:800;font-size:11px}
+.cr-retention-empty{padding:18px;text-align:center;border:1px dashed #dce7e6;border-radius:9px;font-size:11px;color:#82969b}
+.cr-retention-pagination{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;color:#8398a0;font-size:11px}
+.cr-retention-pagination>div{display:flex;gap:7px}.cr-retention-pagination button:disabled{opacity:.4;cursor:default}
+.cr-retention-footnote{display:flex;gap:5px;padding:12px;background:#f5f9f9;border-radius:8px;font-size:10.5px;line-height:1.65;color:#7c9298}
+@media(max-width:800px){.cr-retention-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.cr-retention-board{padding:13px}}
+@media(max-width:500px){.cr-retention-item-top{flex-direction:column}.cr-retention-states{justify-content:flex-start;max-width:none}.cr-retention-tabs button{flex:1;justify-content:center;white-space:nowrap}.cr-retention-metrics strong{font-size:18px}}
