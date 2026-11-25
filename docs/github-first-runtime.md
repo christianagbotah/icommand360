@@ -155,3 +155,25 @@ fails, the previous symlink and unit configuration are restored and both
 services restarted against the previous release. Schema migrations are never
 applied implicitly. A change requiring a migration or incompatible API
 remains a manual gated release, not an automatic application switch.
+
+## Encrypted backup inventory on the GitHub-built Django runtime
+
+The root-owned evidence-backup wrapper now pins the exact `runtime/current`
+GitHub release SHA once at backup start and runs all three evidence inventory
+checks with its packaged Python 3.11 dependencies. This prevents a concurrent
+release pointer change from mixing two Django model versions in the same
+encrypted snapshot. The original `backend/.env` and
+`backend/private-evidence` are explicitly preserved outside releases.
+
+The PostgreSQL dump, root-owned Restic repository, original encryption key,
+post-snapshot inventory comparison, snapshot decrypt-and-restore, and protected
+receipt remain unchanged. The backup `verify` mode intentionally works even
+if GitHub's runtime is temporarily unavailable. Production still lacks
+independent offsite recovery and external key escrow: these remain separate
+release blockers.
+
+The old Django virtual environment can only be retired after a freshly
+installed root-owned wrapper passes an actual encrypted backup, decrypt/restore
+and checksum validation, all scheduled services are verified to run from the
+GitHub runtime, an independently usable Python-backed rollback is retained,
+and no other iCommand360 consumer references the old virtualenv.

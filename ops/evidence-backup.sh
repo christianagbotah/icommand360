@@ -111,6 +111,22 @@ if [[ "$MODE" == verify ]]; then
   exit 0
 fi
 
+# Pin a single immutable GitHub-verified Django runtime for the ENTIRE
+# snapshot transaction. Never mix model versions if current is switched while
+# backup is in progress. The original evidence directory and secret .env stay
+# outside GitHub releases; no production keys enter GitHub or the manifest.
+ACTIVE_RELEASE="$(readlink -f "$APP/runtime/current")"
+if [[ "$ACTIVE_RELEASE" != "$APP/runtime/releases/"* ||
+      ! -s "$ACTIVE_RELEASE/manifest.json" ||
+      ! -s "$ACTIVE_RELEASE/.github-verified" ||
+      ! -s "$ACTIVE_RELEASE/backend/manage.py" ||
+      ! -s "$ACTIVE_RELEASE/python-deps/django/__init__.py" ]]; then
+  echo "Cannot audit private evidence without a verified GitHub Django runtime." >&2
+  exit 1
+fi
+RUNTIME_BACKEND="$ACTIVE_RELEASE/backend"
+RUNTIME_DEPS="$ACTIVE_RELEASE/python-deps"
+
 free_kb="$(df -Pk "$ROOT" | awk 'NR==2{print $4}')"
 if ((free_kb < 4*1024*1024)); then
   echo "Less than 4 GiB free: refusing extra backup staging on shared server." >&2
@@ -121,11 +137,19 @@ echo "EVIDENCE_BACKUP_BEGIN"
 # Inventory BEFORE the database transaction snapshot, then AFTER pg_dump.
 # Otherwise a record added between dump and inventory could be omitted from
 # the restored database despite its attachment being present in the snapshot.
-runuser -u lightworld -- /bin/bash -c '
+runuser -u lightworld -- env \
+  IC_RUNTIME_BACKEND="$RUNTIME_BACKEND" \
+  IC_RUNTIME_DEPS="$RUNTIME_DEPS" \
+  IC_PRIVATE_VAULT="$EVIDENCE" /bin/bash -c '
   set -Eeuo pipefail
-  cd /home/lightworld/webapps/cedar-command360/backend
-  set -a; source .env; set +a
-  .venv/bin/python manage.py audit_incident_evidence
+  cd "$IC_RUNTIME_BACKEND"
+  set -a
+  source /home/lightworld/webapps/cedar-command360/backend/.env
+  set +a
+  export PYTHONPATH="$IC_RUNTIME_DEPS"
+  export IC_EVIDENCE_ROOT="$IC_PRIVATE_VAULT"
+  export PYTHONDONTWRITEBYTECODE=1
+  /usr/bin/python3.11 manage.py audit_incident_evidence
 ' > "$stage/audit-before.json"
 # All app-controlled scripts and the .env run AS lightworld, never as root.
 # Root only owns the installed backup wrapper and crypto repository.
@@ -136,11 +160,19 @@ runuser -u lightworld -- /bin/bash -c '
   python3 /usr/local/libexec/icommand360/safe-pgdump.py
 ' > "$stage/database.dump"
 if [[ ! -s "$stage/database.dump" ]]; then echo "Empty database dump." >&2; exit 1; fi
-runuser -u lightworld -- /bin/bash -c '
+runuser -u lightworld -- env \
+  IC_RUNTIME_BACKEND="$RUNTIME_BACKEND" \
+  IC_RUNTIME_DEPS="$RUNTIME_DEPS" \
+  IC_PRIVATE_VAULT="$EVIDENCE" /bin/bash -c '
   set -Eeuo pipefail
-  cd /home/lightworld/webapps/cedar-command360/backend
-  set -a; source .env; set +a
-  .venv/bin/python manage.py audit_incident_evidence
+  cd "$IC_RUNTIME_BACKEND"
+  set -a
+  source /home/lightworld/webapps/cedar-command360/backend/.env
+  set +a
+  export PYTHONPATH="$IC_RUNTIME_DEPS"
+  export IC_EVIDENCE_ROOT="$IC_PRIVATE_VAULT"
+  export PYTHONDONTWRITEBYTECODE=1
+  /usr/bin/python3.11 manage.py audit_incident_evidence
 ' > "$stage/audit.json"
 if ! cmp -s "$stage/audit-before.json" "$stage/audit.json"; then
   echo "Evidence changed during PostgreSQL dump; backup needs a fresh run." >&2
@@ -150,11 +182,19 @@ python3 "$TOOLS/verify-evidence-snapshot.py" prepare \
   "$stage/audit.json" "$stage/database.dump" "$stage/manifest.json"
 # Never include the live .env, keys, or application source in the restic snapshot.
 restic_vault "$LOCAL_REPOSITORY" backup --quiet --tag "$TAG" "$EVIDENCE" "$stage"
-runuser -u lightworld -- /bin/bash -c '
+runuser -u lightworld -- env \
+  IC_RUNTIME_BACKEND="$RUNTIME_BACKEND" \
+  IC_RUNTIME_DEPS="$RUNTIME_DEPS" \
+  IC_PRIVATE_VAULT="$EVIDENCE" /bin/bash -c '
   set -Eeuo pipefail
-  cd /home/lightworld/webapps/cedar-command360/backend
-  set -a; source .env; set +a
-  .venv/bin/python manage.py audit_incident_evidence
+  cd "$IC_RUNTIME_BACKEND"
+  set -a
+  source /home/lightworld/webapps/cedar-command360/backend/.env
+  set +a
+  export PYTHONPATH="$IC_RUNTIME_DEPS"
+  export IC_EVIDENCE_ROOT="$IC_PRIVATE_VAULT"
+  export PYTHONDONTWRITEBYTECODE=1
+  /usr/bin/python3.11 manage.py audit_incident_evidence
 ' > "$stage/audit-after.json"
 if ! cmp -s "$stage/audit.json" "$stage/audit-after.json"; then
   echo "Evidence inventory changed during snapshot; backup must be re-run." >&2
