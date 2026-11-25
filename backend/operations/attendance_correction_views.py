@@ -7,7 +7,7 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import ValidationError
@@ -30,6 +30,16 @@ def _as_id(value, name):
     if (type(value) is not int or value < 1 or value > 2**63 - 1):
         raise ValidationError({name: "Provide a valid positive record identifier."})
     return value
+
+
+def _bounded_page_number(value, key, *, minimum=0, maximum=10000):
+    if (not isinstance(value, str) or not value.isascii() or
+            not value.isdecimal() or len(value) > 6):
+        raise ValidationError({key: "Provide a valid page number."})
+    number = int(value)
+    if number < minimum or number > maximum:
+        raise ValidationError({key: f"Choose a value from {minimum} to {maximum}."})
+    return number
 
 
 def _parsed_time(data, key):
@@ -58,11 +68,30 @@ def _snapshot(item):
     }
 
 
-def _payload(correction):
+def _payload(correction, *, viewer=None, manager_scopes=None):
     assignment = correction.assignment
     shift = assignment.shift
+    original = {
+        "attendance": correction.original_attendance,
+        "check_in": _iso(correction.original_check_in),
+        "check_out": _iso(correction.original_check_out),
+    }
+    # Only pending requests are stale; a reviewed correction intentionally
+    # changes assignment, which is not a new conflict.
+    stale_source = (correction.status == AttendanceCorrection.Status.PENDING
+                    and _snapshot(assignment) != original)
+    can_review = False
+    if viewer is not None and manager_scopes is not None:
+        orgs, branches = manager_scopes
+        can_review = bool(
+            correction.status == AttendanceCorrection.Status.PENDING
+            and (shift.organisation_id in orgs or shift.branch_id in branches)
+            and viewer.pk not in (correction.requested_by_id, assignment.employee.user_id)
+        )
     return {
         "id": correction.id,
+        "stale_source": stale_source,
+        "can_review": can_review,
         "assignment_id": correction.assignment_id,
         "organisation": shift.organisation_id,
         "branch": shift.branch_id,
@@ -74,11 +103,7 @@ def _payload(correction):
         "ends_at": _iso(shift.ends_at),
         "status": correction.status,
         "reason": correction.reason,
-        "original": {
-            "attendance": correction.original_attendance,
-            "check_in": _iso(correction.original_check_in),
-            "check_out": _iso(correction.original_check_out),
-        },
+        "original": original,
         "proposed": {
             "attendance": correction.proposed_attendance,
             "check_in": _iso(correction.proposed_check_in),
@@ -142,6 +167,11 @@ def corrections(request):
         return Response({"detail": "Inactive accounts cannot access attendance corrections."}, status=403)
     if request.method == "GET":
         queryset = _visible(request.user)
+        manager_scopes = _manager_scope(request.user)
+        limit = _bounded_page_number(request.query_params.get("limit", "100"),
+                                     "limit", minimum=1, maximum=100)
+        offset = _bounded_page_number(request.query_params.get("offset", "0"),
+                                      "offset")
         for key, field in (
             ("organisation", "assignment__shift__organisation_id"),
             ("branch", "assignment__shift__branch_id"),
@@ -155,12 +185,27 @@ def corrections(request):
         state = request.query_params.get("status", "pending")
         if state != "all" and state not in AttendanceCorrection.Status.values:
             raise ValidationError({"status": "Choose pending, approved, rejected or all."})
+        # Aggregation runs AFTER tenant/branch filters, BEFORE status pagination.
+        # No private sibling-branch totals or unbounded payloads are exposed.
+        summary = {"pending": 0, "approved": 0, "rejected": 0}
+        for row in queryset.order_by().values("status").annotate(n=Count("pk")):
+            if row["status"] in summary:
+                summary[row["status"]] = row["n"]
+        summary["all"] = sum(summary.values())
+        total = summary["all"] if state == "all" else summary[state]
         if state != "all":
             queryset = queryset.filter(status=state)
-        results = list(queryset.order_by("-created_at", "-pk")[:100])
+        results = list(queryset.order_by("-created_at", "-pk")[offset:offset + limit])
+        next_offset = offset + len(results) if offset + len(results) < total else None
         return Response({
-            "results": [_payload(record) for record in results],
-            "limit": 100,
+            "results": [_payload(record, viewer=request.user, manager_scopes=manager_scopes)
+                        for record in results],
+            "limit": limit,
+            "offset": offset,
+            "total": total,
+            "summary": summary,
+            "has_more": next_offset is not None,
+            "next_offset": next_offset,
             "status_filter": state,
             "as_of": timezone.now().isoformat(),
             "notice": "Manual attendance correction requests; not verified GPS, biometrics or payroll settlement.",
@@ -266,14 +311,19 @@ def decide_correction(request, correction_id):
         record = AttendanceCorrection.objects.select_for_update().get(pk=visible.pk)
         if record.status != AttendanceCorrection.Status.PENDING:
             return Response({"detail": "This correction has already been reviewed."}, status=409)
-        if _snapshot(assignment) != {
+        source_at_review = _snapshot(assignment)
+        stale_source = source_at_review != {
             "attendance": record.original_attendance,
             "check_in": _iso(record.original_check_in),
             "check_out": _iso(record.original_check_out),
-        }:
+        }
+        if stale_source and action == "approve":
             return Response({
                 "detail": "The original attendance has changed. This request cannot overwrite new evidence."
             }, status=409)
+        # A rejection does not touch the assignment. Allowing a separate
+        # supervisor to reject a stale claim closes an otherwise permanent
+        # pending-request blocker without destroying newer duty evidence.
         if action == "approve":
             _validate_proposed(
                 assignment, record.proposed_attendance,
@@ -314,6 +364,8 @@ def decide_correction(request, correction_id):
                 },
                 "physical_presence_verified": False,
                 "automatic_payroll_adjustment": False,
+                "source_was_stale_at_review": stale_source,
+                "recorded_source_at_review": source_at_review,
             },
         )
     return Response({"ok": True, "correction": _payload(record),

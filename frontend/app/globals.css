@@ -677,3 +677,17 @@
 .attendance-corrections-status.status-approved{border-color:#47a886}
 .attendance-corrections-status.status-rejected{border-color:#bc6c6c}
 @media(max-width:640px){.attendance-corrections-comparison{grid-template-columns:1fr}.attendance-corrections-case{padding:13px}}
+
+/* Scoped attendance-review triage. Counts are from the full authorized queryset. */
+.attendance-corrections-review-tools{display:grid;gap:12px}
+.attendance-corrections-review-tools>label{display:grid;gap:7px;max-width:260px;font-weight:600}
+.attendance-corrections-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.attendance-corrections-summary button{display:grid;gap:3px;text-align:left;cursor:pointer;min-width:0;border-radius:10px;border:1px solid var(--border,#c8d0da);background:var(--surface,#fff);color:inherit;padding:12px 14px}
+.attendance-corrections-summary button strong{font-size:1.25rem;font-variant-numeric:tabular-nums}
+.attendance-corrections-summary button span{font-size:.85rem;text-transform:capitalize}
+.attendance-corrections-summary button[aria-pressed="true"]{outline:2px solid var(--accent,#287b71);outline-offset:1px}
+.attendance-corrections-summary button:disabled{cursor:wait;opacity:.65}
+.attendance-corrections-warning{display:flex;align-items:start;gap:9px;border:1px solid #b88631;border-radius:8px;padding:12px;line-height:1.4}
+.attendance-corrections-warning svg{flex:none}
+.attendance-corrections-pages{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;font-size:.9rem}
+@media(max-width:640px){.attendance-corrections-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}

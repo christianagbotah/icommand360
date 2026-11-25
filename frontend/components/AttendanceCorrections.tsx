@@ -1,11 +1,12 @@
 "use client";
-import {useCallback,useEffect,useState} from "react";
+import {useCallback,useEffect,useRef,useState} from "react";
 import {AlertTriangle,CalendarClock,CheckCircle2,RefreshCw,ShieldCheck} from "lucide-react";
 import {useConfirmAction} from "./ConfirmationProvider";
 
 type Attendance="present"|"late"|"absent";
 type Correction={
   id:number;assignment_id:number;site_name:string;officer_name:string;branch_name:string;
+  stale_source:boolean;can_review:boolean;
   starts_at:string;ends_at:string;status:"pending"|"approved"|"rejected";reason:string;
   original:{attendance:string;check_in:string|null;check_out:string|null};
   proposed:{attendance:string;check_in:string|null;check_out:string|null};
@@ -13,6 +14,12 @@ type Correction={
 };
 type Duty={id:number;site_name:string;starts_at:string;ends_at:string;
   attendance:string;check_in:string|null;check_out:string|null};
+type StatusFilter="pending"|"approved"|"rejected"|"all";
+type ReviewSummary=Record<StatusFilter,number>;
+type CorrectionList={results:Correction[];summary:ReviewSummary;total:number;
+  limit:number;offset:number;has_more:boolean;next_offset:number|null};
+const emptySummary=():ReviewSummary=>({pending:0,approved:0,rejected:0,all:0});
+const pageSize=25;
 function format(value:string|null){return value?new Date(value).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"}):"—";}
 function csrf(){return typeof document!=="undefined"?
   decodeURIComponent((document.cookie.match(/(?:^|; )csrftoken=([^;]*)/)||[])[1]||""):"";}
@@ -33,7 +40,11 @@ export default function AttendanceCorrections({mode,organisation,branch}:{
   const confirm=useConfirmAction();
   const [items,setItems]=useState<Correction[]>([]);
   const [duties,setDuties]=useState<Duty[]>([]);
-  const [filter,setFilter]=useState<"pending"|"all">("pending");
+  const [filter,setFilter]=useState<StatusFilter>("pending");
+  const [offset,setOffset]=useState(0);
+  const [summary,setSummary]=useState<ReviewSummary>(emptySummary);
+  const [total,setTotal]=useState(0),[hasMore,setHasMore]=useState(false);
+  const newestLoad=useRef(0);
   const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
   const [error,setError]=useState(""),[notice,setNotice]=useState("");
   const [assignment,setAssignment]=useState<number|null>(null);
@@ -42,21 +53,34 @@ export default function AttendanceCorrections({mode,organisation,branch}:{
   const [review,setReview]=useState<{id:number;action:"approve"|"reject"}|null>(null);
   const [note,setNote]=useState("");
   const reload=useCallback(async()=>{
-    setLoading(true);setError("");
+    const generation=++newestLoad.current;
+    setLoading(true);setError("");setItems([]);
     try{
-      const params=new URLSearchParams({status:mode==="mine"?"all":filter});
+      const params=new URLSearchParams({
+        status:mode==="mine"?"all":filter,limit:String(pageSize),offset:String(offset)
+      });
       if(organisation)params.set("organisation",String(organisation));
       if(branch!==null)params.set("branch",String(branch));
-      const res=await fetchJson<{results:Correction[]}>("/api/v1/attendance/corrections/?"+params);
-      setItems(res.results);
+      const res=await fetchJson<CorrectionList>("/api/v1/attendance/corrections/?"+params);
+      if(generation!==newestLoad.current)return;
+      // After an independent decision, the last page may become empty. Move
+      // back instead of stranding a manager on a page beyond the total.
+      if(offset>=res.total&&offset>0){setOffset(Math.max(0,offset-pageSize));return}
+      setItems(res.results);setSummary(res.summary);setTotal(res.total);setHasMore(res.has_more);
       if(mode==="mine"){
         const roster=await fetchJson<{results:Duty[]}|Duty[]>("/api/v1/my-shifts/");
+        if(generation!==newestLoad.current)return;
         setDuties(Array.isArray(roster)?roster:roster.results);
       }
-    }catch(e){setError(e instanceof Error?e.message:"Unable to load attendance records.");}
-    finally{setLoading(false)}
-  },[mode,organisation,branch,filter]);
-  useEffect(()=>{void reload()},[reload]);
+    }catch(e){
+      if(generation===newestLoad.current){
+        setError(e instanceof Error?e.message:"Unable to load attendance records.");
+        setSummary(emptySummary());setTotal(0);setHasMore(false);
+      }
+    }finally{if(generation===newestLoad.current)setLoading(false)}
+  },[mode,organisation,branch,filter,offset]);
+  useEffect(()=>{void reload();return()=>{newestLoad.current+=1}},[reload]);
+  useEffect(()=>{setOffset(0)},[mode,organisation,branch]);
 
   async function sendRequest(e:React.FormEvent){
     e.preventDefault();
@@ -133,9 +157,22 @@ export default function AttendanceCorrections({mode,organisation,branch}:{
           {busy?"Submitting…":"Send for independent review"}</button>
       </form>}
     </div>}
-    {mode==="review"&&<label>Review filter <select value={filter}
-      onChange={e=>setFilter(e.target.value as "pending"|"all")}>
-      <option value="pending">Pending approvals</option><option value="all">All decisions</option></select></label>}
+    {mode==="review"&&<div className="attendance-corrections-review-tools">
+      <div className="attendance-corrections-summary" aria-label="Scoped review counts">
+        {(["pending","approved","rejected","all"] as StatusFilter[]).map(status=>
+          <button type="button" key={status} disabled={loading||busy} aria-pressed={filter===status}
+            className={filter===status?"attendance-corrections-summary-active":""}
+            onClick={()=>{setFilter(status);setOffset(0);setReview(null)}}>
+            <strong>{summary[status].toLocaleString("en-GH")}</strong><span>{status==="all"?"All requests":status}</span>
+          </button>
+        )}
+      </div>
+      <label>Review filter <select value={filter}
+        onChange={e=>{setFilter(e.target.value as StatusFilter);setOffset(0);setReview(null)}}>
+        <option value="pending">Pending approvals</option><option value="approved">Approved</option>
+        <option value="rejected">Rejected</option><option value="all">All decisions</option>
+      </select></label>
+    </div>}
     <h4>{mode==="mine"?"Your request history":"Branch approval queue"}</h4>
     {loading&&<p>Loading requests…</p>}
     {!loading&&items.length===0&&<p>No attendance corrections in this view.</p>}
@@ -150,9 +187,20 @@ export default function AttendanceCorrections({mode,organisation,branch}:{
       </div>
       <small>Requested: {format(item.submitted_at)}{item.reviewed_at?" · Reviewed: "+format(item.reviewed_at):""}</small>
       {item.review_note&&<p><strong>Reviewer note:</strong> {item.review_note}</p>}
-      {mode==="review"&&item.status==="pending"&&<div className="attendance-corrections-actions">
-        <button className="secondary" disabled={busy} onClick={()=>{setReview({id:item.id,action:"approve"});setNote("");}}>Approve</button>
-        <button className="secondary" disabled={busy} onClick={()=>{setReview({id:item.id,action:"reject"});setNote("");}}>Reject</button>
+      {item.stale_source&&<p className="attendance-corrections-warning" role="status">
+        <AlertTriangle size={16}/>The duty record changed after submission. Approval is blocked;
+        a separate reviewer may reject this stale request with a documented note.
+      </p>}
+      {mode==="review"&&item.status==="pending"&&!item.can_review&&<small>
+        You are not the independent reviewer for this request.
+      </small>}
+      {mode==="review"&&item.status==="pending"&&item.can_review&&<div className="attendance-corrections-actions">
+        {!item.stale_source&&<button className="secondary" disabled={busy}
+          onClick={()=>{setReview({id:item.id,action:"approve"});setNote("");}}>Approve</button>}
+        <button className="secondary" disabled={busy}
+          onClick={()=>{setReview({id:item.id,action:"reject"});setNote("");}}>
+          {item.stale_source?"Reject stale request":"Reject"}
+        </button>
       </div>}
       {mode==="review"&&review?.id===item.id&&<form className="attendance-corrections-form" onSubmit={e=>void sendDecision(e)}>
         <strong>{review.action==="approve"?"Approve correction":"Reject correction"}</strong>
@@ -164,5 +212,14 @@ export default function AttendanceCorrections({mode,organisation,branch}:{
         </div>
       </form>}
     </article>)}
+    {!loading&&total>0&&<nav className="attendance-corrections-pages" aria-label="Attendance request pages">
+      <span>Showing {offset+1}–{offset+items.length} of {total.toLocaleString("en-GH")} requests</span>
+      <div className="attendance-corrections-actions">
+        <button className="secondary" type="button" disabled={busy||offset===0}
+          onClick={()=>{setOffset(v=>Math.max(0,v-pageSize));setReview(null)}}>Previous</button>
+        <button className="secondary" type="button" disabled={busy||!hasMore}
+          onClick={()=>{setOffset(v=>v+pageSize);setReview(null)}}>Next</button>
+      </div>
+    </nav>}
   </section>;
 }

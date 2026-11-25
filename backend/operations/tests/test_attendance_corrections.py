@@ -101,6 +101,12 @@ class AttendanceCorrectionTests(TestCase):
         self.assertEqual(event.changes["original"]["attendance"], "scheduled")
         self.assertEqual(event.changes["proposed"]["attendance"], "late")
         self.assertIs(event.changes["automatic_payroll_adjustment"], False)
+        queue=self.api.get("/api/v1/attendance/corrections/?status=all&limit=1")
+        self.assertEqual(queue.status_code, 200, queue.data)
+        self.assertEqual(queue.data["summary"],
+                         {"pending": 0, "approved": 1, "rejected": 0, "all": 1})
+        self.assertFalse(queue.data["results"][0]["stale_source"])
+        self.assertFalse(queue.data["results"][0]["can_review"])
 
     def test_rejection_keeps_original_record_untouched(self):
         self.request()
@@ -158,6 +164,77 @@ class AttendanceCorrectionTests(TestCase):
         self.assertEqual(self.api.get("/api/v1/attendance/corrections/?status=all").data["results"], [])
         self.assertEqual(self.api.get("/api/v1/attendance/corrections/?status=invalid").status_code, 400)
         self.assertEqual(self.api.get("/api/v1/attendance/corrections/?organisation=bad").status_code, 400)
+
+    def test_paginated_scoped_review_totals_are_not_limited_to_first_page(self):
+        self.assertEqual(self.request().status_code, 201)
+        self.api.force_authenticate(user=self.other_guard)
+        other=self.request(assignment_id=self.other_assignment.pk)
+        self.assertEqual(other.status_code, 201, other.data)
+        self.api.force_authenticate(user=self.manager)
+        first=self.api.get("/api/v1/attendance/corrections/?status=all&limit=1&offset=0")
+        self.assertEqual(first.status_code, 200, first.data)
+        self.assertEqual(first.data["total"], 2)
+        self.assertEqual(first.data["summary"],
+                         {"pending": 2, "approved": 0, "rejected": 0, "all": 2})
+        self.assertEqual(len(first.data["results"]), 1)
+        self.assertTrue(first.data["results"][0]["can_review"])
+        self.assertTrue(first.data["has_more"])
+        self.assertEqual(first.data["next_offset"], 1)
+        second=self.api.get("/api/v1/attendance/corrections/?status=all&limit=1&offset=1")
+        self.assertEqual(second.status_code, 200, second.data)
+        self.assertEqual(len(second.data["results"]), 1)
+        self.assertNotEqual(first.data["results"][0]["id"], second.data["results"][0]["id"])
+        self.assertFalse(second.data["has_more"])
+        self.assertIsNone(second.data["next_offset"])
+        self.api.force_authenticate(user=self.sibling)
+        hidden=self.api.get("/api/v1/attendance/corrections/?status=all")
+        self.assertEqual(hidden.data["summary"]["all"], 0)
+        self.assertEqual(hidden.data["total"], 0)
+        self.api.force_authenticate(user=self.guard)
+        self.assertEqual(self.api.get("/api/v1/attendance/corrections/?status=all")
+                         .data["summary"]["all"], 1)
+        AccessGrant.objects.create(user=self.guard, organisation=self.org,
+                                   branch=self.branch, role="supervisor")
+        own=self.api.get("/api/v1/attendance/corrections/?status=all")
+        self.assertEqual(own.data["summary"]["all"], 2)
+        own_row=next(row for row in own.data["results"]
+                     if row["requested_by"] == self.guard.pk)
+        self.assertFalse(own_row["can_review"])
+
+    def test_invalid_review_pagination_is_rejected_without_leaking_records(self):
+        for suffix in ("limit=0", "limit=101", "limit=abc", "offset=-1",
+                       "offset=10001", "offset=1e5", "offset=１", "limit=25%20"):
+            response=self.api.get("/api/v1/attendance/corrections/?"+suffix)
+            self.assertEqual(response.status_code, 400, suffix)
+
+    def test_stale_request_can_be_independently_rejected_without_touching_duty(self):
+        self.assertEqual(self.request().status_code, 201)
+        item=AttendanceCorrection.objects.get()
+        later=timezone.now()
+        self.assignment.check_in=later
+        self.assignment.attendance="late"
+        self.assignment.save(update_fields=["check_in", "attendance"])
+        self.api.force_authenticate(user=self.manager)
+        queue=self.api.get("/api/v1/attendance/corrections/?status=pending")
+        self.assertTrue(queue.data["results"][0]["stale_source"])
+        self.assertTrue(queue.data["results"][0]["can_review"])
+        self.assertEqual(self.decide(item, "approve").status_code, 409)
+        rejected=self.decide(item, "reject",
+                             "Roster was independently updated; the old claim is superseded.")
+        self.assertEqual(rejected.status_code, 200, rejected.data)
+        self.assignment.refresh_from_db()
+        self.assertEqual(self.assignment.check_in, later)
+        self.assertEqual(self.assignment.attendance, "late")
+        item.refresh_from_db()
+        self.assertEqual(item.status, "rejected")
+        event=AuditEvent.objects.get(action="attendance_correction_rejected")
+        self.assertTrue(event.changes["source_was_stale_at_review"])
+        self.assertEqual(event.changes["recorded_source_at_review"]["attendance"], "late")
+        self.assertFalse(event.changes["automatic_payroll_adjustment"])
+        self.api.force_authenticate(user=self.guard)
+        replacement=self.request(attendance="absent", check_in=None, check_out=None)
+        self.assertEqual(replacement.status_code, 201, replacement.data)
+        self.assertEqual(AttendanceCorrection.objects.filter(status="pending").count(), 1)
 
     def test_stale_approval_cannot_overwrite_new_check_in(self):
         self.request()

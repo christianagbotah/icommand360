@@ -26,6 +26,28 @@ unrelated branch access inherits this permission.
    attendance, or changes incident evidence custody. Payroll adjustments
    require an independent reconciliation process.
 
+### Queue visibility and stale duty records
+
+The branch supervisor queue returns **25 requests per page** in the browser,
+with navigation across the complete authorized history. The API supports
+`limit=1..100` and `offset=0..10000`; its `summary` groups pending, approved,
+rejected and all records over the **same authorized company/branch filter**,
+not just the current page. The UI offers four status filters with full-scope
+counts, and the API tells the browser if a further page exists.
+
+A pending request with `stale_source=true` means a subsequent duty action
+or update changed the recorded attendance after the request was submitted.
+**Approval remains blocked**: the newer duty record cannot be overwritten.
+A distinct authorized supervisor can instead **reject** the stale request
+with an explicit note, retaining the newer attendance, recording its observed
+state and the stale flag in the immutable audit event, and allowing the
+officer to submit a replacement request within the normal duty window.
+Supervisors cannot approve or reject their own corrections; `can_review`
+indicates whether a specific user may independently decide a pending case.
+This workflow does not change payroll, physical-presence proof or any
+third-party access. Pagination counts and stale indicators are scoped to
+the current requester's authorized records, including after revocations.
+
 **Important:** A manually approved attendance change is *not* authenticated
 GPS, biometric verification, geofenced proof-of-presence, CCTV confirmation or
 a signed eyewitness verification. The request is an operational attestation;
