@@ -30,8 +30,8 @@ while IFS= read -r -d '' dir; do
  tag="$(cat "$dir/.github-verified")"
  [[ "$tag" =~ ^icommand360-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
  # Refuse deletion if the immutable GitHub-hosted release is inaccessible.
- gh release view "$tag" --repo christianagbotah/icommand360 --json assets \
-  --jq '.assets[].name' | grep -q "^icommand360-runtime-$name.tar.gz$" || continue
+ release_names="$(gh release view "$tag" --repo christianagbotah/icommand360 --json assets --jq '.assets[].name')" || continue
+ grep -Fx -- "icommand360-runtime-$name.tar.gz" <<< "$release_names" >/dev/null || continue
  in_use=0
  for process in /proc/[0-9]*/cwd; do
    cwd="$(readlink -f "$process" 2>/dev/null || true)"

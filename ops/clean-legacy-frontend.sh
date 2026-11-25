@@ -22,8 +22,8 @@ for dir in "$current" "$rollback"; do
  sha="${dir##*/}"
  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
  tag="$(cat "$dir/.github-verified")"
- gh release view "$tag" -R christianagbotah/icommand360 --json assets \
-   --jq '.assets[].name' | grep -q "icommand360-runtime-$sha.tar.gz" || exit 1
+ release_assets="$(gh release view "$tag" -R christianagbotah/icommand360 --json assets --jq '.assets[].name')"
+ grep -Fx -- "icommand360-runtime-$sha.tar.gz" <<< "$release_assets" >/dev/null || exit 1
 done
 systemctl is-active --quiet cedar-command360-web.service
 systemctl is-active --quiet cedar-command360-api.service

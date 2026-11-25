@@ -31,8 +31,8 @@ for release in "$current" "$rollback";do
  tag="$(cat "$release/.github-verified")"
  [[ "$tag" =~ ^icommand360-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
  [[ "$(gh release view "$tag" -R christianagbotah/icommand360 --json isPrerelease --jq '.isPrerelease')" = false ]] || exit 1
- gh release view "$tag" -R christianagbotah/icommand360 --json assets \
-   --jq '.assets[].name' | grep -q "^icommand360-runtime-$sha.tar.gz$" || exit 1
+ release_assets="$(gh release view "$tag" -R christianagbotah/icommand360 --json assets --jq '.assets[].name')"
+ grep -Fx -- "icommand360-runtime-$sha.tar.gz" <<< "$release_assets" >/dev/null || exit 1
 done
 test -z "$(git -C "$ROOT" -c safe.directory="$ROOT" status --porcelain --untracked-files=no)"
 cmp -s "$ROOT/ops/evidence-backup.sh" /usr/local/libexec/icommand360/evidence-backup.sh || {
