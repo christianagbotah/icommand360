@@ -1,0 +1,5 @@
+{
+  "repository": "sftp:REPLACE-WITH-APPROVED-USER@offsite.example.invalid:/vault/icommand360",
+  "operator_approval_reference": "APPROVAL-REPLACE-WITH-REAL-REFERENCE",
+  "independent_key_escrow_reference": "ESCROW-REPLACE-WITH-REAL-REFERENCE"
+}

@@ -81,6 +81,13 @@ separate branch/tenant reconciliation and recovery drill.
   fails; last successful encrypted snapshot is preserved.
 - **Missing password:** stop; never overwrite or regenerate a password for an
   existing repository, or the backups become unrecoverable.
+- **Off-VPS replica configuration:** local backups now write a protected
+  `verified-local-snapshot.json` receipt ONLY after a complete encrypted
+  database and attachment restore check. The optional remote replicator
+  requires that receipt and a separate encrypted repository, then downloads
+  and checks the remote copy. The offsite timer is disabled until an
+  explicitly approved remote destination, dedicated key and independently
+  recorded key escrow exist. See `docs/offsite-evidence-recovery.md`.
 - **Malware scanner unavailable or signatures stale:** new evidence scan
   verdicts fail closed, and unscanned/failed files remain quarantined. A
   database backup does not certify evidence as malware-free. See

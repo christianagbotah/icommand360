@@ -1,0 +1,33 @@
+[Unit]
+Description=iCommand360 approved independent encrypted evidence repository copy and restore audit
+Documentation=https://github.com/christianagbotah/icommand360
+After=network-online.target cedar-command360-db.service
+Wants=network-online.target
+ConditionPathExists=/etc/icommand360/offsite.json
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+EnvironmentFile=-/etc/icommand360/offsite-provider.env
+ExecStart=/usr/local/libexec/icommand360/offsite-evidence-recovery.py replicate
+Nice=15
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+CPUQuota=50%
+MemoryHigh=512M
+MemoryMax=1024M
+TimeoutStartSec=90min
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=full
+ReadOnlyPaths=/home/lightworld/webapps/cedar-command360
+ReadWritePaths=/home/lightworld/backups/icommand360
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native

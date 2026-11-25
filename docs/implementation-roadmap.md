@@ -363,3 +363,12 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] A new management command `check_incident_evidence_scanner` performs both tests and errors if either verdict is unsafe.
 - [ ] Off-server encrypted evidence repository, independently escrowed encryption key, malware-engine updates, full restore DR exercises and OEM CCTV integration remain release gates.
 - [x] Decoupled actual antivirus health from real-customer upload authorization. The independent `IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS` flag defaults OFF pending authorized offsite evidence recovery and data-protection sign-off. `cctv_reference` metadata remains permitted.
+
+## Verified offsite evidence recovery integration (2026-11-25)
+
+- [x] Local backup now emits a root-only verified snapshot receipt after successful encrypted restore and all evidence/DB SHA-256 checks; temporary files cleaned.
+- [x] Added an independent remote restic copier using separate encryption passwords and configured SFTP/TLS cloud destinations only. Remote data must be downloaded and fully reverified before an offsite success receipt exists.
+- [x] Added strict SFTP SSH host-key pinning + dedicated SSH identity, secure owner/mode checks, fail-closed destination validation, exact snapshot matching, stale snapshot guard and remote restore verification.
+- [x] Synthetic separate-password repository copy, encrypted download, restore and checksum comparison passed without transferring customer evidence or creating permanent redundant directories.
+- [x] Protected root-owned offsite code and systemd service/timer installed; 9 pure safety tests passed. The offsite timer is deliberately DISABLED.
+- [ ] A real approved independent storage destination, distinct offsite encryption password + independently held recovery-key escrow, and a separate-machine restore drill are still REQUIRED before offsite disaster recovery may be claimed. No evidence has been sent off-VPS.

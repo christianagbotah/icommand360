@@ -161,6 +161,11 @@ if ! cmp -s "$stage/audit.json" "$stage/audit-after.json"; then
   exit 1
 fi
 verify_repository "$LOCAL_REPOSITORY"
+# Root-only proof that the *specific* latest local snapshot was decrypted,
+# restored, and checked. The remote copier refuses all snapshots without
+# this receipt, preventing accidentally copying an incomplete local backup.
+restic_vault "$LOCAL_REPOSITORY" snapshots --json --tag "$TAG" |
+  /usr/bin/python3 "$TOOLS/write-verified-snapshot.py"
 echo "ENCRYPTED_LOCAL_BACKUP_RESTORED_AND_VERIFIED"
 # Without an approved, authenticated off-server destination, no egress occurs.
 # The encryption key is local and MUST be separately escrowed before offsite use.
