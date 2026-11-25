@@ -5,11 +5,13 @@ import stat
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from operations import resilience_views
 from operations.models import AccessGrant, Organisation
 
 ROUTE = "/api/v1/system/resilience/"
@@ -78,6 +80,37 @@ class PlatformResilienceAccessTests(TestCase):
             }],
         }
         self.write()
+        # CI runs without root privileges. Only synthetic fixture ownership is
+        # projected as root; actual modes, file bytes, symlinks and production
+        # permission validation are still exercised unchanged.
+        real_path_stat = Path.stat
+        real_fd_stat = os.fstat
+
+        def with_root_uid(info):
+            fields = list(info)
+            fields[4] = 0  # st_uid; fixture files are never chowned
+            return os.stat_result(fields)
+
+        def directory_stat(path, *args, **kwargs):
+            info = real_path_stat(path, *args, **kwargs)
+            return with_root_uid(info) if path == self.root else info
+
+        def summary_fd_stat(fd):
+            info = real_fd_stat(fd)
+            try:
+                expected = real_path_stat(self.summary)
+            except OSError:
+                return info
+            if (info.st_dev, info.st_ino) == (expected.st_dev, expected.st_ino):
+                return with_root_uid(info)
+            return info
+
+        parent_patch = patch.object(Path, "stat", directory_stat)
+        fd_patch = patch.object(resilience_views.os, "fstat", summary_fd_stat)
+        parent_patch.start()
+        self.addCleanup(parent_patch.stop)
+        fd_patch.start()
+        self.addCleanup(fd_patch.stop)
 
     def write(self):
         self.summary.write_text(json.dumps(self.payload))

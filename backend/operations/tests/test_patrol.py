@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import check_password
+from django.core.cache import cache
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -14,6 +15,8 @@ from operations.models import (
 
 class PatrolWorkflowsTests(TestCase):
     def setUp(self):
+        # Isolate DRF rate-limit cache across cases without disabling production throttling.
+        cache.clear()
         User = get_user_model()
         self.org = Organisation.objects.create(name="Training Security", slug="training-security")
         self.other_org = Organisation.objects.create(name="Different Security", slug="different-security")

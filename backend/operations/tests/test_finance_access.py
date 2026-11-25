@@ -1,5 +1,6 @@
 """Tenant boundaries, dual-control approvals, overspend limits and existing-account access."""
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.test import TestCase
 from rest_framework.test import APIClient
 from operations import models
@@ -38,6 +39,8 @@ class FinanceAndAccessTests(TestCase):
             last_name="Agyei",role="guard",user=cls.new_guard,status="active",
         )
     def setUp(self):
+        # Isolate DRF rate-limit cache across cases without disabling production throttling.
+        cache.clear()
         self.api=APIClient()
     def as_user(self,user):
         self.api.force_authenticate(user=user)

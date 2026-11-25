@@ -2,6 +2,7 @@
 from datetime import timedelta
 from decimal import Decimal
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -37,6 +38,8 @@ class LedgerWorkflowTests(TestCase):
         cls.today=timezone.localdate()
         cls.period_month=cls.today.replace(day=1)
     def setUp(self):
+        # Isolate DRF rate-limit cache across cases without disabling production throttling.
+        cache.clear()
         self.api=APIClient()
         self.use(self.author)
     def use(self,user):
