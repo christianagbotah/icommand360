@@ -195,3 +195,20 @@ fails, it restores the original venv path. Only after all checks pass does it
 delete the verified redundant environment. It does **not** delete
 `backend/.env`, source, static files, private evidence, PostgreSQL, root
 backup keys, encrypted local backups, or any other application's files.
+
+## One-time retirement of superseded frontend-only releases
+
+When the stable `runtime/current` and `runtime/rollback` both point to
+**complete, released and healthy web+Python runtimes**, older frontend-only
+packages are no longer eligible local rollbacks for the Django service.
+Use `ops/prune-runtime-releases.sh --dry-run-superseded` to review one
+candidate at a time, then `--apply-superseded` to remove only that one
+candidate. The helper preserves both pinned releases, checks GitHub assets
+and SHA receipts, refuses unrecognized/private files or live process
+references, holds the project+shared deployment locks, and tests website
+and API before and after cleanup. Never target another app or project.
+
+The installed weekly timer remains on ordinary `--apply`, which retains its
+**age >29 days** gate and removes no more than one eligible GitHub-recoverable
+release per run. Only the explicit operator `--apply-superseded` mode can
+retire an obsolete frontend-only bundle earlier.
