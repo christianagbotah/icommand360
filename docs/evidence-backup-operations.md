@@ -81,17 +81,20 @@ separate branch/tenant reconciliation and recovery drill.
   fails; last successful encrypted snapshot is preserved.
 - **Missing password:** stop; never overwrite or regenerate a password for an
   existing repository, or the backups become unrecoverable.
-- **Unconfigured malware scanner:** real-client evidence uploads remain
-  denied and existing file downloads quarantined. A database backup does not
-  certify evidence as malware-free.
+- **Malware scanner unavailable or signatures stale:** new evidence scan
+  verdicts fail closed, and unscanned/failed files remain quarantined. A
+  database backup does not certify evidence as malware-free. See
+  `docs/evidence-malware-scanner-operations.md` for the independent scanner
+  health check and signed definition update procedure.
 - **Legal hold:** backup runs never delete any evidence or perform automatic
   repository pruning. Retention policy and legal approval are needed before
   any future snapshot-retention job is considered.
 
 ## Outstanding production release gates
 
-1. Configure and test a supported local malware scanner, including the
-   standard harmless EICAR test signature under isolated test conditions.
+1. Keep the deployed ClamAV scanner and current signature database healthy;
+   verify the actual benign and harmless EICAR INSTREAM tests after upgrades.
+   Update ClamAV when a supported newer EPEL build becomes available.
 2. Obtain approval for an encrypted **off-VPS repository** and independent
    protected backup-key escrow. Test offsite upload and a restore on an
    independent machine, including database and attachment integrity.

@@ -353,3 +353,13 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Backups do not delete evidence, drop legal-hold files or automatically prune old snapshots. Memory/CPU/IO-limited dedicated daily systemd timer is included.
 - [ ] Encrypted **local snapshots do NOT protect against VPS loss**. No authorized off-server repository or separately escrowed backup key has been configured yet, so a genuine disaster recovery posture remains INCOMPLETE.
 - [ ] ClamAV is not installed and no malware-clean verdict can be produced. Real-client file intake and quarantined downloads remain disabled. Scanner enablement and independent offsite backup configuration must precede real-client custody readiness.
+
+## Local malware scan integration (2026-11-25)
+
+- [x] Installed AlmaLinux/EPEL ClamAV 1.4.6 and freshclam; initial definitions successfully downloaded and verified. This supersedes earlier entries stating no scanner was installed.
+- [x] Added a dedicated systemd scanner on a group-limited Unix socket, max 2.4 GB memory and 50% CPU, with no public network listener.
+- [x] Scanner updates via its own persistent daily signature timer; outdated (>72h), invalid or missing daily definitions fail closed.
+- [x] Actual private-socket tests: benign file returned CLEAN and standard in-memory EICAR fixture returned INFECTED; no evidence was persisted during the test.
+- [x] A new management command `check_incident_evidence_scanner` performs both tests and errors if either verdict is unsafe.
+- [ ] Off-server encrypted evidence repository, independently escrowed encryption key, malware-engine updates, full restore DR exercises and OEM CCTV integration remain release gates.
+- [x] Decoupled actual antivirus health from real-customer upload authorization. The independent `IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS` flag defaults OFF pending authorized offsite evidence recovery and data-protection sign-off. `cctv_reference` metadata remains permitted.

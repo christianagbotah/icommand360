@@ -65,11 +65,12 @@ class IncidentEvidenceTests(TestCase):
         override=self.settings(
             IC_EVIDENCE_ROOT=Path(self.temp.name),
             IC_EVIDENCE_CLAMD_SOCKET="/tmp/icommand-test-clamd.sock",
+            IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS=True,
         )
         override.enable()
         self.addCleanup(override.disable)
-        # Existing positive-custody tests use a simulated clean scanner. There is
-        # no malware scanner installed or invoked on this test machine.
+        # Existing positive-custody tests use a simulated clean scanner.
+        # Unit tests do not invoke the installed or external ClamAV daemon.
         fake_scan=patch(
             "operations.control_room_evidence_views.scan_stream",
             return_value=("clean","Test ClamAV fixture"),
@@ -601,3 +602,65 @@ class IncidentEvidenceTests(TestCase):
         file.unlink()
         real.rename(file)
         self.assertEqual(inventory()["file_count"],1)
+
+    def test_antivirus_signature_database_accepts_fresh_daily_cvd_or_cld(self):
+        from operations.control_room_evidence_scan import _signature_database_fresh
+        with tempfile.TemporaryDirectory(prefix="icommand-sigtest-") as temp:
+            path=Path(temp)
+            db=path/"daily.cvd"
+            db.write_bytes(b"X"*65536)
+            with self.settings(IC_EVIDENCE_SIGNATURE_DIR=path,
+                               IC_EVIDENCE_SIGNATURE_MAX_AGE_HOURS=72):
+                self.assertTrue(_signature_database_fresh())
+                db.rename(path/"daily.cld")
+                self.assertTrue(_signature_database_fresh())
+                (path/"daily.cld").unlink()
+                self.assertFalse(_signature_database_fresh())
+
+    def test_antivirus_signature_database_denies_stale_symlinked_tiny_or_invalid_age(self):
+        from operations.control_room_evidence_scan import _signature_database_fresh
+        import time
+        with tempfile.TemporaryDirectory(prefix="icommand-sigtest-") as temp:
+            folder=Path(temp)
+            valid=folder/"daily.cvd"
+            valid.write_bytes(b"X"*65536)
+            with self.settings(IC_EVIDENCE_SIGNATURE_DIR=folder,
+                               IC_EVIDENCE_SIGNATURE_MAX_AGE_HOURS=72):
+                os.utime(valid,(time.time()-100*3600,time.time()-100*3600))
+                self.assertFalse(_signature_database_fresh())
+                os.utime(valid,None)
+                self.assertTrue(_signature_database_fresh())
+                valid.write_bytes(b"tiny")
+                self.assertFalse(_signature_database_fresh())
+                valid.unlink()
+                stored=folder/"source"
+                stored.write_bytes(b"X"*65536)
+                valid.symlink_to(stored)
+                self.assertFalse(_signature_database_fresh())
+            with self.settings(IC_EVIDENCE_SIGNATURE_DIR=folder,
+                               IC_EVIDENCE_SIGNATURE_MAX_AGE_HOURS=-1):
+                self.assertFalse(_signature_database_fresh())
+
+    def test_scanner_health_command_denies_unavailable_configuration(self):
+        with self.settings(IC_EVIDENCE_CLAMD_SOCKET=""):
+            with self.assertRaises(CommandError):
+                call_command("check_incident_evidence_scanner",stdout=StringIO())
+
+    def test_real_client_file_intake_requires_independent_offsite_approval(self):
+        # This non-demo tenant has a fake clean scanner; the independent
+        # real-client upload gate must still fail closed.
+        with self.settings(IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS=False):
+            blocked=self.submit_photo()
+            self.assertEqual(blocked.status_code,503,blocked.data)
+            self.assertEqual(IncidentEvidence.objects.count(),0)
+            self.assertFalse(list(Path(settings.IC_EVIDENCE_ROOT).rglob("*.png")))
+            cctv=self.submit_cctv()
+            self.assertEqual(cctv.status_code,201,cctv.data)
+            self.assertFalse(cctv.data["evidence"]["has_attachment"])
+
+    def test_real_client_file_intake_also_requires_scanner_when_approved(self):
+        with self.settings(IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS=True,
+                           IC_EVIDENCE_CLAMD_SOCKET=""):
+            blocked=self.submit_photo()
+            self.assertEqual(blocked.status_code,503,blocked.data)
+            self.assertEqual(IncidentEvidence.objects.count(),0)

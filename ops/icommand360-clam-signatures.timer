@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily updates of iCommand360 ClamAV malware definitions
+
+[Timer]
+OnCalendar=*-*-* 03:17:00 UTC
+Persistent=true
+RandomizedDelaySec=15min
+AccuracySec=5min
+Unit=icommand360-clam-signatures.service
+
+[Install]
+WantedBy=timers.target

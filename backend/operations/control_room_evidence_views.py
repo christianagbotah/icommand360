@@ -144,13 +144,18 @@ def case_evidence(request,case_id):
             raise ValidationError({"source_reference":"Camera references must be entered as a separate CCTV record."})
         camera=reference=""
         recorded_at=None
-    # Public demo accepts only quarantined test uploads if no scanner is present.
-    # Any real tenant must first configure a local malware scanner socket.
-    if (attachment is not None and not settings.IC_EVIDENCE_CLAMD_SOCKET
-        and case.incident.organisation.slug != "icommand360-demo"):
-        return Response({
-            "detail":"Evidence files cannot be accepted for real clients until malware scanning is configured. CCTV reference records remain available."
-        },status=503)
+    # Corporate evidence acceptance is a separate explicit release gate.
+    # Scanner readiness does not replace independent offsite preservation,
+    # encryption-key escrow and legal/data protection sign-off.
+    if attachment is not None and case.incident.organisation.slug != "icommand360-demo":
+        if not settings.IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS:
+            return Response({
+                "detail":"Real-client file intake is paused pending approved offsite evidence preservation and recovery controls. CCTV reference metadata remains available."
+            },status=503)
+        if not settings.IC_EVIDENCE_CLAMD_SOCKET:
+            return Response({
+                "detail":"Malware scanner is not configured. File intake remains disabled."
+            },status=503)
     staged_key=None
     try:
         with transaction.atomic():

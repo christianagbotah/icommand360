@@ -96,3 +96,12 @@ IC_EVIDENCE_GLOBAL_MAX_BYTES = 512 * 1024 * 1024
 # Empty socket intentionally means scanning unavailable, never a clean verdict.
 IC_EVIDENCE_CLAMD_SOCKET = os.getenv("IC_EVIDENCE_CLAMD_SOCKET", "")
 IC_EVIDENCE_SCAN_TIMEOUT_SECONDS = 12
+# Signature freshness is required for real-client evidence scanning. The
+# unprivileged API only stats the metadata (signature DB files remain 0600).
+IC_EVIDENCE_SIGNATURE_DIR = Path(os.getenv("IC_EVIDENCE_SIGNATURE_DIR", "/var/lib/clamav"))
+IC_EVIDENCE_SIGNATURE_MAX_AGE_HOURS = 72
+# Deliberate independent business approval gate: scanning alone is not enough
+# for real-client evidence while off-VPS preservation and key escrow are absent.
+IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS = (
+    os.getenv("IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS", "0") == "1"
+)

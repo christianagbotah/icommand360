@@ -1,0 +1,24 @@
+[Unit]
+Description=iCommand360 read-only malware scanner readiness and signature freshness audit
+After=icommand360-clamd.service cedar-command360-db.service
+
+[Service]
+Type=oneshot
+User=lightworld
+Group=lightworld
+WorkingDirectory=/home/lightworld/webapps/cedar-command360/backend
+EnvironmentFile=/home/lightworld/webapps/cedar-command360/backend/.env
+ExecStart=/home/lightworld/webapps/cedar-command360/backend/.venv/bin/python manage.py check_incident_evidence_scanner
+Nice=15
+CPUQuota=35%
+MemoryMax=256M
+TimeoutStartSec=60
+NoNewPrivileges=true
+PrivateDevices=true
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native

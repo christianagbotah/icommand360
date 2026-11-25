@@ -5,7 +5,10 @@ processes, network calls, or user supplied scanner destinations.
 """
 import logging
 import socket
+import stat
 import struct
+import time
+from pathlib import Path
 
 from django.conf import settings
 
@@ -17,6 +20,33 @@ ENGINE = "ClamAV INSTREAM"
 MAX_REPLY_BYTES = 1024
 
 
+def _signature_database_fresh():
+    """No daily ClamAV definitions, no clean verdict. Never read the DB bytes."""
+    directory = Path(getattr(settings, "IC_EVIDENCE_SIGNATURE_DIR", "/var/lib/clamav"))
+    max_age = getattr(settings, "IC_EVIDENCE_SIGNATURE_MAX_AGE_HOURS", 72)
+    if not (isinstance(max_age, (int, float)) and 1 <= max_age <= 168):
+        return False
+    try:
+        if directory.is_symlink() or not directory.is_dir():
+            return False
+        # freshclam can generate either a signed .cvd or an updated .cld.
+        entries = [directory / "daily.cvd", directory / "daily.cld"]
+        for item in entries:
+            if item.is_symlink():
+                return False
+            if not item.exists():
+                continue
+            info = item.stat()
+            if not stat.S_ISREG(info.st_mode) or info.st_size < 65536:
+                continue
+            age = time.time() - info.st_mtime
+            if -300 <= age <= max_age * 3600:
+                return True
+    except OSError:
+        return False
+    return False
+
+
 def scan_stream(source):
     """Return (scan_status, engine) without ever treating transport errors as clean."""
     path = getattr(settings, "IC_EVIDENCE_CLAMD_SOCKET", "")
@@ -24,6 +54,9 @@ def scan_stream(source):
         return IncidentEvidence.ScanStatus.UNSCANNED, ""
     if not path.startswith("/") or "\x00" in path:
         log.error("Invalid local malware scanner socket configuration.")
+        return IncidentEvidence.ScanStatus.ERROR, ENGINE
+    if not _signature_database_fresh():
+        log.error("Evidence antivirus signature database missing, invalid or stale; quarantine enforced.")
         return IncidentEvidence.ScanStatus.ERROR, ENGINE
 
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

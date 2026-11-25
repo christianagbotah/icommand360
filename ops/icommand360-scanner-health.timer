@@ -1,0 +1,12 @@
+[Unit]
+Description=Hourly iCommand360 ClamAV antivirus signature and self-test monitor
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=3min
+AccuracySec=1min
+Unit=icommand360-scanner-health.service
+
+[Install]
+WantedBy=timers.target
