@@ -12,6 +12,7 @@ import LedgerStudio from "../components/LedgerStudio";
 import ProcurementStudio from "../components/ProcurementStudio";
 import PatrolStudio from "../components/PatrolStudio";
 import AttendanceCorrections from "../components/AttendanceCorrections";
+import AttendanceCoverage from "../components/AttendanceCoverage";
 import ControlRoomStudio from "../components/ControlRoomStudio";
 import ResilienceStudio from "../components/ResilienceStudio";
 import { ControlRoomInbox, ResponderAssignments } from "../components/ControlRoomAlerts";
@@ -587,6 +588,7 @@ export default function Home() {
         :section==="control-room" && orgId?
           <ControlRoomStudio orgId={orgId} branchId={branchId}/>
         :section==="attendance-reviews"?
+          <AttendanceCoverage organisation={orgId} branch={branchId}/>
           <AttendanceCorrections mode="review" organisation={orgId} branch={branchId}/>
         :section==="patrol" && orgId?
           <PatrolStudio orgId={orgId} branchId={branchId}

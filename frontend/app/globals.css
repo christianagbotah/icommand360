@@ -691,3 +691,12 @@
 .attendance-corrections-warning svg{flex:none}
 .attendance-corrections-pages{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;font-size:.9rem}
 @media(max-width:640px){.attendance-corrections-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Read-only field-attendance exception watchlist. */
+.attendance-watchlist{display:grid;gap:14px;margin-block-end:22px;padding-block-end:18px;border-bottom:1px solid var(--border,#c8d0da)}
+.attendance-watchlist .attendance-corrections-summary{grid-template-columns:repeat(3,minmax(0,1fr))}
+.attendance-watchlist-controls{display:flex;align-items:end;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.attendance-watchlist-controls label{display:grid;gap:6px;font-weight:600}
+.attendance-watchlist-controls select{width:min(100%,250px);padding:10px;border:1px solid var(--border,#c8d0da);border-radius:8px;background:var(--surface,#fff);color:inherit}
+.attendance-watchlist .attendance-corrections-case{gap:8px}
+@media(max-width:640px){.attendance-watchlist .attendance-corrections-summary{grid-template-columns:1fr}}

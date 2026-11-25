@@ -108,3 +108,24 @@ The new 0031 table may remain if application rollback is required. Do not
 automatically drop the table, alter prior attendance, or run any reverse
 schema migration during rollback. Production data and privacy custody
 rules remain independent of this code release.
+
+## Read-only supervisor shift timestamp watchlist
+
+People / Attendance corrections now includes a management-scoped, read-only
+shift exception watchlist ahead of the independent correction-review queue.
+
+- GET /api/v1/attendance/coverage/?window=7d|30d&status=all|unconfirmed_check_in|overdue_check_out&limit=25&offset=0
+- unconfirmed_check_in: an ended scheduled duty has no recorded check-in.
+  This is NOT proof of absence and must never automatically change payroll.
+- overdue_check_out: an ended duty has a check-in but still no check-out
+  more than 12 hours after scheduled end. It is a missing timestamp,
+  not evidence of misconduct.
+- Response includes scoped exact totals, server timestamp, bounded pages,
+  duty/site/branch/officer metadata and a pending independently reviewed
+  correction indicator. There is no mutation API.
+- Managers require current company-wide or branch-wide executive, admin,
+  operations, HR or supervisor grants. Regional, site-only, client-only,
+  other-tenant, guard-only and revoked access do not inherit visibility.
+- No scheduled alerts, SMS, supervisor decisions, attendance changes, payroll
+  adjustments, geofencing or GPS verification are implied. A supervisor must
+  independently corroborate original duty and site evidence.

@@ -208,7 +208,9 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Check-out is allowed after a recorded check-in, until 12 hours after scheduled duty end. Repeated or invalid actions are rejected rather than rewriting original timestamps.
 - [x] Own-assignment permissions and current branch/company grants are rechecked inside a transaction; separate officers cannot change each other's attendance. Audit events preserve original action type and timestamp.
 - [x] Mobile-responsive duty cards and desktop check-in/out controls; human confirmation before submitting.
-- [ ] **Not yet implemented:** GPS-based post verification, guard tour QR/NFC check points, offline-first synchronization, supervisor corrections/approval of exceptions, biometric verification, geofencing, proof-of-presence, device integrity checks, abuse/rate limiting beyond existing API defaults.
+- [x] Read-only, branch/HQ permission-scoped supervisor watchlist for ended duty with unconfirmed check-in or overdue check-out after the 12-hour window; 7/30-day filters, exact totals, pagination and pending-correction flag. This does not certify absence or initiate payroll/disciplinary action.
+- [x] Independently reviewed supervisor attendance corrections with immutable audit and blocked stale approvals; stale requests can be rejected without overwriting newer attendance.
+- [ ] **Not yet implemented:** GPS-based post verification, guard tour QR/NFC check points, offline-first synchronization, biometric verification, geofencing, proof-of-presence, device integrity checks, abuse/rate limiting beyond existing API defaults.
 - The attendance action is **self-attested**, not proof of presence at a security post. This should not be used as the sole source for statutory payroll or disciplinary decisions.
 
 ## Branch patrol planning and checkpoint inspection — initial deployment (2026-11-22)
