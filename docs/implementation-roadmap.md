@@ -379,3 +379,11 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] The drill rejects the originating backup hostname and local file repositories, verifies exact vault staging paths, decrypts into 0700 scratch, validates the full PostgreSQL dump by streaming through pg_restore to /dev/null, verifies every attachment SHA-256, and removes plaintext afterward.
 - [x] 10 independent-drill safety tests passed; 9 previous offsite-copy tests passed. A read-only local test against the existing encrypted DEMO snapshot restored and verified 2 files, fully streamed the database archive and left no plaintext. A deliberately tampered restored demo attachment was rejected and cleaned without modifying originals.
 - [ ] Separate-machine testing has NOT happened. Offsite remote destination, independent escrow and legally approved custody/retention are still required before real-client evidence intake or DR certification.
+
+## Platform resilience monitoring console (2026-11-25)
+
+- [x] Root-installed, read-only systemd collector every 15 minutes produces an atomic 0640/0750 root:lightworld redacted report under /run; no secrets, incident metadata, snapshot identifiers, raw logs or account data.
+- [x] Platform-superuser-only API endpoint and responsive portal workspace display local backup snapshot freshness, ClamAV health/signature updates, offsite certification gap and disk pressure; tenant HQ and branch staff are denied.
+- [x] Endpoint rejects missing/stale (>25m), symlinked, unsafe-permission or malformed reports; no-store caching, nested key allowlists and conditional dashboard polling.
+- [x] Live collector check: encrypted local backup and scanner healthy; offsite not configured; VPS disk space warning.
+- [ ] Out-of-band failure notifications need an approved recipient/channel, and independent off-VPS recovery is not yet configured; retain real-client evidence file intake gate OFF.
