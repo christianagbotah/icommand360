@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
 const config: NextConfig = {
+  // Compile standalone runtime on GitHub; never install/build Next.js on the shared VPS.
+  output: "standalone",
   poweredByHeader: false,
   skipTrailingSlashRedirect: true,
   async headers() {

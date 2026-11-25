@@ -1,0 +1,12 @@
+[Unit]
+Description=Bounded iCommand360 GitHub runtime retention (project only)
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/home/lightworld/webapps/cedar-command360/ops/prune-runtime-releases.sh --apply
+Nice=15
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+NoNewPrivileges=yes
+[Install]
+WantedBy=multi-user.target

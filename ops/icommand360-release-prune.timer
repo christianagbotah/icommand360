@@ -1,0 +1,9 @@
+[Unit]
+Description=Weekly bounded iCommand360 runtime retention
+[Timer]
+OnCalendar=Sun *-*-* 04:15:00 UTC
+Persistent=true
+RandomizedDelaySec=1800
+Unit=icommand360-release-prune.service
+[Install]
+WantedBy=timers.target
