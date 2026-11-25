@@ -72,3 +72,20 @@ GitHub, never in extra development trees on the VPS. Do not run `next build`,
   cutover. Fully immutable Python dependency locking/venv migration is a
   separate gate, not a claim made by the frontend release.
 - Disk must remain below the shared policy hold for discretionary local builds.
+
+## One-time legacy generated-cache removal gate
+
+Once **two distinct** GitHub release SHAs have both been restored and
+health-tested, and the standalone web service is active, run
+`ops/clean-legacy-frontend.sh --dry-run`. With positive authorization for
+scoped cleanup, use `--apply`. This deletes only the two known generated
+directories: the old `frontend/node_modules` and `frontend/.next`.
+It refuses while the old Next server is still executing, any source changes
+are dirty, either release is absent, either GitHub release is inaccessible,
+or a shared/project deployment lock is held. It does not touch Django,
+database files, private evidence, encryption backups or another app.
+
+The durable weekly timer is `icommand360-release-prune.timer`, and its
+script removes no more than one GitHub-recoverable old (>30 day) runtime,
+never the active and rollback versions. The timer is safe to enable before
+the first GitHub release; it will do nothing until two verified links exist.

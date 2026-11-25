@@ -103,6 +103,12 @@ done
 if [[ "$smoke_ok" != 1 ]]; then
  echo "Standalone smoke did not pass; live service is untouched" >&2; exit 1
 fi
+if [[ "$(curl -sS --max-time 6 -o /dev/null -w '%{http_code}' http://127.0.0.1:3159/api/v1/health/)" != 200 ]]; then
+ echo "Standalone API proxy failed smoke test; refusing activation" >&2; exit 1
+fi
+# Successful GitHub download, checksum, source identity and live-like smoke.
+printf '%s\n' "$TAG" > "$release/.github-verified"
+chmod 0644 "$release/.github-verified"
 echo "GITHUB_HOSTED_RELEASE_RESTORED_AND_SMOKED=$TAG sha=$sha"
 smoke_cleanup
 smoke_pid=''
