@@ -82,8 +82,13 @@ echo "GITHUB_DJANGO_REHEARSAL_PASSED tag=$TAG source=$SHA"
 if [[ "$MODE" = rehearse ]];then exit 0;fi
 if [[ "$MODE" = jobs ]];then
  # Only switch jobs after current production API has already activated this runtime.
+ [[ "$(systemctl show cedar-command360-api.service -p WorkingDirectory --value)" = "$ROOT/runtime/current/backend" ]] || {
+     echo "GitHub backend API working directory not active" >&2;exit 1;
+   }
  systemctl show cedar-command360-api.service -p ExecStart --value |
-   grep -Fq 'runtime/current' || { echo "GitHub backend API not activated" >&2;exit 1; }
+   grep -Fq '/usr/bin/python3.11 -m gunicorn' || {
+     echo "API is not running GitHub-built Python runtime" >&2;exit 1;
+   }
  units=(icommand360-controlroom-sla.service icommand360-patrol-exceptions.service icommand360-scanner-health.service)
  for unit in "${units[@]}"; do
    [[ "$(systemctl is-active "$unit")" != active ]] || {
