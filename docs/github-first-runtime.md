@@ -177,3 +177,21 @@ installed root-owned wrapper passes an actual encrypted backup, decrypt/restore
 and checksum validation, all scheduled services are verified to run from the
 GitHub runtime, an independently usable Python-backed rollback is retained,
 and no other iCommand360 consumer references the old virtualenv.
+
+## Last legacy Python virtualenv retirement
+
+After the root-owned encrypted backup wrapper has successfully created and
+independently decrypted/restored a GitHub-based custody snapshot, use
+`ops/retire-legacy-python-venv.sh --dry-run` to audit the exact, formerly
+required `backend/.venv`. The helper demands a clean Git tree, root + project
+deploy locks, two complete GitHub-backed Python releases (active and rollback),
+confirmed remote release assets, checked systemd commands showing no old
+venv use, the reviewed backup wrapper and healthy production services.
+
+`--apply` renames that one former environment to a temporary quarantine.
+With the old venv unavailable, it triggers a new encrypted backup, independently
+validates successful restore and checks web/API/authorization. If any check
+fails, it restores the original venv path. Only after all checks pass does it
+delete the verified redundant environment. It does **not** delete
+`backend/.env`, source, static files, private evidence, PostgreSQL, root
+backup keys, encrypted local backups, or any other application's files.
