@@ -25,6 +25,9 @@ systemctl is-active --quiet cedar-command360-db.service
 [[ "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://icommand360.lightworldtech.com/)" = 200 ]]
 [[ "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:8184/api/v1/health/)" = 200 ]]
 echo "BEFORE_DISK=$(df -P / | tail -1)"
+if [[ "$(gh api "repos/$REPO/releases/tags/$TAG" --jq '.prerelease')" != false ]]; then
+  echo "Refusing quarantined or prerelease GitHub runtime" >&2; exit 1
+fi
 asset_bytes="$(gh api "repos/$REPO/releases/tags/$TAG" --jq '[.assets[] | select(.name|startswith("icommand360-runtime-") and endswith(".tar.gz")) | .size][0]')"
 if [[ ! "$asset_bytes" =~ ^[0-9]+$ ]] || (( asset_bytes < 1000 )); then
   echo "Missing valid GitHub release artifact" >&2; exit 1

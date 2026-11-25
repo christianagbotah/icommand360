@@ -91,6 +91,13 @@ class RuntimePackagingTests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             module.build(self.root, self.output, self.sha)
 
+    def test_rejects_symlink_outside_release_root(self):
+        payload = Path(self.temp.name) / "staging"
+        payload.mkdir()
+        (payload / "outside").symlink_to(Path(self.temp.name), target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "escapes"):
+            module.check_tree(payload)
+
     def test_rejects_private_file_extension(self):
         path = Path(self.temp.name) / "payload"
         path.mkdir()
