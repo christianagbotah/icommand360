@@ -408,3 +408,18 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] The evidence review operation and append-only AuditEvent are atomic. Any active legal hold, file bytes and original content verification state are preserved.
 - [x] The incident evidence interface displays private last-review provenance; the company-wide review inbox displays only its timestamp and never private review notes.
 - [ ] This is not approval to destroy evidence, lift holds or certify legal retention. External legal disposition, secure storage and independent disaster recovery remain separate work.
+
+## Independent supervisor-reviewed attendance corrections (2026-11-25)
+
+- [x] Officer-initiated attendance correction requests with original/proposed
+  duty snapshots, strict timestamp bounds, one pending request per assignment,
+  and branch-scoped account authorization.
+- [x] Independent supervisor/operations/HR/Admin/Head Office approval and
+  rejection with original-value optimistic conflict protection and AuditEvent
+  before/after changes, without payroll auto-posting.
+- [x] Portal request form from My shifts and management approval queue.
+- [ ] Production migration, tagged GitHub release, mobile/browser acceptance
+  test and guarded rollout (must be verified separately before claiming live).
+- [ ] GPS/biometric signed site presence, independent officer witness evidence,
+  shift-to-payroll adjustments and labor-policy approval require separately
+  specified privacy/legal controls.

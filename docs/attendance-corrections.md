@@ -1,0 +1,58 @@
+# Security officer attendance corrections — independent review
+
+**Scope:** A guard with an active company/branch grant and linked employee account
+may request a correction to their own scheduled duty. A manager with an active
+Head Office or branch supervisor/operations/HR/admin/executive grant can review
+requests in their permitted scope. No client, site-only, regional-only or
+unrelated branch access inherits this permission.
+
+## Workflow
+
+1. The guard opens **My shifts → My attendance correction requests** and
+   selects one of their assignments. They supply an explicit attendance
+   state, claimed check-in/out timestamps (or no timestamps for absent),
+   and a documented reason of 10–700 characters.
+2. The original shift attendance and self-service audit event remain untouched.
+   Exactly one pending request per assignment is allowed. Requests are
+   accepted during the duty period or up to 14 days after its scheduled end.
+3. A separate authorized supervisor opens **Attendance corrections** under
+   People and inspects the original state, proposed state, and officer reason.
+   They enter an independent 10–700-character review note and approve/reject.
+4. Approval changes the recorded attendance and timestamp fields in one
+   transaction; the stored baseline and AuditEvent record retain original and
+   proposed values. Rejection leaves attendance untouched. A stale review
+   refuses to overwrite another intervening change to the assignment.
+5. Neither decision runs payroll, disburses money, certifies physical
+   attendance, or changes incident evidence custody. Payroll adjustments
+   require an independent reconciliation process.
+
+**Important:** A manually approved attendance change is *not* authenticated
+GPS, biometric verification, geofenced proof-of-presence, CCTV confirmation or
+a signed eyewitness verification. The request is an operational attestation;
+supervisors must independently review reliable duty evidence.
+
+## Endpoints
+
+- `GET /api/v1/attendance/corrections/?organisation=&branch=&status=pending|all|approved|rejected`
+- `POST /api/v1/attendance/corrections/` with `assignment_id`, `attendance`,
+  `check_in`, `check_out` and `reason`. Timestamp strings must include an
+  explicit ISO 8601 timezone, or be null when absent.
+- `POST /api/v1/attendance/corrections/<id>/decision/` with
+  `action: approve|reject` and `note`.
+
+All endpoints use the existing authenticated Django/CSRF protection,
+branch-scoped permissions and audit-event logging. Query responses are
+bounded to 100 records; they include attendance metadata, never passwords
+or private client-evidence files.
+
+## Controlled production release
+
+This is **additive migration 0031**. Do not activate a new runtime by simply
+moving the `runtime/current` symlink: the GitHub deployment script rejects
+unapplied migrations. Verify GitHub Django tests, TypeScript typecheck and
+standalone smoke tests, then use a protected encrypted backup before an
+authorized, short maintenance window. Apply the additive migration from
+the GitHub-packaged Python runtime before switching to that exact release.
+Keep `v0.2.1` and `v0.2.0` until the updated version and the rollback path
+have separately passed health checks. Never run migration in the frontend
+build, and never use arbitrary `pip install` or `next build` on the shared VPS.

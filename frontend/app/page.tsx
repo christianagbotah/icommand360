@@ -11,6 +11,7 @@ import BranchAccessStudio from "../components/BranchAccessStudio";
 import LedgerStudio from "../components/LedgerStudio";
 import ProcurementStudio from "../components/ProcurementStudio";
 import PatrolStudio from "../components/PatrolStudio";
+import AttendanceCorrections from "../components/AttendanceCorrections";
 import ControlRoomStudio from "../components/ControlRoomStudio";
 import ResilienceStudio from "../components/ResilienceStudio";
 import { ControlRoomInbox, ResponderAssignments } from "../components/ControlRoomAlerts";
@@ -60,6 +61,7 @@ const nav: Nav[] = [
   { id: "ledger", label: "General ledger & reports", icon: BookOpen, group: "FINANCE" },
   { id: "invoices", label: "Billing & receivables", icon: CreditCard, group: "FINANCE", readOnly: true },
   { id: "payroll-runs", label: "Payroll", icon: Wallet, group: "FINANCE", readOnly: true },
+  { id: "attendance-reviews", label: "Attendance corrections", icon: CalendarClock, group: "PEOPLE", readOnly: true },
   { id: "my-shifts", label: "My shifts", icon: ClipboardList, group: "SELF SERVICE", readOnly: true },
   { id: "my-response-alerts", label: "My response alerts", icon: Bell, group: "SELF SERVICE", readOnly: true },
   { id: "my-payslips", label: "My payslips", icon: FileText, group: "SELF SERVICE", readOnly: true },
@@ -373,7 +375,7 @@ export default function Home() {
 
 
   const load=useCallback(async()=>{
-    if(["appearance","workflows","finances","access","ledger","procurement","patrol","control-room","my-response-alerts","resilience"].includes(section))return;
+    if(["appearance","workflows","finances","access","ledger","procurement","patrol","control-room","my-response-alerts","resilience","attendance-reviews"].includes(section))return;
     if(!orgId && section!=="my-shifts" && section!=="my-payslips")return;
     setLoading(true);setError("");
     try{
@@ -479,7 +481,7 @@ export default function Home() {
   if(booting)return <div className="loading-screen"><Brand/><span className="loading-pulse"/><p>Connecting to secure workspace…</p></div>;
   if(!person)return <Login onSuccess={bootstrap}/>;
   const title=section==="overview"?"Command overview":section==="appearance"?"Brand & website studio":section==="workflows"?"Staff mobility & branch access":section==="finances"?"Operating budgets & expenses":section==="access"?"Branch user permissions":section==="ledger"?"General ledger & financial reports":section==="procurement"?"Purchasing & supplier payables":section==="patrol"?"Patrol command & checkpoints":section==="control-room"?"Security control room":section==="resilience"?"Platform resilience":section==="my-response-alerts"?"My response alerts":structure[section]?.title||"Operations";
-  const desc=section==="overview"?"Your enterprise at a glance. Every site, every shift, every decision.":section==="appearance"?"Your company identity, application colors and website design — managed in one place.":section==="workflows"?"Secure cross-branch transfer requests, independent HQ approvals and manager onboarding.":section==="finances"?"Allocate monthly spending limits, approve branch expenses and record external settlements.":section==="access"?"Manage roles of existing company accounts with audited head-office permission changes.":section==="ledger"?"Balanced journals, monthly period controls, trial balances, and independent branch results.":section==="procurement"?"Supplier management, independent purchase approvals, delivery verification, invoice matching and controlled accounts payable.":section==="patrol"?"Create checkpoint routes, schedule patrols, and review verified site-code submissions by assigned officers.":section==="control-room"?"Track incident intake, responsible responders, operational updates and explicit control-room handovers.":section==="resilience"?"Platform-only visibility into verified evidence backups, malware scanning, offsite recovery and storage pressure.":section==="my-response-alerts"?"Internal response assignments and SLA notifications visible to your authorized account.":structure[section]?.description;
+  const desc=section==="attendance-reviews"?"Review disputed duty attendance within authorized operating branches, with original timestamps preserved for audit.":section==="overview"?"Your enterprise at a glance. Every site, every shift, every decision.":section==="appearance"?"Your company identity, application colors and website design — managed in one place.":section==="workflows"?"Secure cross-branch transfer requests, independent HQ approvals and manager onboarding.":section==="finances"?"Allocate monthly spending limits, approve branch expenses and record external settlements.":section==="access"?"Manage roles of existing company accounts with audited head-office permission changes.":section==="ledger"?"Balanced journals, monthly period controls, trial balances, and independent branch results.":section==="procurement"?"Supplier management, independent purchase approvals, delivery verification, invoice matching and controlled accounts payable.":section==="patrol"?"Create checkpoint routes, schedule patrols, and review verified site-code submissions by assigned officers.":section==="control-room"?"Track incident intake, responsible responders, operational updates and explicit control-room handovers.":section==="resilience"?"Platform-only visibility into verified evidence backups, malware scanning, offsite recovery and storage pressure.":section==="my-response-alerts"?"Internal response assignments and SLA notifications visible to your authorized account.":structure[section]?.description;
   const config=structure[section];
   const visible=items.filter(row=>Object.values(row).some(value=>typeof value==="string"&&value.toLowerCase().includes(search.toLowerCase())));
   const currentOrg=organisations.find(o=>o.id===orgId);
@@ -510,6 +512,10 @@ export default function Home() {
       ["admin","executive","operations","supervisor"].includes(g.role) &&
       !g.region_id && !g.site_id && !g.client_id &&
       (!g.branch_id || g.branch_id===branchId));
+    if(n.id==="attendance-reviews")return person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&
+      ["supervisor","operations","hr","admin","executive"].includes(g.role) &&
+      !g.region_id && !g.site_id && !g.client_id &&
+      (!g.branch_id || !branchId || g.branch_id===branchId));
     if(n.id==="my-shifts"||n.id==="my-payslips"||n.id==="patrol"||n.id==="my-response-alerts")return true;
     if(fullAccess)return true;
     if(n.id==="overview")return ["finance","operations","hr"].some(hasManagementRole);
@@ -579,6 +585,8 @@ export default function Home() {
           <><ResponderAssignments/><ControlRoomInbox/></>
         :section==="control-room" && orgId?
           <ControlRoomStudio orgId={orgId} branchId={branchId}/>
+        :section==="attendance-reviews"?
+          <AttendanceCorrections mode="review" organisation={orgId} branch={branchId}/>
         :section==="patrol" && orgId?
           <PatrolStudio orgId={orgId} branchId={branchId}
             canManage={person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&
@@ -680,6 +688,7 @@ export default function Home() {
           <span className="result-count">{total.toLocaleString()} record{total===1?"":"s"}</span>
         </div>
         {error&&<div className="inline-error"><AlertCircle size={17}/>{error}</div>}
+        {section==="my-shifts"&&<AttendanceCorrections mode="mine" organisation={orgId} branch={branchId}/>}
         {section==="my-shifts"&&<p className="duty-attestation-hint"><ShieldCheck size={16}/> Duty check-in/out records your personal declaration and the server timestamp. It does not independently verify your location.</p>}
         {attendanceNotice&&section==="my-shifts"&&<div className="duty-success"><Check size={16}/>{attendanceNotice}</div>}
         <section className={`panel records-panel ${section==="my-shifts"?"duty-panel":""}`}>
