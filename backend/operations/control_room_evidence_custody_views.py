@@ -112,10 +112,13 @@ def retention_review_queue(request):
     from .models import Branch
 
     def positive_id(field, value):
-        if not isinstance(value, str) or not value.isdecimal() or int(value) <= 0:
+        if (not isinstance(value, str) or not value.isascii()
+                or not value.isdecimal() or len(value) > 10 or int(value) <= 0):
             raise ValidationError({field: "Provide a positive numeric identifier."})
         return int(value)
 
+    if not request.user.is_active:
+        raise PermissionDenied("An active Head Office account is required.")
     organisation = positive_id("organisation", request.query_params.get("organisation"))
     if organisation not in corporate_orgs(request.user, HOLD_ROLES):
         raise PermissionDenied("Head Office custody authorization required.")

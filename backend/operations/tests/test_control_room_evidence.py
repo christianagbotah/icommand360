@@ -765,6 +765,11 @@ class IncidentEvidenceTests(TestCase):
         self.assertEqual(self.api.get(
             f"/api/v1/control-room/evidence/retention-reviews/?organisation={self.other_org.pk}&view=all"
         ).status_code,403)
+        self.reviewer.is_active=False
+        self.reviewer.save(update_fields=["is_active"])
+        self.assertEqual(self.api.get(url).status_code,403)
+        self.reviewer.is_active=True
+        self.reviewer.save(update_fields=["is_active"])
         AccessGrant.objects.filter(user=self.reviewer).delete()
         self.assertEqual(self.api.get(url).status_code,403)
 

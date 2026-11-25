@@ -644,3 +644,7 @@
 .cr-retention-footnote{display:flex;gap:5px;padding:12px;background:#f5f9f9;border-radius:8px;font-size:10.5px;line-height:1.65;color:#7c9298}
 @media(max-width:800px){.cr-retention-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.cr-retention-board{padding:13px}}
 @media(max-width:500px){.cr-retention-item-top{flex-direction:column}.cr-retention-states{justify-content:flex-start;max-width:none}.cr-retention-tabs button{flex:1;justify-content:center;white-space:nowrap}.cr-retention-metrics strong{font-size:18px}}
+
+.cr-retention-list{scrollbar-width:thin;scrollbar-color:var(--brand-accent,var(--teal)) transparent}
+.cr-retention-list::-webkit-scrollbar{width:5px}
+.cr-retention-list::-webkit-scrollbar-thumb{background:var(--brand-accent,var(--teal));border-radius:10px}

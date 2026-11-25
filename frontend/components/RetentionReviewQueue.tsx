@@ -35,12 +35,12 @@ export default function RetentionReviewQueue({orgId,branchId}:{
   const [queue,setQueue]=useState<Queue|null>(null);
   const [busy,setBusy]=useState(true);
   const [error,setError]=useState("");
-  const [expandedCase,setExpandedCase]=useState<number|null>(null);
+  const [expandedEvidenceId,setExpandedEvidenceId]=useState<number|null>(null);
   const activeRequest=useRef(0);
 
   useEffect(()=>{
     let cancelled=false;
-    setAllowed(false);setQueue(null);setExpandedCase(null);setPage(1);
+    setAllowed(false);setQueue(null);setExpandedEvidenceId(null);setPage(1);
     void fetch("/api/v1/me/",{credentials:"same-origin",cache:"no-store"}).then(async res=>{
       if(!res.ok)throw new Error("Account permissions unavailable");
       return res.json();
@@ -103,7 +103,7 @@ export default function RetentionReviewQueue({orgId,branchId}:{
     </div>}
     <div className="cr-retention-tabs" aria-label="Review filters">
       {(Object.keys(labels) as View[]).map(item=><button key={item} type="button"
-        aria-pressed={view===item} onClick={()=>{setView(item);setPage(1);setExpandedCase(null)}}>
+        aria-pressed={view===item} onClick={()=>{setQueue(null);setBusy(true);setView(item);setPage(1);setExpandedEvidenceId(null)}}>
         {labels[item]}</button>)}
     </div>
     {error&&<p role="alert" className="command-room-error"><AlertTriangle size={15}/>{error}</p>}
@@ -127,20 +127,20 @@ export default function RetentionReviewQueue({orgId,branchId}:{
             </div>
           </div>
           <button type="button" className="cr-retention-open"
-            aria-expanded={expandedCase===item.case_id}
-            onClick={()=>setExpandedCase(expandedCase===item.case_id?null:item.case_id)}>
-            <ShieldCheck size={15}/> {expandedCase===item.case_id?"Close case evidence":"Review case evidence"}
+            aria-expanded={expandedEvidenceId===item.id}
+            onClick={()=>setExpandedEvidenceId(expandedEvidenceId===item.id?null:item.id)}>
+            <ShieldCheck size={15}/> {expandedEvidenceId===item.id?"Close case evidence":"Review case evidence"}
           </button>
-          {expandedCase===item.case_id&&<ControlRoomEvidence caseId={item.case_id}
+          {expandedEvidenceId===item.id&&<ControlRoomEvidence caseId={item.case_id}
             orgId={orgId} onCustodyChanged={()=>void refresh(true)}/>}
         </article>)}
       </div>}
     {queue&&queue.total>queue.limit&&<div className="cr-retention-pagination">
       <span>Page {page} · {queue.total} matching records · {queue.limit} per page</span>
       <div>
-        <button type="button" disabled={busy||page===1} onClick={()=>setPage(p=>p-1)}>
+        <button type="button" disabled={busy||page===1} onClick={()=>{setQueue(null);setBusy(true);setPage(p=>p-1)}}>
           <ChevronLeft size={15}/> Previous</button>
-        <button type="button" disabled={busy||!queue.next_page} onClick={()=>setPage(p=>p+1)}>
+        <button type="button" disabled={busy||!queue.next_page} onClick={()=>{setQueue(null);setBusy(true);setPage(p=>p+1)}}>
           Next <ChevronRight size={15}/></button>
       </div>
     </div>}
