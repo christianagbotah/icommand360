@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from ops.test_support import synthetic_root_owned
 from unittest.mock import patch
 
 here=Path(__file__).parent
@@ -40,7 +41,7 @@ class ResilienceMonitorTests(unittest.TestCase):
             proof=Path(folder)/"receipt.json"
             with patch.object(monitor,"LOCAL_PROOF",proof),patch.object(
                 monitor,"systemd_ok",return_value=True
-            ):
+            ), synthetic_root_owned(proof):
                 self.assertEqual(monitor.backup_health(self.now)["state"],"stale")
                 proof.write_text(json.dumps({
                     "schema_version":1,"tag":"icommand360-incident-vault",
@@ -60,7 +61,7 @@ class ResilienceMonitorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             config=Path(folder)/"config.json"
             proof=Path(folder)/"offsite.json"
-            with patch.object(monitor,"REMOTE_CONFIG",config),patch.object(monitor,"REMOTE_PROOF",proof):
+            with patch.object(monitor,"REMOTE_CONFIG",config),patch.object(monitor,"REMOTE_PROOF",proof), synthetic_root_owned(proof):
                 info=monitor.offsite_health()
                 self.assertEqual(info["state"],"not_configured")
                 self.assertFalse(info["independent_recovery_certified"])

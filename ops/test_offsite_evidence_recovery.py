@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from ops.test_support import synthetic_root_owned
 from unittest.mock import patch
 
 
@@ -107,7 +108,9 @@ class OffsitePreflightTests(unittest.TestCase):
     def test_missing_configuration_blocks_transfer_before_any_network(self):
         with tempfile.TemporaryDirectory() as temp:
             missing = Path(temp) / "no-such-offsite-config.json"
-            with patch.object(offsite, "REMOTE_CONFIG", missing):
+            with patch.object(offsite, "REMOTE_CONFIG", missing), patch.object(
+                offsite.os, "geteuid", return_value=0
+            ):
                 with patch("sys.argv", ["offsite", "status"]):
                     with patch("sys.stdout", new_callable=io.StringIO) as out:
                         offsite.main()
@@ -131,15 +134,16 @@ class OffsitePreflightTests(unittest.TestCase):
             key = Path(directory) / "sample"
             key.write_text("synthetic-test-only-not-a-real-key")
             key.chmod(0o600)
-            offsite.protected_regular(key)
-            key.chmod(0o644)
-            with self.assertRaises(offsite.OffsiteError):
+            with synthetic_root_owned(key):
                 offsite.protected_regular(key)
-            key.chmod(0o600)
-            alias = Path(directory) / "alias"
-            alias.symlink_to(key)
-            with self.assertRaises(offsite.OffsiteError):
-                offsite.protected_regular(alias)
+                key.chmod(0o644)
+                with self.assertRaises(offsite.OffsiteError):
+                    offsite.protected_regular(key)
+                key.chmod(0o600)
+                alias = Path(directory) / "alias"
+                alias.symlink_to(key)
+                with self.assertRaises(offsite.OffsiteError):
+                    offsite.protected_regular(alias)
 
     def test_destination_snapshot_must_match_exact_verified_source(self):
         record = {"snapshot_id": GOOD_ID, "snapshot_time": "2026-11-24T12:00:00Z",

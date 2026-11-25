@@ -16,6 +16,14 @@ jobs:
       - run: DJANGO_TESTING=1 python manage.py check
       - run: DJANGO_TESTING=1 python manage.py test operations.tests
       - run: DJANGO_TESTING=1 python manage.py makemigrations --check --dry-run
+  ops:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      # Synthetic owner metadata; never run checked-out PR code as root.
+      - run: python -m unittest discover -s ops -p 'test_*.py' -v
   frontend:
     runs-on: ubuntu-latest
     defaults:

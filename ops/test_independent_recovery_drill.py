@@ -7,6 +7,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from ops.test_support import synthetic_root_owned
 from unittest.mock import patch
 
 HERE = Path(__file__).parent
@@ -98,19 +99,20 @@ class IndependentRecoveryDrillTests(unittest.TestCase):
             credential = root / "secret.txt"
             credential.write_text("synthetic-only-not-a-secret")
             credential.chmod(0o600)
-            recovery.protected_file(credential)
-            recovery.protected_scratch(root)
-            credential.chmod(0o644)
-            with self.assertRaises(recovery.RecoveryError):
+            with synthetic_root_owned(root, credential):
                 recovery.protected_file(credential)
-            credential.chmod(0o600)
-            link = root / "linked"
-            link.symlink_to(credential)
-            with self.assertRaises(recovery.RecoveryError):
-                recovery.protected_file(link)
-            root.chmod(0o755)
-            with self.assertRaises(recovery.RecoveryError):
                 recovery.protected_scratch(root)
+                credential.chmod(0o644)
+                with self.assertRaises(recovery.RecoveryError):
+                    recovery.protected_file(credential)
+                credential.chmod(0o600)
+                link = root / "linked"
+                link.symlink_to(credential)
+                with self.assertRaises(recovery.RecoveryError):
+                    recovery.protected_file(link)
+                root.chmod(0o755)
+                with self.assertRaises(recovery.RecoveryError):
+                    recovery.protected_scratch(root)
 
     def test_sftp_requires_root_owned_pinned_host_identity(self):
         with tempfile.TemporaryDirectory() as dirname:
@@ -121,16 +123,17 @@ class IndependentRecoveryDrillTests(unittest.TestCase):
             hosts.write_text("example.org fakehost fakekey")
             key.chmod(0o600)
             hosts.chmod(0o600)
-            options = recovery.sftp_options("sftp", key, hosts)
-            self.assertIn("StrictHostKeyChecking=yes", options[1])
-            self.assertIn("BatchMode=yes", options[1])
-            self.assertIn(str(key), options[1])
-            self.assertIn(str(hosts), options[1])
-            hosts.write_text("")
-            with self.assertRaises(recovery.RecoveryError):
-                recovery.sftp_options("sftp", key, hosts)
-            with self.assertRaises(recovery.RecoveryError):
-                recovery.sftp_options("sftp", None, None)
+            with synthetic_root_owned(key, hosts):
+                options = recovery.sftp_options("sftp", key, hosts)
+                self.assertIn("StrictHostKeyChecking=yes", options[1])
+                self.assertIn("BatchMode=yes", options[1])
+                self.assertIn(str(key), options[1])
+                self.assertIn(str(hosts), options[1])
+                hosts.write_text("")
+                with self.assertRaises(recovery.RecoveryError):
+                    recovery.sftp_options("sftp", key, hosts)
+                with self.assertRaises(recovery.RecoveryError):
+                    recovery.sftp_options("sftp", None, None)
 
     def test_no_credentials_or_data_in_validation_output(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -155,11 +158,12 @@ class IndependentRecoveryDrillTests(unittest.TestCase):
             root.chmod(0o700)
             report_file = root / "report.json"
             report = {"snapshot_id": GOOD_ID, "status": "verified"}
-            recovery.write_drill_report(report_file, report)
-            self.assertEqual(report_file.stat().st_mode & 0o777, 0o600)
-            self.assertEqual(json.loads(report_file.read_text()), report)
-            with self.assertRaises(recovery.RecoveryError):
+            with synthetic_root_owned(root):
                 recovery.write_drill_report(report_file, report)
+                self.assertEqual(report_file.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(json.loads(report_file.read_text()), report)
+                with self.assertRaises(recovery.RecoveryError):
+                    recovery.write_drill_report(report_file, report)
 
     def test_copy_environment_cannot_override_selected_repo(self):
         with patch.dict("os.environ", {
