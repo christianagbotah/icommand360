@@ -512,7 +512,8 @@ export default function Home() {
       ["admin","executive","operations","supervisor"].includes(g.role) &&
       !g.region_id && !g.site_id && !g.client_id &&
       (!g.branch_id || g.branch_id===branchId));
-    if(n.id==="attendance-reviews")return person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&
+    if(n.id==="attendance-reviews")return person.is_superuser||person.grants.some(g=>
+      (orgId===null || g.organisation_id===orgId) &&
       ["supervisor","operations","hr","admin","executive"].includes(g.role) &&
       !g.region_id && !g.site_id && !g.client_id &&
       (!g.branch_id || !branchId || g.branch_id===branchId));
@@ -577,7 +578,7 @@ export default function Home() {
             {canCreate&&<button className="primary" onClick={()=>openEditor()}><Plus size={17}/> New record</button>}
           </div>
         </section>
-        {!orgId&&section!=="resilience"&&!section.startsWith("my-")?<section className="empty-state welcome-empty"><Building2 size={35}/><h3>Set up your first organization</h3>
+        {!orgId&&section!=="resilience"&&section!=="attendance-reviews"&&!section.startsWith("my-")?<section className="empty-state welcome-empty"><Building2 size={35}/><h3>Set up your first organization</h3>
           <p>Ask the system administrator to create the organization and assign you an access grant. No company data is loaded by default.</p></section>:
         section==="resilience" && person.is_superuser?
           <ResilienceStudio/>
