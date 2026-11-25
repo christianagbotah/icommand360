@@ -24,8 +24,13 @@ ALLOWED_STATE = {
 }
 SUMMARY_FIELDS = {
     "generated_at", "overall", "local_backup", "malware_scanner",
-    "offsite_backup", "storage", "real_client_evidence_uploads",
+    "offsite_backup", "storage", "real_client_evidence_uploads", "alerts",
 }
+ALERT_CODES = {
+    "LOCAL_BACKUP_ATTENTION", "EVIDENCE_SCANNER_ATTENTION",
+    "VPS_DISK_CAPACITY", "OFFSITE_RECOVERY_NOT_CERTIFIED",
+}
+ALERT_FIELDS = {"code", "severity", "title", "action"}
 ALLOWED_SUBFIELDS = {
     "local_backup": {"state", "hours_since_snapshot", "verified_restore", "schedule_active"},
     "malware_scanner": {"state", "signature_hours_old", "self_test_hours_ago", "self_test_passed", "schedule_active"},
@@ -77,6 +82,18 @@ def safe_summary():
             # Never display a potentially forged claim that sensitive uploads
             # are enabled: the system of record is an independent release gate.
             return None
+        warnings = content.get("alerts")
+        if (not isinstance(warnings, list) or len(warnings) > 4
+                or any(
+                    not isinstance(item, dict)
+                    or item.get("code") not in ALERT_CODES
+                    or item.get("severity") not in {"critical", "warning"}
+                    or any(not isinstance(item.get(key), str)
+                           or len(item[key]) > 350
+                           for key in ALERT_FIELDS)
+                    for item in warnings
+                )):
+            return None
         # Explicitly project every object: arbitrary nested file/path/credential
         # fields from malformed status reports are never reflected to clients.
         clean = {
@@ -84,6 +101,11 @@ def safe_summary():
             "overall": content["overall"],
             "real_client_evidence_uploads": content["real_client_evidence_uploads"],
         }
+        # Alert text is predefined in the collector, but never reflect
+        # unexpected fields even if a corrupted protected file contains them.
+        clean["alerts"] = [
+            {key: item[key] for key in ALERT_FIELDS} for item in warnings
+        ]
         for name, allowed in ALLOWED_SUBFIELDS.items():
             clean[name] = {
                 key: content[name].get(key)

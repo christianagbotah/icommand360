@@ -596,3 +596,18 @@
 .resilience-footnote{display:flex;gap:10px;align-items:flex-start;font-size:11px;color:#607887;line-height:1.7;padding:15px 17px;border-radius:9px;background:#eef3f5}
 .resilience-footnote svg{flex-shrink:0;color:#30827e;margin-top:1px}
 @media(max-width:700px){.resilience-grid{grid-template-columns:1fr}.resilience-hero{padding:19px}.resilience-refresh{width:100%}.resilience-verdict{flex-wrap:wrap}.resilience-state{margin-left:35px}}
+
+/* Platform-only security and disaster-recovery remediation notices */
+.resilience-alerts{background:#fff;border:1px solid #e0e7ed;border-radius:13px;overflow:hidden;box-shadow:0 5px 18px #132e470b}
+.resilience-alerts-header{display:flex;gap:12px;align-items:center;padding:18px 21px;background:#fafcfc;border-bottom:1px solid #e6ebed}
+.resilience-alerts-header>svg{color:#b27d34;flex-shrink:0}.resilience-alerts-header>div{flex:1;min-width:0}
+.resilience-alerts-header h3{font-size:14px;color:#213b4b;margin:0}.resilience-alerts-header p{font-size:11px;color:#758795;line-height:1.6;margin-top:4px}
+.resilience-alerts-header>strong{font-size:11px;background:#fff1d8;color:#976119;border-radius:30px;padding:6px 11px;white-space:nowrap}
+.resilience-alert-row{display:flex;align-items:flex-start;gap:12px;padding:16px 20px;border-bottom:1px solid #eff2f4}
+.resilience-alert-row:last-child{border-bottom:0}.resilience-alert-mark{width:31px;height:31px;flex-shrink:0;display:grid;place-items:center;border-radius:8px;background:#fff3de;color:#956b2a}
+.resilience-alert-critical .resilience-alert-mark{background:#ffede8;color:#a9443f}
+.resilience-alert-row>div{flex:1;min-width:0}.resilience-alert-row>div strong{font-size:12px;line-height:1.5;color:#354b59}
+.resilience-alert-row p{font-size:11px;line-height:1.7;color:#758694;margin-top:3px}
+.resilience-alert-row>span:last-child{text-transform:uppercase;font-size:9px;letter-spacing:.35px;font-weight:800;border-radius:30px;background:#fff3de;color:#956b2a;padding:5px 8px;white-space:nowrap}
+.resilience-alert-critical>span:last-child{background:#ffede8;color:#a9443f}
+@media(max-width:620px){.resilience-alert-row{padding:14px;gap:9px;flex-wrap:wrap}.resilience-alert-row>span:last-child{margin-left:38px}.resilience-alerts-header{padding:14px}}

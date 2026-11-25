@@ -83,6 +83,26 @@ class ResilienceMonitorTests(unittest.TestCase):
         with patch.object(monitor.shutil,"disk_usage",return_value=Usage(100,96,4)):
             self.assertEqual(monitor.disk_health()["state"],"critical")
 
+    def test_actionable_alert_queue_is_small_and_has_only_fixed_labels(self):
+        warnings = monitor.action_alerts(
+            {"state": "failed"}, {"state": "offline"},
+            {"state": "not_configured", "independent_recovery_certified": False},
+            {"state": "warning"}
+        )
+        self.assertEqual(len(warnings), 4)
+        self.assertEqual(
+            {item["code"] for item in warnings},
+            {"LOCAL_BACKUP_ATTENTION", "EVIDENCE_SCANNER_ATTENTION",
+             "OFFSITE_RECOVERY_NOT_CERTIFIED", "VPS_DISK_CAPACITY"}
+        )
+        self.assertTrue(all(set(item) == {"code","severity","title","action"}
+                            for item in warnings))
+        self.assertEqual(len(monitor.action_alerts(
+            {"state": "healthy"}, {"state": "healthy"},
+            {"state": "certified", "independent_recovery_certified": True},
+            {"state": "healthy"}
+        )), 0)
+
     def test_aggregate_does_not_hide_missing_offsite(self):
         with patch.object(monitor,"backup_health",return_value={"state":"healthy"}), patch.object(
             monitor,"scanner_health",return_value={"state":"healthy"}

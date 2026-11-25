@@ -12,6 +12,14 @@ cannot query the endpoint.
 API: `GET /api/v1/system/resilience/`. Server-side authorization is
 mandatory; simply hiding the menu would NOT protect this endpoint.
 
+The platform console also includes a bounded **Action required** queue of
+fixed, non-sensitive remediation notices: unhealthy local backups, unavailable
+ClamAV/virus definitions, capacity warnings and unverified independent offsite
+recovery. This queue is computed automatically from each health snapshot;
+it cannot acknowledge, dismiss or conceal an active infrastructure problem.
+It is **in-app status only**, not an SMS/email/push alert and not evidence that
+an operator was notified outside the portal.
+
 The response contains a sanitised allowlist of operational status keys:
 local encrypted backup freshness, malware scanner / signature freshness,
 offsite disaster-recovery state and VPS disk capacity. It **never** exposes
@@ -68,6 +76,27 @@ offsite preservation, key escrow and approvals; monitoring cannot enable it.
 
 These are scoped operational signals, not guarantees of disaster recovery
 compliance or immunity to malware.
+
+## Disk capacity audit and targeted housekeeping (2026-11-25)
+
+The shared VPS was at approximately 92% used during the audit, with other
+active projects and shared system logs contributing to the total. The iCommand360
+frontend build directory contained approximately **403 MB of regenerable Next.js
+webpack production build cache**. After confirming no frontend build was running
+and that the deployed build ID was present, only that cache was deleted.
+The live iCommand360 portal and API continued returning HTTP 200. Removing the
+cache does NOT delete the deployed `.next/server`, `.next/static` build,
+application source or its PostgreSQL environment.
+
+The webpack cache may regenerate whenever a future build is run. Do not delete
+it while a build is active. The shared VPS root/pnpm caches, journal,
+other application folders, database, incident evidence, legal holds and all
+encrypted backups were deliberately left unchanged.
+
+A storage warning cannot be declared resolved by deleting a few files if the
+host remains above the monitored **85% warning threshold**. The current
+remediation must be coordinated for the wider shared VPS with active projects,
+before substantial real-client evidence intake is approved.
 
 ## Administrator read-only verification
 

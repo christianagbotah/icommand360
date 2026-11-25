@@ -8,10 +8,11 @@ type Snapshot={state:State;hours_since_snapshot:number|null;verified_restore:boo
 type Scanner={state:State;signature_hours_old:number|null;self_test_hours_ago:number|null;self_test_passed:boolean;schedule_active:boolean};
 type Offsite={state:State;independent_recovery_certified:boolean};
 type Storage={state:State;used_percent:number|null;free_gb:number|null};
+type OperationalAlert={code:string;severity:"critical"|"warning";title:string;action:string};
 type Summary={
   generated_at:string;overall:"healthy"|"attention"|"critical";
   local_backup:Snapshot;malware_scanner:Scanner;offsite_backup:Offsite;
-  storage:Storage;real_client_evidence_uploads:"approval_required";
+  storage:Storage;real_client_evidence_uploads:"approval_required";alerts:OperationalAlert[];
 };
 const niceState=(value:State)=>value.replaceAll("_"," ").replace(/^./,x=>x.toUpperCase());
 const age=(value:number|null)=>value===null?"Not verified":value<1?"Less than 1 hour ago":`${value.toLocaleString("en-GH",{maximumFractionDigits:1})} hours ago`;
@@ -78,6 +79,17 @@ export default function ResilienceStudio(){
           <span>Latest monitor sample: {sampled} (Ghana time)</span></div>
         <span className="resilience-state">{state==="attention"?"Needs attention":niceState(state||"unknown")}</span>
       </div>
+      {summary.alerts.length>0&&<section className="resilience-alerts" aria-label="Required operator actions">
+        <div className="resilience-alerts-header"><AlertTriangle size={19}/>
+          <div><h3>Action required</h3><p>These outstanding checks need platform operator attention. They do not automatically change customer evidence controls.</p></div>
+          <strong>{summary.alerts.length} open</strong>
+        </div>
+        {summary.alerts.map(alert=><article key={alert.code} className={`resilience-alert-row resilience-alert-${alert.severity}`}>
+          <span className="resilience-alert-mark"><AlertTriangle size={16}/></span>
+          <div><strong>{alert.title}</strong><p>{alert.action}</p></div>
+          <span>{alert.severity}</span>
+        </article>)}
+      </section>}
       <div className="resilience-grid">
         <article className="resilience-card">
           <div className="resilience-card-heading"><Database size={22}/><span>Encrypted local backup</span>

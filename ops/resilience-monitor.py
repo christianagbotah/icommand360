@@ -199,6 +199,44 @@ def disk_health():
     return {"state": status, "used_percent": used, "free_gb": free_gb}
 
 
+def action_alerts(local, scanner, offsite, storage):
+    """Bounded non-sensitive alerts with fixed remediation wording.
+
+    All strings are trusted constants. Neither filesystem paths nor
+    tenant/customer metadata, credentials or systemd log lines are copied.
+    """
+    alerts = []
+    if local["state"] != "healthy":
+        alerts.append({
+            "code": "LOCAL_BACKUP_ATTENTION",
+            "severity": "critical",
+            "title": "Local backup requires verification",
+            "action": "Check the daily backup service result and complete a protected restore integrity test.",
+        })
+    if scanner["state"] != "healthy":
+        alerts.append({
+            "code": "EVIDENCE_SCANNER_ATTENTION",
+            "severity": "critical",
+            "title": "Malware scanning is not verified",
+            "action": "Keep evidence quarantined. Check the private scanner, signature freshness and in-memory self-test.",
+        })
+    if storage["state"] in ("warning", "critical", "unknown"):
+        alerts.append({
+            "code": "VPS_DISK_CAPACITY",
+            "severity": "critical" if storage["state"] == "critical" else "warning",
+            "title": "VPS capacity needs attention",
+            "action": "Review disk usage. Preserve encrypted backups, evidence, legal holds and other applications; remove only identified regenerable build caches.",
+        })
+    if offsite["state"] != "certified" or not offsite["independent_recovery_certified"]:
+        alerts.append({
+            "code": "OFFSITE_RECOVERY_NOT_CERTIFIED",
+            "severity": "warning",
+            "title": "Independent disaster recovery not certified",
+            "action": "Approve a separate off-VPS destination and escrow the key, then perform a full restore on another authorized machine.",
+        })
+    return alerts
+
+
 def collect(now=None):
     now = now or datetime.now(timezone.utc)
     local = backup_health(now)
@@ -222,6 +260,7 @@ def collect(now=None):
         "offsite_backup": offsite,
         "storage": storage,
         "real_client_evidence_uploads": "approval_required",
+        "alerts": action_alerts(local, scanner, offsite, storage),
     }
     return result
 

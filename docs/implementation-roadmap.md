@@ -387,3 +387,9 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Endpoint rejects missing/stale (>25m), symlinked, unsafe-permission or malformed reports; no-store caching, nested key allowlists and conditional dashboard polling.
 - [x] Live collector check: encrypted local backup and scanner healthy; offsite not configured; VPS disk space warning.
 - [ ] Out-of-band failure notifications need an approved recipient/channel, and independent off-VPS recovery is not yet configured; retain real-client evidence file intake gate OFF.
+
+## In-app resilience action queue and safe disk audit (2026-11-25)
+
+- [x] Added immutable generated, bounded platform-only actions for backup failures, malware-scanner faults, disk capacity pressure and missing independent offsite certification. Only signed-in platform superusers can view; API projects fixed fields and rejects unrecognized alert codes. No external notification is claimed.
+- [x] Removed ~403 MB regenerable iCommand360 Next.js webpack build cache after checking no build was active. The deployed build remained intact and portal and API returned HTTP 200. Shared VPS application folders, logs, DB, evidence, legal holds and encrypted backups were not deleted.
+- [ ] Shared VPS remains >85% full; coordinated cross-project capacity review and approved disaster recovery destination are still pending.

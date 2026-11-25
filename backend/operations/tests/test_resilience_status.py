@@ -70,6 +70,12 @@ class PlatformResilienceAccessTests(TestCase):
                 "state": "warning", "used_percent": 91, "free_gb": 28.8,
             },
             "real_client_evidence_uploads": "approval_required",
+            "alerts": [{
+                "code": "OFFSITE_RECOVERY_NOT_CERTIFIED",
+                "severity": "warning",
+                "title": "Independent disaster recovery not certified",
+                "action": "Perform a supervised independent-host restore.",
+            }],
         }
         self.write()
 
@@ -93,6 +99,7 @@ class PlatformResilienceAccessTests(TestCase):
         self.payload["local_backup"]["password"] = "never-expose-this"
         self.payload["offsite_backup"]["repository_url"] = "s3:https://private.invalid"
         self.payload["private_snapshot_id"] = "secret-id"
+        self.payload["alerts"][0]["password"] = "do-not-expose"
         self.write()
         response = self.api.get(ROUTE)
         self.assertEqual(response.status_code, 200, response.data)
@@ -102,7 +109,22 @@ class PlatformResilienceAccessTests(TestCase):
         self.assertNotIn("private.invalid", json.dumps(response.data))
         self.assertNotIn("private_snapshot_id", response.data)
         self.assertNotIn("repository_url", response.data["offsite_backup"])
+        self.assertNotIn("password", response.data["alerts"][0])
         self.assertEqual(response["Cache-Control"], "no-store, max-age=0")
+
+    def test_malformed_alerts_are_not_trusted_or_reflected(self):
+        self.api.force_authenticate(user=self.platform)
+        self.payload["alerts"] = [{"code": "invented_alert",
+                                  "severity": "warning", "title": "Bad",
+                                  "action": "Do nothing"}]
+        self.write()
+        self.assertEqual(self.api.get(ROUTE).status_code, 503)
+        self.payload["alerts"] = [{
+            "code": "VPS_DISK_CAPACITY", "severity": "critical", "title": "Too long",
+            "action": "x" * 500,
+        }]
+        self.write()
+        self.assertEqual(self.api.get(ROUTE).status_code, 503)
 
     def test_missing_stale_and_unsafe_summary_fail_closed(self):
         self.api.force_authenticate(user=self.platform)
