@@ -1,11 +1,12 @@
 """Head-office evidence legal holds and non-destructive retention-review scheduling."""
 from datetime import date, timedelta
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import ValidationError, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -14,6 +15,19 @@ from .control_room_evidence_views import _serial
 from .models import AuditEvent, IncidentEvidence
 
 HOLD_ROLES = {"admin", "executive"}
+
+
+def _future_review_date(raw):
+    if not isinstance(raw,str):
+        raise ValidationError({"review_on":"Provide a future review date in YYYY-MM-DD format."})
+    try:
+        value=date.fromisoformat(raw)
+    except ValueError:
+        raise ValidationError({"review_on":"Provide a valid YYYY-MM-DD date."})
+    today=timezone.localdate()
+    if value<=today or value>today+timedelta(days=3650):
+        raise ValidationError({"review_on":"Choose a future review date within 10 years."})
+    return value
 
 
 def _note(data):
@@ -29,9 +43,11 @@ def custody_action(request,evidence_id):
     if not isinstance(request.data,dict):
         raise ValidationError({"detail":"Submit a JSON custody action and review note."})
     action=request.data.get("action")
-    if action not in ("place_hold","release_hold","set_retention_review"):
-        raise ValidationError({"action":"Choose place_hold, release_hold, or set_retention_review."})
+    if action not in ("place_hold","release_hold","set_retention_review","record_retention_review"):
+        raise ValidationError({"action":"Choose place_hold, release_hold, set_retention_review or record_retention_review."})
     note=_note(request.data)
+    if not request.user.is_active:
+        raise PermissionDenied("An active Head Office account is required.")
     with transaction.atomic():
         # PostgreSQL cannot SELECT FOR UPDATE across nullable outer joins.
         # Do not join nullable reviewed_by/legal_hold_by relations here.
@@ -68,6 +84,27 @@ def custody_action(request,evidence_id):
                 return Response({"detail":"There is no active legal hold to release."},status=409)
             item.legal_hold=False
             fields=["legal_hold"]
+        elif action=="record_retention_review":
+            if item.retention_review_on is None and not item.legal_hold:
+                return Response({"detail":"Schedule a retention review or place a hold first."},status=409)
+            if item.submitted_by_id==request.user.pk:
+                return Response({"detail":"A separate Head Office reviewer must record the retention review."},status=403)
+            if item.retention_last_reviewed_at and timezone.localtime(
+                item.retention_last_reviewed_at
+            ).date()==timezone.localdate():
+                return Response({"detail":"This evidence was already reviewed today."},status=409)
+            new_date=_future_review_date(request.data.get("review_on"))
+            item.retention_last_reviewed_at=now
+            item.retention_last_reviewed_by=request.user
+            item.retention_last_review_note=note
+            item.retention_review_on=new_date
+            fields=[
+                "retention_last_reviewed_at","retention_last_reviewed_by",
+                "retention_last_review_note","retention_review_on",
+            ]
+            changes["new_review_on"]=new_date.isoformat()
+            changes["reviewed_at"]=now.isoformat()
+            changes["preserved_legal_hold"]=item.legal_hold
         else:
             raw=request.data.get("review_on")
             if raw is None:
@@ -75,17 +112,17 @@ def custody_action(request,evidence_id):
             else:
                 if not isinstance(raw,str):
                     raise ValidationError({"review_on":"Provide YYYY-MM-DD or null to clear."})
-                try:
-                    review_on=date.fromisoformat(raw)
-                except ValueError:
-                    raise ValidationError({"review_on":"Provide a valid YYYY-MM-DD."})
-                if review_on <= now.date() or review_on > now.date()+timedelta(days=3650):
-                    raise ValidationError({"review_on":"Choose a future review date within 10 years."})
+                review_on=_future_review_date(raw)
             if item.retention_review_on==review_on:
                 return Response({"detail":"The retention review date has not changed."},status=409)
             item.retention_review_on=review_on
             fields=["retention_review_on"]
             changes["new_review_on"]=review_on.isoformat() if review_on else None
+        if action=="record_retention_review":
+            try:
+                item.full_clean()
+            except DjangoValidationError as exc:
+                raise ValidationError({"evidence":exc.messages})
         item.save(update_fields=fields)
         AuditEvent.objects.create(
             actor=request.user,
@@ -95,7 +132,7 @@ def custody_action(request,evidence_id):
             resource_id=str(item.pk),
             changes=changes,
         )
-    return Response({"ok":True,"evidence":_serial(item),
+    return Response({"ok":True,"evidence":_serial(item,include_private_custody=True),
                      "notice":"Custody metadata updated. No evidence was deleted or released publicly."})
 
 
@@ -193,6 +230,8 @@ def retention_review_queue(request):
             "state": state,
             "legal_hold": item.legal_hold,
             "review_status": item.status,
+            "last_reviewed_at": item.retention_last_reviewed_at.isoformat()
+                if item.retention_last_reviewed_at else None,
         }
 
     response = Response({

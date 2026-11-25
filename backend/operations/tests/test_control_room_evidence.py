@@ -810,3 +810,155 @@ class IncidentEvidenceTests(TestCase):
         self.assertFalse(
             {x["id"] for x in first["results"]}&{x["id"] for x in second["results"]}
         )
+
+    def test_manual_retention_review_preserves_file_hold_and_audit_history(self):
+        from datetime import timedelta
+        original=self.submit_photo()
+        self.assertEqual(original.status_code,201,original.data)
+        evidence_id=original.data["evidence"]["id"]
+        item=IncidentEvidence.objects.get(pk=evidence_id)
+        original_file=Path(settings.IC_EVIDENCE_ROOT)/item.storage_key
+        old_due=timezone.localdate()-timedelta(days=2)
+        next_due=timezone.localdate()+timedelta(days=180)
+        IncidentEvidence.objects.filter(pk=evidence_id).update(
+            legal_hold=True,legal_hold_by=self.reviewer,
+            legal_hold_at=timezone.now(),
+            legal_hold_reason="Preserve original evidence during the legal hold.",
+            retention_review_on=old_due,
+        )
+        self.api.force_authenticate(user=self.reviewer)
+        url=f"/api/v1/control-room/evidence/{evidence_id}/custody/"
+        res=self.api.post(url,{
+            "action":"record_retention_review","review_on":next_due.isoformat(),
+            "note":"Inspected custody metadata and retained evidence under the active legal hold."
+        },format="json")
+        self.assertEqual(res.status_code,200,res.data)
+        self.assertEqual(res.data["evidence"]["retention_review_on"],next_due.isoformat())
+        self.assertEqual(res.data["evidence"]["retention_last_reviewed_by"],self.reviewer.username)
+        self.assertEqual(res.data["evidence"]["retention_last_review_note"],
+            "Inspected custody metadata and retained evidence under the active legal hold.")
+        self.assertTrue(res.data["evidence"]["retention_last_reviewed_at"])
+        self.assertTrue(res.data["evidence"]["legal_hold"])
+        self.assertIn("Inspected custody metadata",res.data["evidence"]["retention_last_review_note"])
+        self.api.force_authenticate(user=self.manager)
+        branch_view=self.api.get(self.path)
+        self.assertEqual(branch_view.status_code,200,branch_view.data)
+        self.assertEqual(branch_view.data["results"][0]["retention_last_review_note"],"")
+        self.assertEqual(branch_view.data["results"][0]["legal_hold_reason"],"")
+        self.assertTrue(branch_view.data["results"][0]["legal_hold"])
+        self.api.force_authenticate(user=self.reviewer)
+        hq_view=self.api.get(self.path)
+        self.assertEqual(hq_view.status_code,200,hq_view.data)
+        self.assertIn("Inspected custody metadata",hq_view.data["results"][0]["retention_last_review_note"])
+        item.refresh_from_db()
+        self.assertTrue(item.legal_hold)
+        self.assertEqual(item.legal_hold_reason,"Preserve original evidence during the legal hold.")
+        self.assertTrue(original_file.is_file())
+        self.assertEqual(original_file.read_bytes(),PNG)
+        audit=AuditEvent.objects.get(
+            action="control_room_evidence_custody",resource_id=str(evidence_id)
+        )
+        self.assertEqual(audit.changes["action"],"record_retention_review")
+        self.assertFalse(audit.changes["automatic_deletion"])
+        self.assertTrue(audit.changes["preserved_legal_hold"])
+        self.assertEqual(audit.changes["previous"]["retention_review_on"],old_due.isoformat())
+        self.assertEqual(audit.changes["new_review_on"],next_due.isoformat())
+        duplicate=self.api.post(url,{
+            "action":"record_retention_review",
+            "review_on":(next_due+timedelta(days=1)).isoformat(),
+            "note":"A second review on the same day should never replace this decision."
+        },format="json")
+        self.assertEqual(duplicate.status_code,409)
+        self.assertEqual(AuditEvent.objects.filter(
+            action="control_room_evidence_custody",resource_id=str(evidence_id)
+        ).count(),1)
+        listing=self.api.get(
+            f"/api/v1/control-room/evidence/retention-reviews/?organisation={self.org.pk}&view=all"
+        )
+        self.assertEqual(listing.status_code,200,listing.data)
+        self.assertEqual(listing.data["results"][0]["last_reviewed_at"],
+                         res.data["evidence"]["retention_last_reviewed_at"])
+        self.assertNotIn("retention_last_review_note",listing.data["results"][0])
+        self.assertNotIn("Inspected custody metadata",str(listing.data))
+
+    def test_manual_retention_review_enforces_required_date_and_role_permissions(self):
+        from datetime import timedelta
+        evidence=self.submit_cctv()
+        evidence_id=evidence.data["evidence"]["id"]
+        url=f"/api/v1/control-room/evidence/{evidence_id}/custody/"
+        payload={
+            "action":"record_retention_review",
+            "note":"Retain the original reference and set the next custody review.",
+            "review_on":(timezone.localdate()+timedelta(days=45)).isoformat(),
+        }
+        for account in (self.manager,self.guard,self.sibling,self.foreign):
+            self.api.force_authenticate(user=account)
+            self.assertEqual(self.api.post(url,payload,format="json").status_code,404)
+        self.api.force_authenticate(user=self.reviewer)
+        self.assertEqual(self.api.post(url,payload,format="json").status_code,409)
+        IncidentEvidence.objects.filter(pk=evidence_id).update(
+            retention_review_on=timezone.localdate()
+        )
+        for invalid in (None,"2020-01-01","not-a-date",
+                        (timezone.localdate()+timedelta(days=3651)).isoformat()):
+            res=self.api.post(url,{**payload,"review_on":invalid},format="json")
+            self.assertEqual(res.status_code,400,res.data)
+        self.assertEqual(self.api.post(url,{
+            **payload,"note":"too short",
+        },format="json").status_code,400)
+        self.reviewer.is_active=False
+        self.reviewer.save(update_fields=["is_active"])
+        self.assertEqual(self.api.post(url,payload,format="json").status_code,403)
+        self.reviewer.is_active=True
+        self.reviewer.save(update_fields=["is_active"])
+        AccessGrant.objects.filter(user=self.reviewer).delete()
+        self.assertEqual(self.api.post(url,payload,format="json").status_code,404)
+        item=IncidentEvidence.objects.get(pk=evidence_id)
+        self.assertIsNone(item.retention_last_reviewed_at)
+        self.assertIsNone(item.retention_last_reviewed_by)
+        self.assertFalse(AuditEvent.objects.filter(
+            action="control_room_evidence_custody",resource_id=str(evidence_id)
+        ).exists())
+
+    def test_custody_review_requires_an_independent_head_office_reviewer(self):
+        from datetime import timedelta
+        self.api.force_authenticate(user=self.reviewer)
+        reference=self.submit_cctv()
+        self.assertEqual(reference.status_code,201,reference.data)
+        id_=reference.data["evidence"]["id"]
+        IncidentEvidence.objects.filter(pk=id_).update(retention_review_on=timezone.localdate())
+        payload={
+            "action":"record_retention_review",
+            "review_on":(timezone.localdate()+timedelta(days=90)).isoformat(),
+            "note":"Independent Head Office custodian inspected the reference and preserved it.",
+        }
+        endpoint=f"/api/v1/control-room/evidence/{id_}/custody/"
+        self.assertEqual(self.api.post(endpoint,payload,format="json").status_code,403)
+        second=get_user_model().objects.create_user("another-hq-retention-reviewer",password="testing-only")
+        AccessGrant.objects.create(user=second,organisation=self.org,role="admin")
+        self.api.force_authenticate(user=second)
+        self.assertEqual(self.api.post(endpoint,payload,format="json").status_code,200)
+        self.assertEqual(IncidentEvidence.objects.get(pk=id_).retention_last_reviewed_by_id,second.pk)
+
+    def test_manual_retention_review_failure_rolls_back_date_and_actor(self):
+        from datetime import timedelta
+        reference=self.submit_cctv()
+        id_=reference.data["evidence"]["id"]
+        prior=timezone.localdate()-timedelta(days=1)
+        IncidentEvidence.objects.filter(pk=id_).update(retention_review_on=prior)
+        self.api.force_authenticate(user=self.reviewer)
+        action={
+            "action":"record_retention_review",
+            "review_on":(timezone.localdate()+timedelta(days=60)).isoformat(),
+            "note":"Review has to be atomic with its independently preserved audit record.",
+        }
+        with patch("operations.control_room_evidence_custody_views.AuditEvent.objects.create",
+                   side_effect=RuntimeError("synthetic audit failure")):
+            with self.assertRaises(RuntimeError):
+                self.api.post(f"/api/v1/control-room/evidence/{id_}/custody/",
+                              action,format="json")
+        row=IncidentEvidence.objects.get(pk=id_)
+        self.assertEqual(row.retention_review_on,prior)
+        self.assertIsNone(row.retention_last_reviewed_at)
+        self.assertIsNone(row.retention_last_reviewed_by_id)
+        self.assertEqual(row.retention_last_review_note,"")

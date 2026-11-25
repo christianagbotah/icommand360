@@ -19,6 +19,8 @@ type EvidenceRecord={
   scan_checked_at:string|null;
   legal_hold:boolean;legal_hold_at:string|null;legal_hold_by:string|null;
   legal_hold_reason:string;retention_review_on:string|null;
+  retention_last_reviewed_at:string|null;retention_last_reviewed_by:string|null;
+  retention_last_review_note:string;
 };
 type EvidenceResponse={results:EvidenceRecord[];limit:number;notice:string};
 const root="/api/v1/control-room/";
@@ -60,7 +62,7 @@ export default function ControlRoomEvidence({caseId,orgId,onCustodyChanged}:{
   const [username,setUsername]=useState("");
   const [canManageCustody,setCanManageCustody]=useState(false);
   const [custodyId,setCustodyId]=useState<number|null>(null);
-  const [custodyAction,setCustodyAction]=useState<"place_hold"|"release_hold"|"set_retention_review">("place_hold");
+  const [custodyAction,setCustodyAction]=useState<"place_hold"|"release_hold"|"set_retention_review"|"record_retention_review">("place_hold");
   const [custodyNote,setCustodyNote]=useState("");
   const [custodyDate,setCustodyDate]=useState("");
   const [custodyBusy,setCustodyBusy]=useState(false);
@@ -180,10 +182,16 @@ export default function ControlRoomEvidence({caseId,orgId,onCustodyChanged}:{
     try{
       const data:Record<string,unknown>={action:custodyAction,note:custodyNote.trim()};
       if(custodyAction==="set_retention_review")data.review_on=custodyDate||null;
+      if(custodyAction==="record_retention_review"){
+        if(!custodyDate)throw new Error("Choose a future date for the next review.");
+        data.review_on=custodyDate;
+      }
       await fetchEvidence(root+`evidence/${custodyId}/custody/`,{
         method:"POST",body:JSON.stringify(data)
       });
-      setMessage("Head Office custody action saved and audited. No evidence was deleted.");
+      setMessage(custodyAction==="record_retention_review"?
+        "Manual custody review recorded and next review scheduled. All evidence and legal holds are preserved.":
+        "Head Office custody action saved and audited. No evidence was deleted.");
       setCustodyId(null);setCustodyNote("");setCustodyDate("");
       await load(true);
       onCustodyChanged?.();
@@ -304,6 +312,13 @@ export default function ControlRoomEvidence({caseId,orgId,onCustodyChanged}:{
           {item.legal_hold&&<span><FileLock2 size={14}/> Legal hold by {item.legal_hold_by} since {date(item.legal_hold_at)}</span>}
           {item.retention_review_on&&<span>Retention review due {item.retention_review_on} (no automatic deletion)</span>}
         </div>}
+        {item.retention_last_reviewed_at&&<div className="cr-evidence-review-result">
+          <ClipboardCheck size={15}/>
+          <div><strong>Last manual custody review · {item.retention_last_reviewed_by} · {date(item.retention_last_reviewed_at)}</strong>
+            {item.retention_last_review_note&&<p>{item.retention_last_review_note}</p>}
+            <small>Retention review only: no disposal authorization or alteration of a legal hold.</small>
+          </div>
+        </div>}
         {canManageCustody&&<button type="button" className="cr-evidence-custody-toggle"
           disabled={custodyBusy}
           onClick={()=>{
@@ -315,23 +330,42 @@ export default function ControlRoomEvidence({caseId,orgId,onCustodyChanged}:{
         </button>}
         {custodyId===item.id&&canManageCustody&&<form className="cr-evidence-review-form" onSubmit={event=>void custody(event)}>
           <label>Custody action
-            <select value={custodyAction} onChange={event=>setCustodyAction(event.target.value as "place_hold"|"release_hold"|"set_retention_review")}>
+            <select value={custodyAction} onChange={event=>{
+              const next=event.target.value as typeof custodyAction;
+              setCustodyAction(next);
+              setCustodyDate(next==="record_retention_review"?"":item.retention_review_on||"");
+            }}>
               {!item.legal_hold&&<option value="place_hold">Place legal hold</option>}
               {item.legal_hold&&<option value="release_hold">Release active legal hold</option>}
               <option value="set_retention_review">Set / clear retention review date</option>
+              {(item.retention_review_on||item.legal_hold)&&item.submitted_by!==username&&
+                <option value="record_retention_review">Record completed manual review (retain evidence)</option>}
             </select>
           </label>
-          {custodyAction==="set_retention_review"&&<label>Future review date (blank clears the reminder only)
-            <input type="date" value={custodyDate} onChange={event=>setCustodyDate(event.target.value)}/>
-          </label>}
+          {(custodyAction==="set_retention_review"||custodyAction==="record_retention_review")&&
+            <label>{custodyAction==="record_retention_review"?
+              "Required: next future review date (evidence is retained)":
+              "Future review date (blank clears the reminder only)"}
+              <input type="date" required={custodyAction==="record_retention_review"}
+                value={custodyDate} onChange={event=>setCustodyDate(event.target.value)}/>
+            </label>}
+          {custodyAction==="record_retention_review"&&
+            <p className="cr-evidence-manual-review-help">
+              This records an independent Head Office custody review only. It does not verify the file,
+              authorize deletion, release a legal hold or certify legal compliance.
+            </p>}
           <label>Recorded Head Office reason
             <textarea rows={3} required minLength={10} maxLength={1000}
               value={custodyNote} onChange={event=>setCustodyNote(event.target.value)}
-              placeholder="Explain the hold, release or retention-review change"/>
+              placeholder={custodyAction==="record_retention_review"?
+                "Document the inspection and why the evidence must remain preserved":
+                "Explain the hold, release or retention-review change"}/>
           </label>
           <div><button type="button" disabled={custodyBusy} onClick={()=>setCustodyId(null)}>Cancel</button>
-            <button type="submit" disabled={custodyBusy||custodyNote.trim().length<10}>
-              {custodyBusy?"Recording…":"Confirm custody update"}
+            <button type="submit" disabled={custodyBusy||custodyNote.trim().length<10||
+              (custodyAction==="record_retention_review"&&!custodyDate)}>
+              {custodyBusy?"Recording…":custodyAction==="record_retention_review"?
+                "Record review and retain evidence":"Confirm custody update"}
             </button></div>
         </form>}
         {item.reviewed_at&&<div className="cr-evidence-review-result">

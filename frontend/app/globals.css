@@ -648,3 +648,4 @@
 .cr-retention-list{scrollbar-width:thin;scrollbar-color:var(--brand-accent,var(--teal)) transparent}
 .cr-retention-list::-webkit-scrollbar{width:5px}
 .cr-retention-list::-webkit-scrollbar-thumb{background:var(--brand-accent,var(--teal));border-radius:10px}
+.cr-evidence-manual-review-help{padding:11px;background:#f0f8f5;border:1px solid #d8e7df;border-radius:8px;color:#547b70;font-size:11px;line-height:1.6}

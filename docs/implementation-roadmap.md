@@ -400,3 +400,11 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Authorized Head Office staff can open an existing incident evidence panel and update custody through the existing audited actions. Successful changes refresh the review queue immediately.
 - [x] Added integration tests for date boundaries, legal-hold visibility, tenant and branch isolation, invalid inputs, paging, non-disclosure and lack of mutation.
 - [ ] Contractual retention policies, independently authorized disposal, external notifications and forensic certification require future separate approvals. The queue never deletes or automatically releases evidence.
+
+## Independently audited manual retention review completion (2026-11-25)
+
+- [x] Head Office can record a manual retention review, its responsible reviewer and reason, and a mandatory future follow-up review date.
+- [x] The reviewer must be separate from the original evidence submitter. A repeated same-day manual review is blocked. Active Head Office permissions, company isolation and database row locking are enforced.
+- [x] The evidence review operation and append-only AuditEvent are atomic. Any active legal hold, file bytes and original content verification state are preserved.
+- [x] The incident evidence interface displays private last-review provenance; the company-wide review inbox displays only its timestamp and never private review notes.
+- [ ] This is not approval to destroy evidence, lift holds or certify legal retention. External legal disposition, secure storage and independent disaster recovery remain separate work.

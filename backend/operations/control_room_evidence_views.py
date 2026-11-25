@@ -16,7 +16,7 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .branch_access import management_scopes
+from .branch_access import management_scopes, corporate_orgs
 from .control_room_evidence_scan import scan_stream
 from .control_room_evidence_storage import (
     remove_staged_evidence, store_evidence, verified_open,
@@ -43,7 +43,7 @@ def _case(user, case_id):
     return case
 
 
-def _serial(item):
+def _serial(item, *, include_private_custody=False):
     case=item.case
     return {
         "id":item.pk, "case_id":case.pk,
@@ -62,8 +62,13 @@ def _serial(item):
         "legal_hold":item.legal_hold,
         "legal_hold_at":item.legal_hold_at.isoformat() if item.legal_hold_at else None,
         "legal_hold_by":item.legal_hold_by.get_username() if item.legal_hold_by_id else None,
-        "legal_hold_reason":item.legal_hold_reason if item.legal_hold else "",
+        "legal_hold_reason":item.legal_hold_reason if item.legal_hold and include_private_custody else "",
         "retention_review_on":item.retention_review_on.isoformat() if item.retention_review_on else None,
+        "retention_last_reviewed_at":item.retention_last_reviewed_at.isoformat()
+            if item.retention_last_reviewed_at else None,
+        "retention_last_reviewed_by":item.retention_last_reviewed_by.get_username()
+            if item.retention_last_reviewed_by_id else None,
+        "retention_last_review_note":item.retention_last_review_note if include_private_custody else "",
         "submitted_by":item.submitted_by.get_username(),
         "submitted_at":item.submitted_at.isoformat(),
         "status":item.status,
@@ -103,10 +108,15 @@ def case_evidence(request,case_id):
         return Response({"detail":"Control-room case not found."},status=404)
     if request.method=="GET":
         items=IncidentEvidence.objects.filter(case=case).select_related(
-            "case","case__incident","submitted_by","reviewed_by"
+            "case","case__incident","submitted_by","reviewed_by",
+            "retention_last_reviewed_by","legal_hold_by",
         ).order_by("-submitted_at","-pk")[:100]
+        can_read_private_custody = case.incident.organisation_id in corporate_orgs(
+            request.user, {"admin","executive"}
+        )
         return Response({
-            "results":[_serial(item) for item in items],
+            "results":[_serial(item,include_private_custody=can_read_private_custody)
+                       for item in items],
             "limit":100,
             "notice":"Private evidence is accessible only through authorized requests. No CCTV recorder connection is made.",
         })

@@ -54,3 +54,32 @@ offsite recovery, encryption-key escrow and legal security-release checks.
 This queue neither establishes a retention policy nor guarantees proof of
 notification, forensic immutability or physical CCTV availability. No automatic
 SMS, email, app push or disposal is implemented.
+
+## Manual review completion (November 25, 2026)
+
+An authorized, active company-level Head Office admin/executive can record a
+completed **manual custody review** from a scheduled review or active legal
+hold. The new action is `record_retention_review` on the existing audited
+`POST /api/v1/control-room/evidence/{id}/custody/` endpoint. This action is
+separate from the original incident evidence's independent content-verification
+status. The person recording the manual retention review must not be the
+original evidence submitter.
+
+The request must contain a justification of 10–1000 characters (`note`) and
+`review_on` as a future calendar date, within 10 years. The original scheduled
+review date is recorded in the audit history; the new review date replaces it.
+The evidence record stores the last manual custodian, time and explanatory
+note. Multiple manual completions on the same calendar day are rejected.
+
+This transaction **does not release an active legal hold, change the original
+content-verification decision, delete any bytes, alter a checksum, attest that
+CCTV video was fetched or authorize disposal**. It creates a separate audit
+event in the same database transaction as the schedule update; if the audit
+write fails, the entire review update rolls back. The summary queue shows only
+the previous review timestamp, never the private note. Authorized case details
+may display the Head Office note.
+
+A manual review is an operational record of inspection and rescheduling, **not**
+a legal retention certification or evidence disposal approval. Independent
+contractual retention/disposal authorizations, encrypted off-VPS recovery and
+other existing production release gates remain unchanged.

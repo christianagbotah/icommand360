@@ -10,7 +10,7 @@ type Entry={
   kind:"photo"|"document"|"cctv_reference";review_on:string|null;
   days_until_review:number|null;
   state:"overdue"|"due_today"|"upcoming"|"scheduled"|"hold_without_date";
-  legal_hold:boolean;review_status:"pending"|"verified"|"rejected";
+  legal_hold:boolean;review_status:"pending"|"verified"|"rejected";last_reviewed_at:string|null;
 };
 type Queue={
   as_of:string;view:View;page:number;limit:number;total:number;next_page:number|null;
@@ -115,7 +115,8 @@ export default function RetentionReviewQueue({orgId,branchId}:{
             <div>
               <strong>{item.title}</strong>
               <p>{item.reference} · {item.branch_name} · {item.kind.replaceAll("_"," ")}</p>
-              <small>Review {readableDay(item.review_on)} · {item.review_status.replaceAll("_"," ")}</small>
+              <small>Next review {readableDay(item.review_on)} · {item.review_status.replaceAll("_"," ")}</small>
+              {item.last_reviewed_at&&<small>Previous custody review {new Date(item.last_reviewed_at).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"})}</small>}
             </div>
             <div className="cr-retention-states">
               {item.legal_hold&&<span className="held"><FileLock2 size={13}/> Legal hold</span>}

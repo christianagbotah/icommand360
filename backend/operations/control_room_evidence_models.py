@@ -67,6 +67,12 @@ class IncidentEvidence(models.Model):
     legal_hold_at = models.DateTimeField(null=True, blank=True)
     legal_hold_reason = models.CharField(max_length=1000, blank=True)
     retention_review_on = models.DateField(null=True, blank=True)
+    retention_last_reviewed_at = models.DateTimeField(null=True, blank=True)
+    retention_last_reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="completed_incident_evidence_retention_reviews",
+    )
+    retention_last_review_note = models.CharField(max_length=1000, blank=True)
 
     class Meta:
         ordering = ("-submitted_at", "-pk")
@@ -98,6 +104,13 @@ class IncidentEvidence(models.Model):
             or len(self.legal_hold_reason.strip()) < 10
         ):
             raise ValidationError("A legal hold requires an authorized owner, time and reason.")
+        if (self.retention_last_reviewed_at is not None
+            or self.retention_last_reviewed_by_id is not None
+            or self.retention_last_review_note):
+            if (self.retention_last_reviewed_at is None
+                or self.retention_last_reviewed_by_id is None
+                or len(self.retention_last_review_note.strip()) < 10):
+                raise ValidationError("A manual custody review needs an authorized reviewer, timestamp and reason.")
         if self.status != self.Status.PENDING and (
             not self.reviewed_by_id or not self.reviewed_at or len(self.review_note.strip()) < 10
         ):
