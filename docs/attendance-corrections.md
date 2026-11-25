@@ -129,3 +129,37 @@ shift exception watchlist ahead of the independent correction-review queue.
 - No scheduled alerts, SMS, supervisor decisions, attendance changes, payroll
   adjustments, geofencing or GPS verification are implied. A supervisor must
   independently corroborate original duty and site evidence.
+
+## Read-only branch and security post duty coverage report
+
+The Attendance corrections page now starts with a read-only operational
+coverage report. GET /api/v1/attendance/report/?window=7d|30d&organisation=&branch=&site=&site_limit=25&site_offset=0
+returns an exhaustive, mutually exclusive classification of shift
+assignments whose scheduled start is within the selected trailing period
+and not in the future. Each assignment counts exactly once:
+
+- completed: both check-in and check-out are recorded for a present/late duty.
+- checked_in: a check-in exists and checkout is not yet overdue.
+- awaiting_check_in: the duty is scheduled and the scheduled end has not
+  passed; this does not certify staff absence.
+- ended_unconfirmed: scheduled duty ended without a check-in record.
+- overdue_check_out: recorded check-in has no checkout more than twelve
+  hours beyond the scheduled end.
+- recorded_absent: the recorded status is absent without timestamps,
+  not independently verified physical absence.
+- requires_review: inconsistent combinations of stored attendance and
+  timestamps that must not be silently interpreted as genuine attendance.
+
+needs_followup sums only ended unconfirmed, overdue checkout and
+inconsistent cases; its count is not a disciplinary or payroll conclusion.
+Reports include exact management-scoped totals, a bounded branch comparison
+(first 50 with explicit truncation flag), and a paginated site comparison
+(default 25, maximum 50, offset <= 10000). No raw client evidence files,
+CCTV, GPS traces, passwords, employee contact details or private source
+records are returned. Access requires a current company/branch management
+grant. All queries use the same scope as the existing attendance watchlist,
+and no database or source attendance records are modified.
+
+Production disclaimer: recorded timestamps are self-attested unless
+independently verified. Do not claim this is a verified on-post staffing
+ratio or use its counts alone to calculate wages, misconduct or SLA penalties.

@@ -700,3 +700,23 @@
 .attendance-watchlist-controls select{width:min(100%,250px);padding:10px;border:1px solid var(--border,#c8d0da);border-radius:8px;background:var(--surface,#fff);color:inherit}
 .attendance-watchlist .attendance-corrections-case{gap:8px}
 @media(max-width:640px){.attendance-watchlist .attendance-corrections-summary{grid-template-columns:1fr}}
+
+/* iCommand360 attendance data-quality reporting, no physical-presence claim. */
+.attendance-report{display:grid;gap:16px;padding-bottom:20px;margin-bottom:24px;border-bottom:1px solid var(--border,#c8d0da)}
+.attendance-report-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px}
+.attendance-report-summary>div{display:grid;align-content:start;gap:5px;min-width:0;border:1px solid var(--border,#c8d0da);border-radius:12px;padding:14px;background:var(--surface,#fff)}
+.attendance-report-summary strong{font-size:1.4rem;font-weight:750;font-variant-numeric:tabular-nums}
+.attendance-report-summary span{font-weight:650;font-size:.92rem}
+.attendance-report-summary small{line-height:1.4;font-size:.78rem;opacity:.77}
+.attendance-report-followup{display:flex;align-items:center;flex-wrap:wrap;gap:7px;border:1px solid #b88631;padding:12px;border-radius:10px;line-height:1.45}
+.attendance-report-followup svg{flex:none}
+.attendance-report-table-wrap{display:grid;gap:10px}
+.attendance-report-table-wrap h4{margin:2px 0}
+.attendance-report-table-scroller{max-width:100%;overflow-x:auto;scrollbar-width:thin}
+.attendance-report-table{border-collapse:collapse;width:100%;font-size:.88rem;min-width:720px}
+.attendance-report-table th,.attendance-report-table td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--border,#c8d0da)}
+.attendance-report-table thead th{font-size:.8rem;font-weight:700}
+.attendance-report-table tbody th small{display:block;font-size:.75rem;opacity:.75}
+.attendance-report-table td{font-variant-numeric:tabular-nums}
+@media(max-width:840px){.attendance-report-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:390px){.attendance-report-summary{grid-template-columns:minmax(0,1fr)}}
