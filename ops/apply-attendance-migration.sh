@@ -55,7 +55,7 @@ import django
 django.setup()
 from django.db import connection, migrations
 from django.db.migrations.recorder import MigrationRecorder
-from django.db.migrations.loader import MigrationLoader
+from django.db.migrations.executor import MigrationExecutor
 from django.conf import settings
 from pathlib import Path
 mig=importlib.import_module("operations.migrations.0031_attendancecorrection")
@@ -65,12 +65,13 @@ assert type(operations[1]) is migrations.AddConstraint
 assert operations[0].name=="AttendanceCorrection" and operations[1].model_name=="attendancecorrection"
 assert settings.IC_EVIDENCE_ROOT == Path("/home/lightworld/webapps/cedar-command360/backend/private-evidence").resolve()
 assert not settings.IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS
-loader=MigrationLoader(connection)
+executor=MigrationExecutor(connection)
+loader=executor.loader
 applied=MigrationRecorder(connection).applied_migrations()
 assert ("operations","0030_incidentevidence_retention_last_review_note_and_more") in applied, "Baseline migration 0030 not applied"
 node=("operations","0031_attendancecorrection")
 assert node in loader.graph.nodes
-plan=loader.migration_plan((node,))
+plan=executor.migration_plan([node])
 unexpected=[(m.app_label,m.name) for m,backwards in plan if (m.app_label,m.name)!=node or backwards]
 assert not unexpected, "Migration graph contains unrelated/unexpected operations"
 already=node in applied

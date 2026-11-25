@@ -25,6 +25,12 @@ class AttendanceMigrationGuardTests(unittest.TestCase):
         self.assertNotIn('manage.py flush',self.migrate)
         self.assertNotIn('migrate operations zero',self.migrate)
 
+    def test_migration_plan_uses_supported_django_executor(self):
+        self.assertIn("from django.db.migrations.executor import MigrationExecutor", self.migrate)
+        self.assertIn("executor=MigrationExecutor(connection)", self.migrate)
+        self.assertIn("plan=executor.migration_plan([node])", self.migrate)
+        self.assertNotIn("loader.migration_plan(", self.migrate)
+
     def test_existing_customer_data_and_services_preserved(self):
         self.assertIn("lightworld-deploy/heavy-deploy.lock",self.migrate)
         self.assertIn("IC_EVIDENCE_ROOT=/home/lightworld/webapps/cedar-command360/backend/private-evidence",self.migrate)
