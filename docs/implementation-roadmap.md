@@ -372,3 +372,10 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [x] Synthetic separate-password repository copy, encrypted download, restore and checksum comparison passed without transferring customer evidence or creating permanent redundant directories.
 - [x] Protected root-owned offsite code and systemd service/timer installed; 9 pure safety tests passed. The offsite timer is deliberately DISABLED.
 - [ ] A real approved independent storage destination, distinct offsite encryption password + independently held recovery-key escrow, and a separate-machine restore drill are still REQUIRED before offsite disaster recovery may be claimed. No evidence has been sent off-VPS.
+
+## Independent-machine backup recovery validation kit (2026-11-25)
+
+- [x] Added a portable, read-only Linux recovery drill script and runbook for an explicitly selected remote restic snapshot. It requires root-owned scratch and password files, pinned SFTP key material and approved TLS-only remote providers.
+- [x] The drill rejects the originating backup hostname and local file repositories, verifies exact vault staging paths, decrypts into 0700 scratch, validates the full PostgreSQL dump by streaming through pg_restore to /dev/null, verifies every attachment SHA-256, and removes plaintext afterward.
+- [x] 10 independent-drill safety tests passed; 9 previous offsite-copy tests passed. A read-only local test against the existing encrypted DEMO snapshot restored and verified 2 files, fully streamed the database archive and left no plaintext. A deliberately tampered restored demo attachment was rejected and cleaned without modifying originals.
+- [ ] Separate-machine testing has NOT happened. Offsite remote destination, independent escrow and legally approved custody/retention are still required before real-client evidence intake or DR certification.

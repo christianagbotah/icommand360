@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -18,8 +19,11 @@ def digest(path):
 
 
 def check_db(path):
+    pg_restore = shutil.which("pg_restore")
+    if not pg_restore:
+        raise ValueError("PostgreSQL archive verification tools are unavailable")
     result = subprocess.run(
-        ["/usr/bin/pg_restore", "--list", str(path)],
+        [pg_restore, "--list", str(path)],
         capture_output=True, text=True, timeout=90, check=False,
     )
     if result.returncode != 0 or "operations_incidentevidence" not in result.stdout:

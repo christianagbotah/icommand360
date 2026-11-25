@@ -104,12 +104,16 @@ escrow attestation or incorrect password is a FAIL, not a success.
 The offsite copy is intentionally bandwidth-limited to 2 MiB/s and does
 not delete, prune or rotate legal-hold evidence.
 
-7. **Independent-host recovery drill:** On a DIFFERENT authorized computer,
+7. **Independent-host recovery drill:** Use the read-only independent
+   recovery verifier and detailed separate-host procedure in
+   `docs/independent-host-recovery-drill.md`. On a DIFFERENT authorized computer,
    obtain credentials and the separately escrowed key through the
    organization's approved channels; restore the selected encrypted
-   snapshot; verify the database dump with `pg_restore --list`, each
-   attachment's size/SHA-256 against the encrypted manifest, tenant and
-   branch separation, and legal-hold metadata. Document the result and
+   snapshot; verify the PostgreSQL table of contents, fully stream the
+   database archive to `/dev/null`, and compare every attachment's
+   size/SHA-256 with the encrypted manifest. On a separately approved
+   isolated staging app and database, test tenant/branch isolation and
+   legal-hold metadata. Document the result and
    approved operator sign-off. This step CANNOT be proven by restoring
    on the original VPS, even from remote storage.
 8. Only after the above pass, enable the daily timer:

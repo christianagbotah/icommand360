@@ -97,6 +97,12 @@ separate branch/tenant reconciliation and recovery drill.
   repository pruning. Retention policy and legal approval are needed before
   any future snapshot-retention job is considered.
 
+For the full read-only recovery exercise on a separate authorized Linux
+computer, see `docs/independent-host-recovery-drill.md`.
+The new tooling validates a complete PostgreSQL archive stream and all
+attachment hashes but intentionally does NOT initialize or overwrite a
+production database.
+
 ## Outstanding production release gates
 
 1. Keep the deployed ClamAV scanner and current signature database healthy;
