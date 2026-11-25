@@ -83,3 +83,11 @@ A manual review is an operational record of inspection and rescheduling, **not**
 a legal retention certification or evidence disposal approval. Independent
 contractual retention/disposal authorizations, encrypted off-VPS recovery and
 other existing production release gates remain unchanged.
+
+### Deployment-order backup safeguard
+
+The evidence inventory deliberately defers the three new nullable manual-review
+columns so encrypted pre-migration snapshots can be created and verified while
+the old production schema is still active. This preserves the fail-closed
+file-integrity checks (original bytes, checksum, private path and custody
+ownership) without requiring schema migration before a safety snapshot.

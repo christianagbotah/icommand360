@@ -28,7 +28,13 @@ def inventory():
     expected = set()
     seen = set()
     total_bytes = 0
-    rows = IncidentEvidence.objects.select_related("case", "case__incident").order_by("pk")
+    # A deploy may add nullable custody-review columns before migrations run.
+    # The protected pre-migration backup must still work: only load existing
+    # content-integrity and custody fields, never the new review metadata.
+    rows = (IncidentEvidence.objects.select_related("case", "case__incident")
+            .defer("retention_last_reviewed_at", "retention_last_reviewed_by",
+                   "retention_last_review_note")
+            .order_by("pk"))
     for item in rows.iterator(chunk_size=100):
         if not item.storage_key:
             if item.kind != IncidentEvidence.Kind.CCTV_REFERENCE:
