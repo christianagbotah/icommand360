@@ -138,3 +138,20 @@ their new independent restore drills have passed. The encrypted backup
 script currently runs a read-only source inventory from the old Django path;
 preserving that is an explicit safety gate, not a completed backend
 decommission. Rollbacks must also preserve the pinned dependency archive.
+
+## Coordinated future frontend + GitHub-backed Django switches
+
+Once the API is activated with `runtime/current/backend` as its working
+directory, `ops/deploy-github-runtime.sh` automatically treats the GitHub
+release as a **combined web + API release**. Before changing the current
+symlink it checks the exact candidate Python dependencies, `manage.py
+check`, that no DB migration is pending, a read-only production DB query,
+and that private evidence remains on its original immutable custody path.
+The release is then smoke-tested on an isolated Next port.
+
+For an authorized activation, the web and Django systemd units are restarted
+as a coordinated pair. Both must pass HTTP/permission checks; if either
+fails, the previous symlink and unit configuration are restored and both
+services restarted against the previous release. Schema migrations are never
+applied implicitly. A change requiring a migration or incompatible API
+remains a manual gated release, not an automatic application switch.

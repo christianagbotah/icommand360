@@ -88,6 +88,47 @@ if [[ ! -e "$release" ]]; then
   chmod -R go-w "$release"
 fi
 [[ "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["source_sha"])' "$release/manifest.json")" = "$sha" ]]
+# Once Django runs from runtime/current, future release switches change the
+# backend source as well. Rehearse exact GitHub-packaged Python dependencies,
+# production database compatibility and canonical evidence vault BEFORE moving
+# the shared symlink. Never apply schema migrations implicitly.
+backend_managed=0
+if [[ "$(systemctl show cedar-command360-api.service -p WorkingDirectory --value)" = "$ROOT/runtime/current/backend" ]]; then
+  backend_managed=1
+fi
+if ((backend_managed)); then
+  runuser -u lightworld -- env ICOMMAND_NEXT_RELEASE="$release" /bin/bash -c '
+    set -Eeuo pipefail
+    cd "$ICOMMAND_NEXT_RELEASE/backend"
+    set -a
+    source /home/lightworld/webapps/cedar-command360/backend/.env
+    set +a
+    export PYTHONPATH="$ICOMMAND_NEXT_RELEASE/python-deps"
+    export IC_EVIDENCE_ROOT=/home/lightworld/webapps/cedar-command360/backend/private-evidence
+    export PYTHONDONTWRITEBYTECODE=1
+    /usr/bin/python3.11 manage.py check --verbosity 0
+    /usr/bin/python3.11 manage.py migrate --check --noinput --verbosity 0
+    /usr/bin/python3.11 - <<'"'"'PYBACKEND'"'"'
+import os
+from pathlib import Path
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+import django
+django.setup()
+from django.conf import settings
+from django.db import connection
+expected=Path("/home/lightworld/webapps/cedar-command360/backend/private-evidence").resolve()
+if settings.IC_EVIDENCE_ROOT != expected:
+    raise SystemExit("Evidence vault path changed unexpectedly")
+if settings.IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS:
+    raise SystemExit("Real-client evidence upload gate unexpectedly enabled")
+with connection.cursor() as cursor:
+    cursor.execute("SELECT 1")
+    if cursor.fetchone() != (1,):
+        raise SystemExit("Read-only production database test failed")
+print("NEXT_GITHUB_DJANGO_RELEASE_COMPATIBLE")
+PYBACKEND
+  '
+fi
 # Run new static portal without touching the live 3158 port.
 smoke_log="$(mktemp /tmp/icommand360-smoke.XXXXXX)"
 smoke_pid=''
@@ -146,14 +187,38 @@ Environment=PORT=3158
 Environment=NODE_ENV=production
 UNIT
 systemctl daemon-reload
-systemctl restart cedar-command360-web.service
 live_ok=0
-for n in $(seq 1 12); do
- if [[ "$(curl -sS --max-time 4 -o /dev/null -w '%{http_code}' https://icommand360.lightworldtech.com/ 2>/dev/null || true)" = 200 ]]; then live_ok=1; break; fi
- sleep 2
-done
+if systemctl restart cedar-command360-web.service; then
+ for n in $(seq 1 12); do
+   if [[ "$(curl -sS --max-time 4 -o /dev/null -w '%{http_code}' https://icommand360.lightworldtech.com/ 2>/dev/null || true)" = 200 ]]; then
+     live_ok=1
+     break
+   fi
+   sleep 2
+ done
+fi
+# The API's active working directory is the same stable symlink. Restart it
+# as part of a coordinated activation to ensure the new exact-SHA backend is
+# loaded, not merely made available to future restarts.
+if ((backend_managed)) && [[ "$live_ok" = 1 ]]; then
+ if ! systemctl restart cedar-command360-api.service; then
+   live_ok=0
+ else
+   api_ok=0
+   for n in $(seq 1 12); do
+     if [[ "$(curl -sS --max-time 4 -o /dev/null -w '%{http_code}' http://127.0.0.1:8184/api/v1/health/ 2>/dev/null || true)" = 200 ]]; then
+       api_ok=1; break
+     fi
+     sleep 2
+   done
+   if [[ "$api_ok" != 1 ]] ||
+     [[ "$(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' 'https://icommand360.lightworldtech.com/api/v1/me/')" != 403 ]]; then
+     live_ok=0
+   fi
+ fi
+fi
 if [[ "$live_ok" != 1 ]] || ! systemctl is-active --quiet cedar-command360-web.service; then
- echo "Live activation failed. Restoring former web service path." >&2
+ echo "Live activation failed. Restoring former web/API source paths." >&2
  if [[ -n "$old_link" ]]; then
    ln -s "$old_link" "$RUNTIME/.restore.$$"
    mv -Tf "$RUNTIME/.restore.$$" "$RUNTIME/current"
@@ -162,7 +227,10 @@ if [[ "$live_ok" != 1 ]] || ! systemctl is-active --quiet cedar-command360-web.s
  fi
  if [[ -s "$old_dropin" ]]; then cp -a "$old_dropin" "$dropin"; else rm -f "$dropin"; fi
  systemctl daemon-reload
- systemctl restart cedar-command360-web.service
+ systemctl restart cedar-command360-web.service || true
+ if ((backend_managed)); then
+   systemctl restart cedar-command360-api.service || true
+ fi
  rm -f "$old_dropin"
  exit 1
 fi
@@ -172,5 +240,8 @@ if [[ -n "$old_link" && "$old_link" != "releases/$sha" ]]; then
   mv -Tf "$RUNTIME/.rollback.$$" "$RUNTIME/rollback"
 fi
 echo "ACTIVE_GITHUB_RELEASE=$TAG sha=$sha"
+if ((backend_managed)); then
+ echo "ACTIVE_GITHUB_DJANGO_AND_FRONTEND_SHA=$sha"
+fi
 echo "AFTER_DISK=$(df -P / | tail -1)"
 echo "API_HEALTH=$(curl -sS --max-time 7 -o /dev/null -w '%{http_code}' http://127.0.0.1:8184/api/v1/health/)"

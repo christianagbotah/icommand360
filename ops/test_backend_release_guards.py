@@ -1,0 +1,30 @@
+"""Read-only regression checks for coordinated GitHub runtime deployment guards."""
+from pathlib import Path
+import unittest
+
+ROOT=Path(__file__).resolve().parents[1]
+
+
+class BackendReleaseGuardTests(unittest.TestCase):
+    def test_private_evidence_vault_remains_on_stable_path(self):
+        script=(ROOT/"ops/deploy-github-runtime.sh").read_text()
+        self.assertIn("export IC_EVIDENCE_ROOT=/home/lightworld/webapps/cedar-command360/backend/private-evidence",script)
+        self.assertIn('cursor.execute("SELECT 1")',script)
+        self.assertIn("manage.py migrate --check --noinput",script)
+
+    def test_backend_is_rehearsed_before_current_symlink_moves(self):
+        script=(ROOT/"ops/deploy-github-runtime.sh").read_text()
+        self.assertLess(script.index("NEXT_GITHUB_DJANGO_RELEASE_COMPATIBLE"),
+                        script.index('mv -Tf "$new_link" "$RUNTIME/current"'))
+        self.assertIn("systemctl restart cedar-command360-api.service",script)
+        self.assertIn("Live activation failed. Restoring former web/API source paths.",script)
+        self.assertLess(script.index("backend_managed=0"),script.index("GITHUB_HOSTED_RELEASE_RESTORED_AND_SMOKED"))
+
+    def test_legacy_backup_is_not_implicitly_rewired(self):
+        script=(ROOT/"ops/deploy-github-runtime.sh").read_text()
+        self.assertNotIn("systemctl restart icommand360-evidence-backup.service",script)
+        self.assertIn("lightworld-deploy/heavy-deploy.lock",script)
+
+
+if __name__=="__main__":
+    unittest.main()
