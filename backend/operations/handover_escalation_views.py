@@ -11,7 +11,7 @@ from .branch_access import management_scopes
 from .control_room_views import CONTROL_ROLES, _record
 from .control_room_alert_service import set_deadlines
 from .models import AuditEvent, ControlRoomCase, HandoverEscalation, Incident, ShiftHandover
-from .shift_handover_views import _visible, _id, _txt
+from .shift_handover_views import _visible, _id, _txt, _guard_grant
 
 UNRESOLVED = (Incident.Status.OPEN, Incident.Status.INVESTIGATING)
 
@@ -42,6 +42,12 @@ def _independent(user, item):
         item.requested_by_id, h.initiated_by_id, h.receiver_id,
         h.outgoing.employee.user_id, h.incoming.employee.user_id,
     ))
+
+
+def _may_request(user, h):
+    return (_manager(user, h) or
+            (h.initiated_by_id == user.pk and _guard_grant(user, h.outgoing)) or
+            _guard_grant(user, h.incoming))
 
 
 def _snapshot_ids(h):
@@ -97,12 +103,15 @@ def handover_escalations(request, handover_id):
         if not _active_scope(h):
             return response({"detail": "Handover scope is inactive."}, 409)
         if request.method == "GET":
-            existing = HandoverEscalation.objects.filter(handover=h).select_related("incident", "handover")
+            existing = HandoverEscalation.objects.filter(
+                handover=h, incident__organisation_id=h.organisation_id,
+                incident__branch_id=h.branch_id, incident__site_id=h.site_id,
+            ).select_related("incident", "handover")
             candidates = _incidents(h).exclude(pk__in=existing.values("incident_id"))
             return response({
                 "results": [_row(x, user) for x in existing],
                 "candidates": list(candidates.values("id", "reference", "title").order_by("pk"))
-                if h.status != ShiftHandover.Status.APPROVED else [],
+                if h.status != ShiftHandover.Status.APPROVED and _may_request(user, h) else [],
             })
         if not isinstance(request.data, dict):
             raise ValidationError({"detail": "Submit a JSON object."})
@@ -113,10 +122,7 @@ def handover_escalations(request, handover_id):
         # Only a current participant or independently scoped control manager.
         # _visible also accepts HR management; HR-only grants do not authorize
         # control-room escalation unless the user is a current guard participant.
-        from .shift_handover_views import _guard_grant
-        if not (_manager(user, h) or
-                (h.initiated_by_id == user.pk and _guard_grant(user, h.outgoing)) or
-                _guard_grant(user, h.incoming)):
+        if not _may_request(user, h):
             return response({"detail": "Control-room escalation access required."}, 403)
         incident = _incidents(h).select_for_update().filter(pk=incident_id).first()
         if incident is None:
@@ -140,6 +146,9 @@ def review_queue(request):
         handover__branch__organisation_id=F("handover__organisation_id"),
         handover__site__organisation_id=F("handover__organisation_id"),
         handover__site__branch_id=F("handover__branch_id"),
+        incident__organisation_id=F("handover__organisation_id"),
+        incident__branch_id=F("handover__branch_id"),
+        incident__site_id=F("handover__site_id"),
     ).select_related("handover__branch", "handover__site", "incident",
                      "handover__incoming__employee", "handover__outgoing__employee")
     for field in ("organisation", "branch"):
@@ -172,7 +181,8 @@ def review_escalation(request, escalation_id):
             return response({"detail": "Escalation not found."}, 404)
         h = ShiftHandover.objects.select_for_update().get(pk=handover_id)
         item = HandoverEscalation.objects.select_for_update().get(pk=escalation_id)
-        if not _manager(user, h):
+        if (not _manager(user, h) or item.incident.organisation_id != h.organisation_id
+                or item.incident.branch_id != h.branch_id or item.incident.site_id != h.site_id):
             return response({"detail": "Escalation not found."}, 404)
         if not _independent(user, item):
             return response({"detail": "An independent control-room manager must review."}, 403)
