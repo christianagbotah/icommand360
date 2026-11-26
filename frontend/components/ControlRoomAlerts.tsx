@@ -1,5 +1,6 @@
 "use client";
 import {useConfirmAction} from "./ConfirmationProvider";
+import HandoverReminderInbox from "./HandoverReminderInbox";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -240,7 +241,7 @@ export function ControlRoomInbox(){
     }catch(e){setError(e instanceof Error?e.message:"Unable to mark notification as read.")}
     finally{setBusy(null)}
   }
-  return <section className="command-inbox">
+  return <><section className="command-inbox">
     <div className="command-inbox-heading">
       <div><h3><BellRing size={19}/> My response notifications</h3>
         <p>Assigned responder messages and time-sensitive control-room alerts.</p></div>
@@ -261,7 +262,7 @@ export function ControlRoomInbox(){
         </article>)}
       </div>}
     <p className="command-alert-disclaimer">Notifications are visible only while signed into iCommand360. Reading one does not acknowledge or complete the related security response.</p>
-  </section>;
+  </section><HandoverReminderInbox/></>;
 }
 
 

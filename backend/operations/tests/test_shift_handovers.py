@@ -669,3 +669,57 @@ class ShiftHandoverTests(TestCase):
         current.refresh_from_db()
         self.assertEqual(current.receiver_note, "Legacy update")
         self.assertEqual(current.followup_policy_source, "legacy_default")
+
+    def test_reminder_scan_is_idempotent_and_rechecks_recipient_scope(self):
+        from operations.handover_reminder_service import scan_handover_reminders
+        from operations.models import HandoverReminder
+        h = self.make()
+        now = timezone.now()
+        self.assertEqual(scan_handover_reminders(now), 0)
+        ShiftHandover.objects.filter(pk=h.pk).update(
+            receiver_followup_due_at=now-timedelta(minutes=1))
+        self.assertEqual(scan_handover_reminders(now), 1)
+        self.assertEqual(scan_handover_reminders(now), 0)
+        item = HandoverReminder.objects.get(handover=h)
+        self.assertEqual(item.recipient_id, self.incoming_user.pk)
+        path = "/api/v1/shift-handovers/my-reminders/"
+        self.api.force_authenticate(user=self.outgoing_user)
+        self.assertEqual(self.api.get(path).data["unread"], 0)
+        self.assertEqual(self.api.post(f"{path}{item.pk}/read/", {}, format="json").status_code, 404)
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.api.get(path).data["unread"], 1)
+        self.assertEqual(self.api.get(path)["Cache-Control"], "private, no-store")
+        first = self.api.post(f"{path}{item.pk}/read/", {}, format="json")
+        second = self.api.post(f"{path}{item.pk}/read/", {}, format="json")
+        self.assertEqual(first.status_code, 200, first.data)
+        self.assertEqual(first.data, second.data)
+        self.assertEqual(self.api.get(path).data["unread"], 0)
+        self.assertEqual(ShiftHandover.objects.get(pk=h.pk).status, "pending_receiver")
+        AccessGrant.objects.filter(user=self.incoming_user, role="guard").delete()
+        self.assertEqual(self.api.get(path).data["results"], [])
+        self.assertEqual(self.api.post(f"{path}{item.pk}/read/", {}, format="json").status_code, 404)
+
+    def test_supervisor_reminder_only_for_current_independent_managers(self):
+        from operations.handover_reminder_service import scan_handover_reminders
+        from operations.models import HandoverReminder
+        h = self.make()
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.act(h.pk).status_code, 200)
+        now = timezone.now()
+        ShiftHandover.objects.filter(pk=h.pk).update(
+            supervisor_followup_due_at=now-timedelta(minutes=1))
+        AccessGrant.objects.create(user=self.incoming_user, organisation=self.org,
+                                   branch=self.branch, role="supervisor")
+        self.assertEqual(scan_handover_reminders(now), 2)
+        self.assertEqual(scan_handover_reminders(now), 0)
+        self.assertEqual(set(HandoverReminder.objects.values_list("recipient_id", flat=True)),
+                         {self.manager.pk, self.hq.pk})
+        path = "/api/v1/shift-handovers/my-reminders/"
+        for user in (self.sibling_manager, self.fake_manager, self.incoming_user):
+            self.api.force_authenticate(user=user)
+            self.assertEqual(self.api.get(path).data["results"], [])
+        self.api.force_authenticate(user=self.manager)
+        self.assertEqual(self.api.get(path).data["unread"], 1)
+        self.assertEqual(self.act(h.pk, action="approve").status_code, 200)
+        self.assertEqual(self.api.get(path).data["results"], [])
+        self.assertEqual(scan_handover_reminders(now), 0)

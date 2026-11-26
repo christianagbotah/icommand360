@@ -26,7 +26,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [x] A06 Independent supervisor notes on rejected disputed equipment and explicit follow-up handover workflow without overwriting original declarations.
 - [x] A07 Handover register by site and shift, date range, counts and authorized export with CSV injection protections.
 - [~] A08 Company-configurable illustrative follow-up targets with future-case snapshot and branch override; no accidental retroactive SLA changes.
-- [ ] A09 Dedicated handover reminder queue via existing internal inbox, idempotent timer and recipient isolation; no external delivery claims.
+- [~] A09 Dedicated handover reminder queue via existing internal inbox, idempotent timer and recipient isolation; no external delivery claims.
 - [ ] A10 Secure handover escalation linking to control-room intake with independent manager decision, no automatic emergency dispatch.
 - [ ] A11 Officer mobile-friendly handover draft autosave/offline mode with idempotent reconciliation and expiry.
 - [ ] A12 Device handover kit for radios, keys and equipment reconciliation against approved inventory (not declaration alone).
@@ -104,3 +104,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - 2026-11-26: A08 implementation underway: additive migration 0033, per-submission immutable follow-up snapshots, company default/branch override editor, manager-authenticated policy endpoint and tests. Requires tagged CI, independently verified encrypted backup, explicit migration and release before completing.
 
 - 2026-11-26: Recovered all 11 modified/untracked A08 files from VPS into private GitHub draft PR #4, byte-for-byte Git blob hash verified at 7de93c2. Fixed company-default source classification (40e3959) and adjusted legacy regression fixtures for persisted deadlines plus inheritance assertions (a7ab768). No VPS changes or deployment. Next: inspect CI, fix failures, guard additive migration 0033, test migration/restore, rehearse exact verified tag; do not reset dirty VPS checkout until divergent source is reconciled. A09 follows A08; offsite custody gates remain closed.
+
+- 2026-11-26: A09 stacked development branch feature/a09-handover-reminders, based on A08 draft head 06afae0. Internal per-recipient reminder model and additive 0034 migration; scanner, scoped inbox and read action, UI, negative tests and runtime-only timer templates. GitHub account CI billing remains blocked; no deployment, schema application or timer activation. A08 must merge and deploy first; then rebase/reconcile A09, validate all CI and separately guard 0034. No external messaging.

@@ -463,3 +463,5 @@ from .control_room_backup_models import ControlRoomBackupResponder  # noqa: E402
 from .control_room_evidence_models import IncidentEvidence  # noqa: E402
 from .attendance_correction_models import AttendanceCorrection  # noqa: E402
 from .shift_handover_models import ShiftHandover, ShiftHandoverFollowupPolicy  # noqa: E402
+
+from .handover_reminder_models import HandoverReminder  # noqa: E402
