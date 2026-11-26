@@ -33,7 +33,7 @@ export default function HandoverPolicyEditor({
 
   useEffect(()=>{
     const version=++requestVersion.current;
-    setPolicy(null);setLoading(true);setError("");setNotice("");setReason("");
+    setPolicy(null);setLoading(true);setSaving(false);setError("");setNotice("");setReason("");
     const params=new URLSearchParams({organisation:String(organisation)});
     if(branch!==null)params.set("branch",String(branch));
     fetch("/api/v1/shift-handovers/followup-policy/?"+params,{
@@ -58,11 +58,13 @@ export default function HandoverPolicyEditor({
     const incoming=Number(receiver),review=Number(supervisor);
     if(!Number.isInteger(incoming)||incoming<1||incoming>2880||
        !Number.isInteger(review)||review<1||review>2880||reason.trim().length<10||saving)return;
+    const version=requestVersion.current;
     if(!(await confirm({
       title:"Update handover follow-up targets",
       description:"These are illustrative internal follow-up windows only. The change applies to NEW handovers and cannot rewrite any existing deadline, payroll or attendance record.",
       confirmLabel:"Save for future handovers",tone:"caution",
     })))return;
+    if(version!==requestVersion.current)return;
     setSaving(true);setError("");setNotice("");
     try{
       const response=await fetch("/api/v1/shift-handovers/followup-policy/",{
@@ -75,9 +77,10 @@ export default function HandoverPolicyEditor({
       });
       const data=await response.json() as Policy;
       if(!response.ok)throw new Error(errorText(data,"Policy could not be saved."));
+      if(version!==requestVersion.current)return;
       setPolicy(data);setReason("");setNotice(data.notice);
-    }catch(e){setError(e instanceof Error?e.message:"Policy update failed.");}
-    finally{setSaving(false);}
+    }catch(e){if(version===requestVersion.current)setError(e instanceof Error?e.message:"Policy update failed.");}
+    finally{if(version===requestVersion.current)setSaving(false);}
   }
   return <section className="handover-policy panel" aria-label="Handover follow-up policy">
     <header className="handover-section-head">
