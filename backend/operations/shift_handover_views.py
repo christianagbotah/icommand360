@@ -1,0 +1,373 @@
+"""Three-party shift handover with branch isolation and immutable audit decisions.
+
+Manual declarations never verify location, physical equipment transfer, incident
+resolution, duty attendance, payroll, or CCTV status.
+"""
+from datetime import timedelta
+
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError, transaction
+from django.db.models import Count, Q
+from django.utils import timezone
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from .branch_access import management_scopes
+from .models import (
+    AccessGrant, AuditEvent, Employee, Incident, ShiftAssignment, ShiftHandover,
+)
+
+SUPERVISOR_ROLES = {"supervisor", "operations", "hr", "admin", "executive"}
+LIVE = {ShiftHandover.Status.PENDING_RECEIVER, ShiftHandover.Status.PENDING_SUPERVISOR}
+EQUIPMENT_CONDITIONS = {"good", "worn", "faulty", "missing"}
+MAX_ROWS = 30
+
+
+def _id(value, field):
+    if type(value) is not int or value < 1 or value > 2**63-1:
+        raise ValidationError({field: "Provide a positive numeric identifier."})
+    return value
+
+
+def _txt(value, field, *, minimum=0, maximum=700):
+    if not isinstance(value, str) or not minimum <= len(value.strip()) <= maximum:
+        raise ValidationError({field: f"Provide {minimum}–{maximum} characters."})
+    return value.strip()
+
+
+def _equipment(data):
+    if not isinstance(data, list) or len(data) > 20:
+        raise ValidationError({"equipment_manifest": "Provide at most 20 declared equipment items."})
+    result = []
+    for item in data:
+        if not isinstance(item, dict):
+            raise ValidationError({"equipment_manifest": "Each equipment entry must be a structured object."})
+        name = _txt(item.get("name"), "equipment_manifest.name", minimum=2, maximum=100)
+        qty = _id(item.get("quantity"), "equipment_manifest.quantity")
+        if qty > 10000:
+            raise ValidationError({"equipment_manifest.quantity": "Quantity cannot exceed 10,000."})
+        condition = item.get("condition")
+        if condition not in EQUIPMENT_CONDITIONS:
+            raise ValidationError({"equipment_manifest.condition": "Choose good, worn, faulty or missing."})
+        note = _txt(item.get("note", ""), "equipment_manifest.note", maximum=200)
+        result.append({"name": name, "quantity": qty, "condition": condition, "note": note})
+    return result
+
+
+def _manager_scopes(user):
+    return management_scopes(user, SUPERVISOR_ROLES)
+
+
+def _guard_grant(user, assignment):
+    shift = assignment.shift
+    if not user.is_active or not assignment.employee.user_id == user.pk:
+        return False
+    if assignment.employee.status != Employee.Status.ACTIVE:
+        return False
+    if (not shift.branch_id or shift.branch.status != "active"
+            or shift.site.status != "active"
+            or assignment.employee.organisation_id != shift.organisation_id
+            or assignment.employee.branch_id != shift.branch_id):
+        return False
+    return AccessGrant.objects.filter(
+        user=user, organisation_id=shift.organisation_id, branch_id=shift.branch_id,
+        role="guard", region__isnull=True, site__isnull=True, client__isnull=True,
+    ).exists()
+
+
+def _valid_pair(outgoing, incoming):
+    a, b = outgoing.shift, incoming.shift
+    return (
+        outgoing.pk != incoming.pk
+        and outgoing.employee_id != incoming.employee_id
+        and a.site_id == b.site_id
+        and a.organisation_id == b.organisation_id
+        and a.branch_id is not None
+        and a.branch_id == b.branch_id
+        and b.starts_at > a.starts_at
+        and a.ends_at - timedelta(hours=6) <= b.starts_at <= a.ends_at + timedelta(hours=6)
+    )
+
+
+def _within_creation_window(outgoing):
+    now = timezone.now()
+    return now - timedelta(hours=72) <= outgoing.shift.ends_at <= now + timedelta(hours=12)
+
+
+def _can_review(user, handover, scopes=None):
+    orgs, branches = scopes if scopes is not None else _manager_scopes(user)
+    return (user.is_active
+            and (handover.organisation_id in orgs or handover.branch_id in branches)
+            and user.pk not in (handover.initiated_by_id, handover.receiver_id,
+                                handover.incoming.employee.user_id))
+
+
+def _row(h, user, scopes):
+    return {
+        "id": h.pk,
+        "organisation": h.organisation_id,
+        "branch": h.branch_id,
+        "branch_name": h.branch.name,
+        "site_name": h.site.name,
+        "outgoing_assignment_id": h.outgoing_id,
+        "incoming_assignment_id": h.incoming_id,
+        "outgoing_officer": h.outgoing.employee.full_name,
+        "incoming_officer": h.incoming.employee.full_name,
+        "outgoing_ends_at": h.outgoing.shift.ends_at.isoformat(),
+        "incoming_starts_at": h.incoming.shift.starts_at.isoformat(),
+        "outgoing_summary": h.outgoing_summary,
+        "incident_notes": h.incident_notes,
+        "incident_snapshot": h.incident_snapshot,
+        "equipment_manifest": h.equipment_manifest,
+        "status": h.status,
+        "receiver_note": h.receiver_note,
+        "supervisor_note": h.supervisor_note,
+        "initiated_by": h.initiated_by_id,
+        "received_at": h.received_at.isoformat() if h.received_at else None,
+        "reviewed_at": h.reviewed_at.isoformat() if h.reviewed_at else None,
+        "created_at": h.created_at.isoformat(),
+        "can_receive": (h.status == ShiftHandover.Status.PENDING_RECEIVER
+                        and user.is_active and user.pk == h.incoming.employee.user_id
+                        and _guard_grant(user, h.incoming)),
+        "can_review": h.status == ShiftHandover.Status.PENDING_SUPERVISOR and _can_review(user, h, scopes),
+    }
+
+
+def _visible(user):
+    orgs, branches = _manager_scopes(user)
+    return ShiftHandover.objects.filter(
+        Q(initiated_by=user) | Q(incoming__employee__user=user)
+        | Q(organisation_id__in=orgs) | Q(branch_id__in=branches)
+    ).select_related(
+        "branch", "site", "incoming", "incoming__employee", "incoming__shift",
+        "outgoing", "outgoing__employee", "outgoing__shift",
+    ).distinct()
+
+
+def _query_number(query, field, default):
+    raw = query.get(field, str(default))
+    if (not isinstance(raw, str) or len(raw) > 6 or
+            not raw.isascii() or not raw.isdecimal()):
+        raise ValidationError({field: "Use a valid nonnegative integer."})
+    return int(raw)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def handover_candidates(request):
+    """Only own recent outgoing duties and valid incoming duties at the SAME site."""
+    user = request.user
+    if not user.is_active:
+        return Response({"detail": "Inactive accounts cannot use handovers."}, status=403)
+    now = timezone.now()
+    outgoing = (ShiftAssignment.objects.filter(
+        employee__user=user,
+        employee__status=Employee.Status.ACTIVE,
+        shift__branch__status="active",
+        shift__site__status="active",
+        shift__ends_at__gte=now-timedelta(hours=72),
+        shift__ends_at__lte=now+timedelta(hours=12),
+    ).select_related("shift", "shift__site", "shift__branch", "employee")
+        .order_by("-shift__ends_at")[:30])
+    results = []
+    for assignment in outgoing:
+        if not _guard_grant(user, assignment):
+            continue
+        incoming = ShiftAssignment.objects.filter(
+            shift__site_id=assignment.shift.site_id,
+            shift__branch_id=assignment.shift.branch_id,
+            shift__starts_at__gt=assignment.shift.starts_at,
+            shift__starts_at__gte=assignment.shift.ends_at-timedelta(hours=6),
+            shift__starts_at__lte=assignment.shift.ends_at+timedelta(hours=6),
+            employee__status=Employee.Status.ACTIVE,
+            employee__user__isnull=False,
+        ).exclude(employee_id=assignment.employee_id).select_related(
+            "employee", "shift"
+        ).order_by("shift__starts_at", "pk")[:30]
+        recipients = []
+        for next_duty in incoming:
+            if next_duty.employee.branch_id != assignment.shift.branch_id:
+                continue
+            # No phantom guards without active branch grants.
+            if not _guard_grant(next_duty.employee.user, next_duty):
+                continue
+            recipients.append({
+                "id": next_duty.pk, "officer": next_duty.employee.full_name,
+                "starts_at": next_duty.shift.starts_at.isoformat(),
+            })
+        results.append({
+            "id": assignment.pk,
+            "site_name": assignment.shift.site.name,
+            "ends_at": assignment.shift.ends_at.isoformat(),
+            "incoming": recipients,
+        })
+    return Response({"results": results,
+                     "notice": "Duty pairings are roster data, not verified physical presence."})
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def handovers(request):
+    user = request.user
+    if not user.is_active:
+        return Response({"detail": "Inactive accounts cannot use handovers."}, status=403)
+    if request.method == "GET":
+        queryset = _visible(user)
+        for key in ("organisation", "branch"):
+            value = request.query_params.get(key)
+            if value is not None:
+                number = _query_number(request.query_params, key, 0)
+                if number < 1:
+                    raise ValidationError({key: "Choose a positive identifier."})
+                queryset = queryset.filter(**{key+"_id": number})
+        state = request.query_params.get("status", "all")
+        if state != "all" and state not in ShiftHandover.Status.values:
+            raise ValidationError({"status": "Invalid handover state."})
+        limit = _query_number(request.query_params, "limit", MAX_ROWS)
+        offset = _query_number(request.query_params, "offset", 0)
+        if limit < 1 or limit > 100 or offset > 10000:
+            raise ValidationError({"limit": "Use limit 1–100 and offset no greater than 10,000."})
+        summary = dict(queryset.order_by().values_list("status").annotate(n=Count("id")))
+        totals = {name: summary.get(name, 0) for name in ShiftHandover.Status.values}
+        totals["all"] = sum(totals.values())
+        if state != "all":
+            queryset = queryset.filter(status=state)
+        total = totals[state]
+        objects = list(queryset.order_by("-created_at", "-pk")[offset:offset+limit])
+        next_offset = offset+len(objects) if offset+len(objects) < total else None
+        scopes = _manager_scopes(user)
+        return Response({
+            "results": [_row(h, user, scopes) for h in objects],
+            "total": total, "summary": totals, "limit": limit, "offset": offset,
+            "next_offset": next_offset, "has_more": next_offset is not None,
+            "notice": "Manual statements; no automatic incident closure, inventory movement or verified guard presence.",
+        })
+
+    if not isinstance(request.data, dict):
+        raise ValidationError({"detail": "Provide a JSON object."})
+    outgoing_id = _id(request.data.get("outgoing_assignment_id"), "outgoing_assignment_id")
+    incoming_id = _id(request.data.get("incoming_assignment_id"), "incoming_assignment_id")
+    summary = _txt(request.data.get("outgoing_summary"), "outgoing_summary", minimum=12, maximum=2000)
+    incident_notes = _txt(request.data.get("incident_notes", ""), "incident_notes", maximum=2000)
+    equipment = _equipment(request.data.get("equipment_manifest", []))
+    with transaction.atomic():
+        # Do not join nullable shift.branch with SELECT FOR UPDATE on PostgreSQL.
+        assignments = list(ShiftAssignment.objects.select_for_update()
+            .select_related("shift", "shift__site", "employee")
+            .filter(pk__in=[outgoing_id, incoming_id]).order_by("pk"))
+        by_id = {item.pk: item for item in assignments}
+        outgoing, incoming = by_id.get(outgoing_id), by_id.get(incoming_id)
+        if outgoing is None or incoming is None or not _guard_grant(user, outgoing):
+            return Response({"detail": "Outgoing assigned duty not found."}, status=404)
+        if not _valid_pair(outgoing, incoming):
+            return Response({"detail": "Choose a different officer on the next duty at the same site, within six hours."}, status=400)
+        incoming_user = incoming.employee.user
+        if incoming_user is None or not _guard_grant(incoming_user, incoming):
+            return Response({"detail": "Incoming duty is not assigned to an active, authorized officer."}, status=400)
+        if not _within_creation_window(outgoing):
+            return Response({"detail": "Submit within 12 hours before or 72 hours after outgoing duty ends."}, status=400)
+        if ShiftHandover.objects.filter(outgoing=outgoing, status__in=LIVE).exists():
+            return Response({"detail": "An active handover already exists for this outgoing duty."}, status=409)
+        # Freeze an explicit snapshot of open site incidents at submission; do
+        # not claim it is live or complete beyond the capped result.
+        incidents = list(Incident.objects.filter(
+            organisation_id=outgoing.shift.organisation_id,
+            branch_id=outgoing.shift.branch_id,
+            site_id=outgoing.shift.site_id,
+            status__in=["open", "investigating"],
+        ).order_by("pk").values("id", "reference", "title", "severity", "status")[:51])
+        snapshot = incidents[:50]
+        if len(incidents) > 50:
+            snapshot.append({"truncated": True, "notice": "More than 50 open incidents; consult incidents list."})
+        handover = ShiftHandover(
+            organisation_id=outgoing.shift.organisation_id,
+            branch_id=outgoing.shift.branch_id,
+            site_id=outgoing.shift.site_id,
+            outgoing=outgoing, incoming=incoming, initiated_by=user,
+            outgoing_summary=summary, incident_notes=incident_notes,
+            incident_snapshot=snapshot, equipment_manifest=equipment,
+        )
+        try:
+            handover.full_clean()
+            handover.save()
+        except DjangoValidationError as exc:
+            raise ValidationError({"detail": exc.messages})
+        except IntegrityError:
+            return Response({"detail": "An active handover already exists for this duty."}, status=409)
+        AuditEvent.objects.create(
+            actor=user, organisation_id=handover.organisation_id,
+            action="shift_handover_initiated", resource="shift_handover",
+            resource_id=str(handover.pk),
+            changes={"branch_id": handover.branch_id, "site_id": handover.site_id,
+                     "outgoing_assignment_id": outgoing.pk, "incoming_assignment_id": incoming.pk,
+                     "equipment_manifest": equipment, "incident_snapshot": snapshot,
+                     "outgoing_summary": summary, "incident_notes": incident_notes,
+                     "not_verified_presence_or_inventory": True},
+        )
+    return Response({"handover": _row(handover, user, _manager_scopes(user))}, status=201)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def handover_action(request, handover_id):
+    if not request.user.is_active:
+        return Response({"detail": "Inactive accounts cannot process handovers."}, status=403)
+    if not isinstance(request.data, dict):
+        raise ValidationError({"detail": "Provide a JSON object."})
+    action = request.data.get("action")
+    note = _txt(request.data.get("note"), "note", minimum=10, maximum=700)
+    if action not in ("acknowledge", "reject_receiver", "approve", "reject_supervisor"):
+        raise ValidationError({"action": "Choose acknowledge, reject_receiver, approve, reject_supervisor."})
+    with transaction.atomic():
+        h = ShiftHandover.objects.select_for_update().select_related(
+            "incoming", "incoming__employee", "incoming__shift", "outgoing",
+            "outgoing__employee", "outgoing__shift", "branch", "site"
+        ).filter(pk=handover_id).first()
+        if h is None:
+            return Response({"detail": "Handover not found."}, status=404)
+        scopes = _manager_scopes(request.user)
+        can_receive = (request.user.pk == h.incoming.employee.user_id
+                       and _guard_grant(request.user, h.incoming))
+        can_review = _can_review(request.user, h, scopes)
+        if not can_receive and not can_review:
+            # Hide unscoped handovers; do not expose a sibling branch's status.
+            return Response({"detail": "Handover not found."}, status=404)
+        receiver_action = action in ("acknowledge", "reject_receiver")
+        if receiver_action and not can_receive:
+            return Response({"detail": "Only the incoming officer may acknowledge."}, status=403)
+        if not receiver_action and not can_review:
+            return Response({"detail": "Independent branch supervisor review required."}, status=403)
+        expected = (ShiftHandover.Status.PENDING_RECEIVER if receiver_action else
+                    ShiftHandover.Status.PENDING_SUPERVISOR)
+        if h.status != expected:
+            return Response({"detail": "Handover has already moved beyond this review step."}, status=409)
+        previous = h.status
+        now = timezone.now()
+        if receiver_action:
+            h.receiver = request.user
+            h.receiver_note = note
+            h.received_at = now
+            h.status = (ShiftHandover.Status.PENDING_SUPERVISOR if action == "acknowledge"
+                        else ShiftHandover.Status.REJECTED)
+        else:
+            h.reviewed_by = request.user
+            h.supervisor_note = note
+            h.reviewed_at = now
+            h.status = (ShiftHandover.Status.APPROVED if action == "approve"
+                        else ShiftHandover.Status.REJECTED)
+        h.full_clean()
+        h.save(update_fields=["receiver", "receiver_note", "received_at",
+                              "reviewed_by", "supervisor_note", "reviewed_at", "status", "updated_at"])
+        AuditEvent.objects.create(
+            actor=request.user, organisation_id=h.organisation_id,
+            action="shift_handover_"+action, resource="shift_handover",
+            resource_id=str(h.pk),
+            changes={"branch_id": h.branch_id, "site_id": h.site_id,
+                     "from_status": previous, "to_status": h.status,
+                     "note": note, "actor_id": request.user.pk,
+                     "not_verified_presence_or_inventory": True},
+        )
+        response = _row(h, request.user, scopes)
+    return Response({"handover": response})

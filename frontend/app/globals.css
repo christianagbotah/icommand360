@@ -720,3 +720,76 @@
 .attendance-report-table td{font-variant-numeric:tabular-nums}
 @media(max-width:840px){.attendance-report-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:390px){.attendance-report-summary{grid-template-columns:minmax(0,1fr)}}
+
+/* Three-party shift handovers: readable desktop and 390px officer/supervisor UI */
+.handover-studio{display:grid;gap:20px;min-width:0}
+.handover-hero{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:24px 28px;border-radius:17px;background:linear-gradient(115deg,#102b3e,#1a3b50);color:#f7fafc;box-shadow:0 12px 28px #071b3220}
+.handover-hero h2{font-size:clamp(19px,2.2vw,26px);font-weight:750;line-height:1.2;margin:8px 0 7px;color:#fff}
+.handover-hero p{color:#d3dfed;font-size:14px;line-height:1.55;margin:0}
+.handover-hero .secondary{flex-shrink:0;background:#ffffff15;border-color:#ffffff35;color:#fff}
+.handover-eyebrow{display:inline-flex;align-items:center;gap:7px;color:#eedaa5;font-size:11px;font-weight:750;letter-spacing:.09em}
+.handover-disclaimer,.handover-alert,.handover-ok{display:flex;align-items:flex-start;gap:9px;padding:13px 16px;border-radius:11px;line-height:1.5;font-size:13px;margin:0}
+.handover-disclaimer{background:#eef5fb;color:#2e526c;border:1px solid #dae7f4}
+.handover-alert{background:#fff1ec;color:#8b3c28;border:1px solid #ffd4c6}
+.handover-ok{background:#e8f8ef;color:#16603c;border:1px solid #b9e8cb}
+.handover-disclaimer svg,.handover-alert svg,.handover-ok svg{flex-shrink:0;margin-top:1px}
+.handover-start,.handover-queue{display:grid;gap:18px;padding:22px;min-width:0}
+.handover-section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.handover-section-head h3{display:flex;align-items:center;gap:9px;font-size:17px;margin:0 0 4px;font-weight:750}
+.handover-section-head p{margin:0;color:#728297;font-size:13px;line-height:1.5}
+.handover-meta{white-space:nowrap;background:#eaf3fb;color:#265675;border-radius:100px;padding:6px 11px;font-size:12px;font-weight:750}
+.handover-form{display:grid;gap:16px}
+.handover-form label,.handover-decision label{display:grid;gap:7px;font-size:12px;font-weight:700;color:#45576a;min-width:0}
+.handover-form select,.handover-form input,.handover-form textarea,.handover-decision textarea{width:100%;min-width:0;border:1px solid #d8e2ee;border-radius:10px;padding:11px 12px;font:inherit;font-size:13px;line-height:1.5;color:#213446;background:#fff;outline-offset:2px}
+.handover-form select:focus,.handover-form input:focus,.handover-form textarea:focus,.handover-decision textarea:focus{outline:2px solid var(--brand-accent,#315e86);border-color:transparent}
+.handover-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.handover-equipment-heading{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:11px 0;border-top:1px solid #e9eef4}
+.handover-equipment-heading strong{display:flex;align-items:center;gap:8px;font-size:13px;color:#2d475b}
+.handover-equipment-heading small{display:block;margin-top:4px;color:#778b9c;font-weight:400}
+.handover-equipment-row{display:grid;grid-template-columns:minmax(145px,2fr) 85px minmax(115px,1fr) minmax(115px,1fr) 40px;gap:10px;align-items:end}
+.handover-remove{height:40px;width:40px;border:1px solid #f4d4d0;border-radius:10px;background:#fff5f3;color:#bb4e40;display:grid;place-items:center;cursor:pointer}
+.handover-form-footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:15px;border-top:1px solid #edf1f5;padding-top:16px}
+.handover-form-footer span{display:inline-flex;align-items:center;gap:7px;color:#75889a;font-size:12px}
+.handover-empty{font-size:13px;color:#687d8f;padding:16px;background:#f7fafd;border:1px dashed #cedde9;border-radius:11px;line-height:1.6;margin:0}
+.handover-filters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.handover-filters button{min-height:74px;display:grid;align-content:center;gap:5px;text-align:left;padding:12px;border:1px solid #e0e9f1;border-radius:12px;background:#f8fafc;cursor:pointer;color:#456176}
+.handover-filters button strong{font-size:19px;font-variant-numeric:tabular-nums;color:#183c51}
+.handover-filters button span{font-size:11px;line-height:1.35}
+.handover-filters button.handover-filter-active{background:#eaf5f9;border-color:#7fb4c7}
+.handover-cases{display:grid;gap:15px}
+.handover-case{display:grid;gap:16px;min-width:0;padding:18px;border:1px solid #dce8f1;border-radius:14px;background:#fff}
+.handover-case-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.handover-case-top small{font-size:11px;color:#77899a}
+.handover-case-top h4{font-size:17px;font-weight:750;margin:4px 0}
+.handover-state{border-radius:100px;padding:6px 10px;background:#eef1f5;color:#3e5469;font-size:11px;font-weight:750;white-space:normal;text-align:center}
+.handover-state-approved{background:#e6f6e9;color:#26643c}
+.handover-state-pending_supervisor{background:#fff3d9;color:#86590a}
+.handover-state-rejected{background:#fde8e7;color:#9a3735}
+.handover-officers{display:grid;grid-template-columns:minmax(0,1fr) 25px minmax(0,1fr);gap:11px;align-items:center;background:#f5f9fc;padding:13px;border-radius:11px}
+.handover-officers>div{display:grid;gap:4px;min-width:0}
+.handover-officers span{font-size:11px;color:#7a8da0}
+.handover-officers strong{font-size:13px;color:#203d52;overflow-wrap:anywhere}
+.handover-officers small{font-size:11px;color:#758699}
+.handover-officers>svg{color:#728ca1}
+.handover-progress{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.handover-progress span{display:flex;gap:7px;align-items:center;color:#8695a3;font-size:11px;font-weight:600}
+.handover-progress i{width:23px;height:23px;border:1px solid #d9e1ea;border-radius:50%;display:grid;place-items:center;flex-shrink:0;font-size:11px;font-style:normal}
+.handover-progress .handover-step-done{color:#227857}
+.handover-progress .handover-step-done i{background:#daf2e5;border-color:#bde7ce}
+.handover-briefing{padding:12px 14px;border-left:3px solid #b8cddf;background:#f8fbfe;border-radius:0 10px 10px 0}
+.handover-briefing strong{font-size:12px;color:#355a70}
+.handover-briefing p{font-size:13px;line-height:1.6;color:#475b6c;margin:6px 0 0;overflow-wrap:anywhere}
+.handover-snapshot-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.handover-snapshot-grid>div{background:#f9fbfd;border:1px solid #e7edf3;border-radius:11px;padding:13px;min-width:0}
+.handover-snapshot-grid h5{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:750;margin:0 0 10px;color:#355b70}
+.handover-snapshot-grid p,.handover-snapshot-grid ul{font-size:12px;color:#5f7487;line-height:1.6;margin:0}
+.handover-snapshot-grid ul{padding-left:18px}
+.handover-snapshot-grid li{padding:3px 0;overflow-wrap:anywhere}
+.handover-review-note{margin:0;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.handover-actions{display:flex;flex-wrap:wrap;gap:10px}
+.handover-decision{display:grid;gap:12px;padding:15px;border-radius:11px;border:1px solid #a5c6dc;background:#f2f8fc}
+.handover-decision>strong{font-size:13px;text-transform:capitalize}
+.handover-decision>div,.handover-pagination>div{display:flex;gap:10px;flex-wrap:wrap}
+.handover-pagination{display:flex;justify-content:space-between;align-items:center;gap:12px;color:#60788b;font-size:12px}
+@media(max-width:1080px){.handover-filters{grid-template-columns:repeat(3,minmax(0,1fr))}.handover-equipment-row{grid-template-columns:minmax(0,2fr) 75px minmax(0,1fr) 40px}.handover-equipment-row label:nth-child(4){grid-column:1/-2}}
+@media(max-width:660px){.handover-hero{padding:20px;flex-wrap:wrap}.handover-start,.handover-queue{padding:16px}.handover-section-head{flex-wrap:wrap}.handover-form-grid,.handover-snapshot-grid{grid-template-columns:minmax(0,1fr)}.handover-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.handover-equipment-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 40px}.handover-equipment-row label:first-child{grid-column:1/-1}.handover-equipment-row label:nth-child(4){grid-column:1/-2}.handover-officers{gap:6px;padding:10px}.handover-progress{grid-template-columns:1fr;gap:7px}.handover-case{padding:13px}.handover-case-top{flex-wrap:wrap}.handover-form-footer{align-items:stretch}.handover-form-footer button{width:100%}.handover-pagination{flex-wrap:wrap}}

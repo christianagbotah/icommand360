@@ -426,3 +426,25 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [ ] GPS/biometric signed site presence, independent officer witness evidence,
   shift-to-payroll adjustments and labor-policy approval require separately
   specified privacy/legal controls.
+
+## Three-party guard shift handover: proposed release (2026-11-26)
+
+- [x] Outgoing guard can declare a handover only for their own active,
+  branch-authorized assignment, matched to an incoming officer rostered to
+  the *same security site* within six hours of the changeover.
+- [x] Immutable-at-creation unresolved site incident snapshot and itemized
+  equipment declaration. Neither is a verified count, proof of custody or
+  a substitute for a live incident register.
+- [x] Authenticated incoming officer can acknowledge or dispute with a
+  written explanation; only a different, independently authorized branch
+  manager may approve or reject the acknowledged handover.
+- [x] Every initiation and decision has a tenant-bound audit record.
+  No automatic attendance update, incident closure, ledger transaction,
+  payroll movement, client notification or physical verification.
+- [x] Separate responsive People → Shift handovers workspace with duty
+  selection, equipment declaration, status filtering, and signed decisions.
+- [ ] Production additive migration 0032 and tagged GitHub runtime release
+  after CI checks, audited encrypted backup and recovery preflight.
+- [ ] Genuine GPS/NFC/biometric verification, certified equipment inventory,
+  immutable third-party signatures, dual mobile offline acknowledgment,
+  custody return/charge policies and sensitive evidence handling.

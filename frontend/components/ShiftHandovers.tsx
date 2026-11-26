@@ -1,0 +1,257 @@
+"use client";
+
+import {useCallback,useEffect,useRef,useState} from "react";
+import {AlertTriangle,ArrowRight,CheckCircle2,ClipboardList,Clock3,FileCheck2,PackageCheck,Plus,RefreshCw,ShieldCheck,Trash2,Users} from "lucide-react";
+import {useConfirmAction} from "./ConfirmationProvider";
+
+type Equipment={name:string;quantity:number;condition:"good"|"worn"|"faulty"|"missing";note:string};
+type Duty={id:number;site_name:string;ends_at:string;incoming:{id:number;officer:string;starts_at:string}[]};
+type IncidentSnapshot={id?:number;reference?:string;title?:string;severity?:string;status?:string;truncated?:boolean;notice?:string};
+type Handover={
+  id:number;organisation:number;branch:number;branch_name:string;site_name:string;
+  outgoing_officer:string;incoming_officer:string;outgoing_ends_at:string;incoming_starts_at:string;
+  outgoing_summary:string;incident_notes:string;incident_snapshot:IncidentSnapshot[];equipment_manifest:Equipment[];
+  status:"pending_receiver"|"pending_supervisor"|"approved"|"rejected";
+  receiver_note:string;supervisor_note:string;received_at:string|null;reviewed_at:string|null;
+  created_at:string;can_receive:boolean;can_review:boolean;
+};
+type Filter="all"|Handover["status"];
+type ListResponse={results:Handover[];total:number;summary:Record<Filter,number>;has_more:boolean;next_offset:number|null};
+type Decision="acknowledge"|"reject_receiver"|"approve"|"reject_supervisor";
+const filters:Filter[]=["all","pending_receiver","pending_supervisor","approved","rejected"];
+const labels:Record<Filter,string>={
+  all:"All handovers",pending_receiver:"Awaiting incoming",pending_supervisor:"Supervisor review",
+  approved:"Approved",rejected:"Rejected",
+};
+const progress:Record<Handover["status"],number>={pending_receiver:1,pending_supervisor:2,approved:3,rejected:0};
+const blankEquipment=():Equipment=>({name:"",quantity:1,condition:"good",note:""});
+const timestamp=(value:string|null)=>value?new Date(value).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"}):"—";
+const csrf=()=>typeof document==="undefined"?"":decodeURIComponent(
+  (document.cookie.match(/(?:^|; )csrftoken=([^;]*)/)||[])[1]||""
+);
+async function fetchJson<T>(url:string,options:RequestInit={}):Promise<T>{
+  const response=await fetch(url,{cache:"no-store",credentials:"same-origin",...options,headers:{
+    ...(options.body?{"Content-Type":"application/json","X-CSRFToken":csrf()}:{}),...options.headers,
+  }});
+  let data:Record<string,unknown>={};
+  try{data=await response.json() as Record<string,unknown>}catch{}
+  if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:
+    Object.entries(data).map(([k,v])=>k+": "+String(v)).join(" • ")||"Request failed ("+response.status+").");
+  return data as T;
+}
+export default function ShiftHandovers({organisation,branch}:{organisation:number|null;branch:number|null}){
+  const confirm=useConfirmAction();
+  const [rows,setRows]=useState<Handover[]>([]),[duties,setDuties]=useState<Duty[]>([]);
+  const [filter,setFilter]=useState<Filter>("all"),[offset,setOffset]=useState(0);
+  const [counts,setCounts]=useState<Record<Filter,number>>({
+    all:0,pending_receiver:0,pending_supervisor:0,approved:0,rejected:0,
+  });
+  const [total,setTotal]=useState(0),[hasMore,setHasMore]=useState(false);
+  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
+  const [error,setError]=useState(""),[notice,setNotice]=useState("");
+  const [outgoing,setOutgoing]=useState<number|null>(null),[incoming,setIncoming]=useState<number|null>(null);
+  const [summary,setSummary]=useState(""),[incidentNotes,setIncidentNotes]=useState("");
+  const [equipment,setEquipment]=useState<Equipment[]>([]);
+  const [decision,setDecision]=useState<{id:number;action:Decision}|null>(null),[note,setNote]=useState("");
+  const generation=useRef(0);
+  const reload=useCallback(async()=>{
+    const token=++generation.current;
+    setLoading(true);setError("");
+    try{
+      const params=new URLSearchParams({status:filter,limit:"20",offset:String(offset)});
+      if(organisation)params.set("organisation",String(organisation));
+      if(branch)params.set("branch",String(branch));
+      const [response,candidates]=await Promise.all([
+        fetchJson<ListResponse>("/api/v1/shift-handovers/?"+params),
+        fetchJson<{results:Duty[]}>("/api/v1/shift-handovers/candidates/"),
+      ]);
+      if(token!==generation.current)return;
+      if(offset>0&&offset>=response.total){setOffset(v=>Math.max(0,v-20));return;}
+      setRows(response.results);setTotal(response.total);setCounts(response.summary);
+      setHasMore(response.has_more);setDuties(candidates.results);
+    }catch(e){if(token===generation.current)setError(e instanceof Error?e.message:"Unable to load handovers.");
+    }finally{if(token===generation.current)setLoading(false);}
+  },[organisation,branch,filter,offset]);
+  useEffect(()=>{void reload();return()=>{generation.current+=1;}},[reload]);
+  useEffect(()=>{setOffset(0);setDecision(null);},[organisation,branch]);
+  const selected=duties.find(d=>d.id===outgoing);
+  const eligible=duties.filter(d=>d.incoming.length>0);
+
+  async function submit(e:React.FormEvent){
+    e.preventDefault();
+    if(busy||outgoing===null||incoming===null||summary.trim().length<12)return;
+    if(!(await confirm({
+      title:"Record officer shift handover",tone:"caution",confirmLabel:"Submit for receipt",
+      description:"The recorded briefing, equipment declaration and open incident snapshot will await the incoming officer and independent supervisor. No proof of physical presence, inventory transfer, payroll update or incident closure is implied.",
+    })))return;
+    setBusy(true);setError("");setNotice("");
+    try{
+      await fetchJson("/api/v1/shift-handovers/",{method:"POST",body:JSON.stringify({
+        outgoing_assignment_id:outgoing,incoming_assignment_id:incoming,
+        outgoing_summary:summary.trim(),incident_notes:incidentNotes.trim(),
+        equipment_manifest:equipment.map(item=>({...item,name:item.name.trim(),note:item.note.trim()})),
+      })});
+      setOutgoing(null);setIncoming(null);setSummary("");setIncidentNotes("");setEquipment([]);
+      setFilter("all");setOffset(0);setNotice("Handover submitted for incoming officer acknowledgment.");
+      await reload();
+    }catch(e){setError(e instanceof Error?e.message:"Handover submission failed.");
+    }finally{setBusy(false);}
+  }
+
+  async function process(e:React.FormEvent){
+    e.preventDefault();
+    if(busy||!decision||note.trim().length<10)return;
+    if(!(await confirm({
+      title:"Record signed handover decision",tone:"caution",confirmLabel:"Record decision",
+      description:"Your account identity and written decision will be audited. Manual acknowledgment is not independent verification of physical equipment, officer location or incident resolution.",
+    })))return;
+    setBusy(true);setError("");setNotice("");
+    try{
+      await fetchJson("/api/v1/shift-handovers/"+decision.id+"/action/",{
+        method:"POST",body:JSON.stringify({action:decision.action,note:note.trim()}),
+      });
+      setDecision(null);setNote("");setFilter("all");setOffset(0);
+      setNotice("Decision recorded with a timestamped audit event.");
+      await reload();
+    }catch(e){setError(e instanceof Error?e.message:"Decision could not be saved.");
+    }finally{setBusy(false);}
+  }
+
+  function editEquipment(i:number,key:keyof Equipment,value:string|number){
+    setEquipment(items=>items.map((item,j)=>j===i?{...item,[key]:value}:item));
+  }
+  function showDecision(id:number,action:Decision){setDecision({id,action});setNote("");}
+
+  return <div className="handover-studio">
+    <section className="handover-hero">
+      <div><span className="handover-eyebrow"><ClipboardList size={17}/> DUTY CONTINUITY & CONTROL</span>
+        <h2>Every change of guard, accounted for.</h2>
+        <p>Outgoing briefing → incoming acknowledgment → independent supervisor approval.</p></div>
+      <button type="button" className="secondary" onClick={()=>void reload()} disabled={busy||loading}>
+        <RefreshCw size={16}/> Refresh
+      </button>
+    </section>
+    <p className="handover-disclaimer"><ShieldCheck size={17}/>
+      Manual declarations only—not verified GPS, biometrics, physical custody, payroll or closed incidents.</p>
+    {error&&<p className="handover-alert" role="alert"><AlertTriangle size={17}/>{error}</p>}
+    {notice&&<p className="handover-ok" role="status"><CheckCircle2 size={17}/>{notice}</p>}
+    <section className="handover-start panel">
+      <div className="handover-section-head"><div><h3><Plus size={18}/> Start a shift handover</h3>
+        <p>Declare outstanding issues and equipment to the incoming guard.</p></div>
+        <span className="handover-meta">{eligible.length} eligible duties</span></div>
+      {eligible.length===0?<p className="handover-empty">No eligible same-site outgoing and incoming duties. First roster two officers on consecutive shifts at a security site.</p>:
+        <form className="handover-form" onSubmit={e=>void submit(e)}>
+          <div className="handover-form-grid">
+            <label>Outgoing duty<select required value={outgoing??""}
+              onChange={e=>{setOutgoing(e.target.value?Number(e.target.value):null);setIncoming(null);}}>
+              <option value="">Select your outgoing duty…</option>
+              {eligible.map(d=><option key={d.id} value={d.id}>{d.site_name} · ends {timestamp(d.ends_at)}</option>)}
+            </select></label>
+            <label>Incoming officer<select required value={incoming??""} disabled={!outgoing}
+              onChange={e=>setIncoming(e.target.value?Number(e.target.value):null)}>
+              <option value="">Select the incoming officer…</option>
+              {(selected?.incoming||[]).map(item=><option key={item.id} value={item.id}>
+                {item.officer} · starts {timestamp(item.starts_at)}
+              </option>)}
+            </select></label>
+          </div>
+          <label>Outgoing briefing<textarea required minLength={12} maxLength={2000} rows={3} value={summary}
+            onChange={e=>setSummary(e.target.value)}
+            placeholder="Post condition, security alerts, shift responsibilities and outstanding action…"/></label>
+          <label>Unresolved incident instructions<textarea maxLength={2000} rows={2}
+            value={incidentNotes} onChange={e=>setIncidentNotes(e.target.value)}
+            placeholder="Specific follow-up required from incoming staff (optional)…"/></label>
+          <div className="handover-equipment-heading"><div><strong><PackageCheck size={17}/> Declared equipment</strong>
+            <small>A written inventory declaration, not a verified physical transfer.</small></div>
+            <button className="secondary" type="button" disabled={equipment.length>=20}
+              onClick={()=>setEquipment(items=>[...items,blankEquipment()])}><Plus size={15}/> Add item</button></div>
+          {equipment.map((item,i)=><div className="handover-equipment-row" key={i}>
+            <label>Item<input required minLength={2} maxLength={100} placeholder="Radio, torch, keys…" value={item.name}
+              onChange={e=>editEquipment(i,"name",e.target.value)}/></label>
+            <label>Qty<input required type="number" min={1} max={10000} step={1} value={item.quantity}
+              onChange={e=>editEquipment(i,"quantity",Number(e.target.value))}/></label>
+            <label>Condition<select value={item.condition} onChange={e=>editEquipment(i,"condition",e.target.value)}>
+              <option value="good">Good</option><option value="worn">Worn</option>
+              <option value="faulty">Faulty</option><option value="missing">Missing</option></select></label>
+            <label>Remarks<input maxLength={200} value={item.note} placeholder="Optional"
+              onChange={e=>editEquipment(i,"note",e.target.value)}/></label>
+            <button className="handover-remove" type="button" aria-label={"Remove equipment item "+(i+1)}
+              onClick={()=>setEquipment(items=>items.filter((_,j)=>i!==j))}><Trash2 size={17}/></button>
+          </div>)}
+          <div className="handover-form-footer"><span><Clock3 size={15}/> 12 hours before to 72 hours after the outgoing duty ends</span>
+            <button className="primary" type="submit" disabled={busy||!incoming||summary.trim().length<12}>
+              {busy?"Submitting…":"Submit handover"}<ArrowRight size={17}/></button></div>
+        </form>}
+    </section>
+    <section className="handover-queue panel">
+      <div className="handover-section-head"><div><h3><Users size={19}/> Handover register & approvals</h3>
+        <p>Only your own duties and the branches you supervise.</p></div>
+        <span className="handover-meta">{total.toLocaleString("en-GH")} records</span></div>
+      <div className="handover-filters" aria-label="Handover status counts">
+        {filters.map(state=><button key={state} type="button" aria-pressed={filter===state}
+          className={state===filter?"handover-filter-active":""} disabled={busy}
+          onClick={()=>{setFilter(state);setOffset(0);setDecision(null);}}>
+          <strong>{(counts[state]||0).toLocaleString("en-GH")}</strong><span>{labels[state]}</span>
+        </button>)}
+      </div>
+      {loading?<p className="handover-empty">Loading handovers…</p>:rows.length===0?
+        <p className="handover-empty">No handovers in this operating scope or state.</p>:
+        <div className="handover-cases">{rows.map(h=><article key={h.id} className="handover-case">
+          <header className="handover-case-top"><div><small>{h.branch_name} · HANDOVER #{h.id}</small>
+            <h4>{h.site_name}</h4><small>{timestamp(h.created_at)}</small></div>
+            <span className={"handover-state handover-state-"+h.status}>{labels[h.status]}</span></header>
+          <div className="handover-officers"><div><span>Outgoing officer</span><strong>{h.outgoing_officer}</strong>
+            <small>Ends {timestamp(h.outgoing_ends_at)}</small></div><ArrowRight size={20}/>
+            <div><span>Incoming officer</span><strong>{h.incoming_officer}</strong>
+              <small>Starts {timestamp(h.incoming_starts_at)}</small></div></div>
+          <div className="handover-progress">
+            {["Briefing recorded","Received by replacement","Independently approved"].map((step,i)=>
+              <span key={step} className={progress[h.status]>=i+1?"handover-step-done":""}>
+                <i>{progress[h.status]>=i+1?<CheckCircle2 size={15}/>:i+1}</i>{step}
+              </span>)}
+          </div>
+          {h.status==="rejected"&&<p className="handover-alert"><AlertTriangle size={16}/> Rejected. Review the explanations before requesting a new handover.</p>}
+          <div className="handover-briefing"><strong>Outgoing briefing</strong><p>{h.outgoing_summary}</p>
+            {h.incident_notes&&<p><strong>Incident instructions: </strong>{h.incident_notes}</p>}</div>
+          <div className="handover-snapshot-grid">
+            <div><h5><FileCheck2 size={16}/> Open incidents at submission</h5>
+              {h.incident_snapshot.length===0?<p>No unresolved incidents listed in the site register at submission.</p>:
+                <ul>{h.incident_snapshot.map((item,i)=><li key={item.id??i}>
+                  {item.truncated?item.notice:((item.reference||"Incident")+": "+(item.title||"")+" ("+(item.status||"")+")")}
+                </li>)}</ul>}</div>
+            <div><h5><PackageCheck size={16}/> Declared equipment</h5>
+              {h.equipment_manifest.length===0?<p>No equipment declared.</p>:
+                <ul>{h.equipment_manifest.map((item,i)=><li key={i}>
+                  {item.quantity} × {item.name} · {item.condition}{item.note?" · "+item.note:""}
+                </li>)}</ul>}</div>
+          </div>
+          {h.receiver_note&&<p className="handover-review-note"><strong>Incoming officer: </strong>{h.receiver_note}</p>}
+          {h.supervisor_note&&<p className="handover-review-note"><strong>Supervisor: </strong>{h.supervisor_note}</p>}
+          {(h.can_receive||h.can_review)&&<div className="handover-actions">
+            {h.can_receive&&<>
+              <button type="button" className="secondary" disabled={busy} onClick={()=>showDecision(h.id,"acknowledge")}>Acknowledge receipt</button>
+              <button type="button" className="secondary" disabled={busy} onClick={()=>showDecision(h.id,"reject_receiver")}>Dispute handover</button></>}
+            {h.can_review&&<>
+              <button type="button" className="secondary" disabled={busy} onClick={()=>showDecision(h.id,"approve")}>Supervisor approve</button>
+              <button type="button" className="secondary" disabled={busy} onClick={()=>showDecision(h.id,"reject_supervisor")}>Supervisor reject</button></>}
+          </div>}
+          {decision?.id===h.id&&<form className="handover-decision" onSubmit={e=>void process(e)}>
+            <strong>Record {decision.action.replaceAll("_"," ")} decision</strong>
+            <label>Written explanation<textarea required rows={3} minLength={10} maxLength={700}
+              value={note} onChange={e=>setNote(e.target.value)}
+              placeholder="Explain your signed acknowledgment or supervisory decision…"/></label>
+            <div><button type="button" className="secondary" onClick={()=>setDecision(null)}>Cancel</button>
+              <button type="submit" className="primary" disabled={busy||note.trim().length<10}>
+                {busy?"Saving…":"Record decision"}<ShieldCheck size={16}/></button></div>
+          </form>}
+        </article>)}</div>}
+      {!loading&&total>0&&<footer className="handover-pagination">
+        <span>Showing {offset+1}–{offset+rows.length} of {total.toLocaleString("en-GH")}</span>
+        <div><button type="button" className="secondary" disabled={busy||offset===0}
+          onClick={()=>setOffset(v=>Math.max(0,v-20))}>Previous</button>
+          <button type="button" className="secondary" disabled={busy||!hasMore}
+            onClick={()=>setOffset(v=>v+20)}>Next</button></div>
+      </footer>}
+    </section>
+  </div>;
+}

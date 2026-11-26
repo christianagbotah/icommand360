@@ -1,0 +1,245 @@
+"""Three-party shift handover safety, audit, scope and state-machine acceptance."""
+from datetime import timedelta
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.utils import timezone
+from rest_framework.test import APIClient
+from operations.models import (
+    AccessGrant, AuditEvent, Branch, Client, Employee, Incident, Organisation,
+    Region, Shift, ShiftAssignment, ShiftHandover, Site,
+)
+
+
+class ShiftHandoverTests(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.org = Organisation.objects.create(name="Handover Security", slug="handover-security")
+        self.other_org = Organisation.objects.create(name="Another Company", slug="another-handover")
+        self.branch = Branch.objects.create(organisation=self.org, code="ACC", name="Accra")
+        self.sibling_branch = Branch.objects.create(organisation=self.org, code="TKD", name="Takoradi")
+        self.region = Region.objects.create(organisation=self.org, code="GA", name="Greater Accra")
+        self.client = Client.objects.create(organisation=self.org, branch=self.branch, name="Company")
+        self.site = Site.objects.create(organisation=self.org, branch=self.branch,
+                                        client=self.client, region=self.region, code="POST1", name="Main Gate")
+        sibling_client = Client.objects.create(organisation=self.org, branch=self.sibling_branch, name="Second Client")
+        sibling_site = Site.objects.create(organisation=self.org, branch=self.sibling_branch,
+                                          client=sibling_client, region=self.region, code="POST2", name="Private Gate")
+        self.outgoing_user = User.objects.create_user("outgoing-guard", password="test-only")
+        self.incoming_user = User.objects.create_user("incoming-guard", password="test-only")
+        self.manager = User.objects.create_user("shift-supervisor", password="test-only")
+        self.sibling_manager = User.objects.create_user("sibling-supervisor", password="test-only")
+        self.hq = User.objects.create_user("corporate-operations", password="test-only")
+        self.fake_manager = User.objects.create_user("site-scoped-supervisor", password="test-only")
+        self.bad_guard = User.objects.create_user("wrong-guard", password="test-only")
+        self.outgoing_employee = Employee.objects.create(
+            organisation=self.org, branch=self.branch, user=self.outgoing_user,
+            employee_number="HAND-O", first_name="Grace", last_name="Outgoing", role="guard")
+        self.incoming_employee = Employee.objects.create(
+            organisation=self.org, branch=self.branch, user=self.incoming_user,
+            employee_number="HAND-I", first_name="Kofi", last_name="Incoming", role="guard")
+        self.sibling_employee = Employee.objects.create(
+            organisation=self.org, branch=self.sibling_branch, user=self.bad_guard,
+            employee_number="HAND-B", first_name="Other", last_name="Guard", role="guard")
+        for user, branch, role in (
+            (self.outgoing_user, self.branch, "guard"),
+            (self.incoming_user, self.branch, "guard"),
+            (self.bad_guard, self.sibling_branch, "guard"),
+            (self.manager, self.branch, "supervisor"),
+            (self.sibling_manager, self.sibling_branch, "supervisor"),
+        ):
+            AccessGrant.objects.create(user=user, organisation=self.org, branch=branch, role=role)
+        AccessGrant.objects.create(user=self.hq, organisation=self.org, role="operations")
+        AccessGrant.objects.create(user=self.fake_manager, organisation=self.org,
+                                   site=self.site, role="supervisor")
+        now = timezone.now()
+        self.out_shift = Shift.objects.create(
+            organisation=self.org, branch=self.branch, site=self.site,
+            starts_at=now-timedelta(hours=9), ends_at=now-timedelta(minutes=30))
+        self.in_shift = Shift.objects.create(
+            organisation=self.org, branch=self.branch, site=self.site,
+            starts_at=now-timedelta(hours=1), ends_at=now+timedelta(hours=7))
+        self.outgoing = ShiftAssignment.objects.create(shift=self.out_shift, employee=self.outgoing_employee)
+        self.incoming = ShiftAssignment.objects.create(shift=self.in_shift, employee=self.incoming_employee)
+        sibling_shift = Shift.objects.create(
+            organisation=self.org, branch=self.sibling_branch, site=sibling_site,
+            starts_at=now-timedelta(hours=1), ends_at=now+timedelta(hours=7))
+        self.sibling_assignment = ShiftAssignment.objects.create(
+            shift=sibling_shift, employee=self.sibling_employee)
+        Incident.objects.create(
+            organisation=self.org, branch=self.branch, site=self.site,
+            reference="UNRESOLVED-001", title="Fence alarm investigation",
+            description="Operator is reviewing the north boundary.",
+            occurred_at=now-timedelta(minutes=80), severity="high", status="investigating")
+        Incident.objects.create(
+            organisation=self.org, branch=self.branch, site=self.site,
+            reference="CLOSED-002", title="Resolved perimeter case",
+            description="Closed earlier.", occurred_at=now-timedelta(days=2),
+            severity="low", status="closed")
+        self.api = APIClient()
+        self.api.force_authenticate(user=self.outgoing_user)
+
+    def body(self, **overrides):
+        payload = {
+            "outgoing_assignment_id": self.outgoing.pk,
+            "incoming_assignment_id": self.incoming.pk,
+            "outgoing_summary": "All gates secured, but a north fence alarm needs follow-up.",
+            "incident_notes": "The night control room has been informed.",
+            "equipment_manifest": [
+                {"name": "Site radio", "quantity": 2, "condition": "good", "note": "Charged"},
+                {"name": "Torch", "quantity": 1, "condition": "worn", "note": "Battery low"},
+            ],
+        }
+        payload.update(overrides)
+        return payload
+
+    def create(self, **overrides):
+        return self.api.post("/api/v1/shift-handovers/", self.body(**overrides), format="json")
+
+    def act(self, pk, action="acknowledge", note="I have checked the written handover and will follow up on open items."):
+        return self.api.post(f"/api/v1/shift-handovers/{pk}/action/",
+                             {"action": action, "note": note}, format="json")
+
+    def make(self):
+        response = self.create()
+        self.assertEqual(response.status_code, 201, response.data)
+        return ShiftHandover.objects.get()
+
+    def test_officer_can_submit_only_own_site_pair_with_incident_snapshot_and_audit(self):
+        r = self.api.get("/api/v1/shift-handovers/candidates/")
+        self.assertEqual(r.status_code, 200, r.data)
+        row = next(x for x in r.data["results"] if x["id"] == self.outgoing.pk)
+        self.assertEqual([x["id"] for x in row["incoming"]], [self.incoming.pk])
+        h = self.make()
+        self.assertEqual(h.status, "pending_receiver")
+        self.assertEqual(len(h.equipment_manifest), 2)
+        self.assertEqual(len(h.incident_snapshot), 1)
+        self.assertEqual(h.incident_snapshot[0]["reference"], "UNRESOLVED-001")
+        self.assertEqual(self.outgoing.attendance, "scheduled")
+        self.assertEqual(self.outgoing.check_in, None)
+        self.assertEqual(AuditEvent.objects.filter(action="shift_handover_initiated").count(), 1)
+        self.assertEqual(self.create().status_code, 409)
+
+    def test_receiver_countersigns_then_separate_supervisor_approves_without_side_effects(self):
+        h = self.make()
+        self.api.force_authenticate(user=self.manager)
+        self.assertEqual(self.act(h.pk, action="approve").status_code, 409)
+        self.api.force_authenticate(user=self.incoming_user)
+        r = self.act(h.pk)
+        self.assertEqual(r.status_code, 200, r.data)
+        h.refresh_from_db()
+        self.assertEqual(h.status, "pending_supervisor")
+        self.assertEqual(h.receiver_id, self.incoming_user.pk)
+        self.assertIsNotNone(h.received_at)
+        self.assertEqual(self.act(h.pk).status_code, 409)
+        self.api.force_authenticate(user=self.manager)
+        r = self.act(h.pk, action="approve", note="I independently reviewed the control log and signed duty register.")
+        self.assertEqual(r.status_code, 200, r.data)
+        h.refresh_from_db()
+        self.assertEqual(h.status, "approved")
+        self.assertEqual(h.reviewed_by_id, self.manager.pk)
+        self.assertEqual(self.act(h.pk, action="approve").status_code, 409)
+        self.outgoing.refresh_from_db()
+        self.assertEqual(self.outgoing.attendance, "scheduled")
+        self.assertEqual(Incident.objects.get(reference="UNRESOLVED-001").status, "investigating")
+        self.assertEqual(AuditEvent.objects.filter(resource_id=str(h.pk),resource="shift_handover").count(), 3)
+
+    def test_incoming_officer_can_reject_but_cannot_approve_own_handover(self):
+        h = self.make()
+        self.api.force_authenticate(user=self.incoming_user)
+        AccessGrant.objects.create(user=self.incoming_user, organisation=self.org,
+                                   branch=self.branch, role="supervisor")
+        self.assertEqual(self.act(h.pk, action="approve").status_code, 403)
+        response = self.act(h.pk, action="reject_receiver", note="The declared equipment was not available at the gate.")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(ShiftHandover.objects.get(pk=h.pk).status, "rejected")
+        self.assertEqual(self.act(h.pk).status_code, 409)
+
+    def test_independent_officer_cannot_self_approve_after_getting_supervisor_grant(self):
+        h = self.make()
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.act(h.pk).status_code, 200)
+        AccessGrant.objects.create(user=self.outgoing_user, organisation=self.org,
+                                   branch=self.branch, role="supervisor")
+        self.api.force_authenticate(user=self.outgoing_user)
+        self.assertEqual(self.act(h.pk, action="approve").status_code, 403)
+
+    def test_cross_branch_and_site_scoped_review_are_hidden(self):
+        h = self.make()
+        self.api.force_authenticate(user=self.sibling_manager)
+        r = self.api.get("/api/v1/shift-handovers/")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["total"], 0)
+        self.assertEqual(r.data["summary"]["all"], 0)
+        self.assertEqual(self.act(h.pk, action="approve").status_code, 404)
+        self.api.force_authenticate(user=self.fake_manager)
+        self.assertEqual(self.act(h.pk, action="approve").status_code, 404)
+        self.assertEqual(self.api.get("/api/v1/shift-handovers/").data["results"], [])
+        self.api.force_authenticate(user=self.bad_guard)
+        self.assertEqual(self.create().status_code, 404)
+        self.assertEqual(self.create(outgoing_assignment_id=self.sibling_assignment.pk,
+                                     incoming_assignment_id=self.incoming.pk).status_code, 400)
+
+    def test_duty_pair_and_payload_restrictions(self):
+        self.assertEqual(self.create(incoming_assignment_id=self.outgoing.pk).status_code, 400)
+        self.assertEqual(self.create(outgoing_summary="short").status_code, 400)
+        self.assertEqual(self.create(equipment_manifest=[{"name": "Torch", "quantity": True,
+                                                         "condition": "good"}]).status_code, 400)
+        self.assertEqual(self.create(equipment_manifest=[{"name": "Torch", "quantity": 1,
+                                                         "condition": "invalid"}]).status_code, 400)
+        self.assertEqual(self.create(equipment_manifest=[{"name": "Torch", "quantity": 1,
+                                                         "condition": "good"}]*21).status_code, 400)
+        self.assertEqual(ShiftHandover.objects.count(), 0)
+
+    def test_expired_creation_window_rejected(self):
+        self.out_shift.starts_at -= timedelta(days=8)
+        self.out_shift.ends_at -= timedelta(days=8)
+        self.out_shift.save()
+        self.in_shift.starts_at -= timedelta(days=8)
+        self.in_shift.ends_at -= timedelta(days=8)
+        self.in_shift.save()
+        self.assertEqual(self.create().status_code, 400)
+
+    def test_hq_can_manage_only_its_company_and_queries_are_paginated(self):
+        h = self.make()
+        self.api.force_authenticate(user=self.hq)
+        r = self.api.get(f"/api/v1/shift-handovers/?organisation={self.org.pk}&limit=1")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["total"], 1)
+        self.assertEqual(r.data["summary"]["pending_receiver"], 1)
+        self.assertFalse(r.data["results"][0]["can_review"])
+        self.assertEqual(self.api.get("/api/v1/shift-handovers/?limit=101").status_code, 400)
+        self.assertEqual(self.api.get("/api/v1/shift-handovers/?branch=bad").status_code, 400)
+        self.api.force_authenticate(user=self.sibling_manager)
+        self.assertEqual(self.api.get(f"/api/v1/shift-handovers/?organisation={self.org.pk}").data["total"], 0)
+
+    def test_revoked_guard_grant_or_inactive_user_cannot_acknowledge(self):
+        h = self.make()
+        AccessGrant.objects.filter(user=self.incoming_user, role="guard").delete()
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.act(h.pk).status_code, 404)
+        self.incoming_user.is_active = False
+        self.incoming_user.save(update_fields=["is_active"])
+        self.assertEqual(self.act(h.pk).status_code, 403)
+
+    def test_rejected_by_supervisor_preserves_incident_and_duty_status(self):
+        h = self.make()
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.act(h.pk).status_code, 200)
+        self.api.force_authenticate(user=self.manager)
+        response = self.act(h.pk, action="reject_supervisor", note="The radio count needs a physical recount.")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(ShiftHandover.objects.get(pk=h.pk).status, "rejected")
+        self.assertEqual(Incident.objects.get(reference="UNRESOLVED-001").status, "investigating")
+        self.assertEqual(self.create().status_code, 404)
+
+    def test_anonymous_cannot_read_or_write(self):
+        self.api.force_authenticate(user=None)
+        self.assertEqual(self.api.get("/api/v1/shift-handovers/").status_code, 403)
+        self.assertEqual(self.api.get("/api/v1/shift-handovers/candidates/").status_code, 403)
+        self.assertEqual(self.create().status_code, 403)
+
+    def test_postgresql_nullable_join_lock_is_avoided(self):
+        from pathlib import Path
+        view = Path(__file__).resolve().parents[1].joinpath("shift_handover_views.py").read_text()
+        self.assertIn('.select_related("shift", "shift__site", "employee")', view)
+        self.assertNotIn('.select_related("shift", "shift__branch", "shift__site", "employee")', view)
