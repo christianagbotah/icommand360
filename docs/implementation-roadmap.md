@@ -455,3 +455,10 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [ ] Initial illustrative internal follow-up timing: incoming receiver 30 minutes after the later of handover creation or incoming shift start; independent supervisor 2 hours after actual receiver acknowledgment.
 - [ ] Overdue counts and filtered review queues must be computed on read, avoid writes, use exact current company/branch scope and never mark physical absence or inventory custody automatically.
 - [ ] GitHub source + tagged CI, package SHA receipt, isolated PostgreSQL/browser tests, controlled rehearsal and deployment must pass before checking these off as production ready.
+
+## Scoped handover decision history — development increment
+
+- [ ] For currently authorized incoming/outgoing officers or same-company/branch managers only, expose a minimal, read-only three-stage activity history: submission, incoming officer acknowledgment/dispute, independent supervisor decision.
+- [ ] Identity, event order and server timestamp derived from existing AuditEvent rows without rewriting or generating a new event. Do not expose raw sensitive AuditEvent.changes JSON (equipment manifest, incident snapshot, notes).
+- [ ] On-demand mobile-friendly timeline, closed when current scope or current page changes. Do not confuse in-app audit logs with cryptographic WORM records or legally qualified signatures.
+- [ ] Separate negative tests for revoked guard, former employee, inactive user, site-scoped nonmanager and sibling branch. Require tagged CI and production safety rehearsal before marking live.

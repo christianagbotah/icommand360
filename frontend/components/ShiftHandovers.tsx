@@ -19,6 +19,7 @@ type Handover={
 type Filter="all"|Handover["status"]|"overdue_receiver"|"overdue_supervisor"|"overdue_all";
 type ListResponse={results:Handover[];total:number;summary:Record<Filter,number>;has_more:boolean;next_offset:number|null};
 type Decision="acknowledge"|"reject_receiver"|"approve"|"reject_supervisor";
+type HandoverAuditEvent={event_id:number;occurred_at:string;label:string;actor:string;event_type:string};
 const filters:Filter[]=["all","pending_receiver","pending_supervisor","overdue_all","overdue_receiver","overdue_supervisor","approved","rejected"];
 const labels:Record<Filter,string>={
   all:"All handovers",pending_receiver:"Awaiting incoming",pending_supervisor:"Supervisor review",
@@ -58,6 +59,10 @@ export default function ShiftHandovers({organisation,branch}:{organisation:numbe
   const [equipment,setEquipment]=useState<Equipment[]>([]);
   const [decision,setDecision]=useState<{id:number;action:Decision}|null>(null),[note,setNote]=useState("");
   const generation=useRef(0);
+  const auditGeneration=useRef(0);
+  const [auditOpen,setAuditOpen]=useState<number|null>(null);
+  const [auditRecords,setAuditRecords]=useState<HandoverAuditEvent[]>([]);
+  const [auditBusy,setAuditBusy]=useState(false),[auditError,setAuditError]=useState("");
   const reload=useCallback(async()=>{
     const token=++generation.current;
     setLoading(true);setError("");
@@ -78,6 +83,23 @@ export default function ShiftHandovers({organisation,branch}:{organisation:numbe
   },[organisation,branch,filter,offset]);
   useEffect(()=>{void reload();return()=>{generation.current+=1;}},[reload]);
   useEffect(()=>{setOffset(0);setDecision(null);},[organisation,branch]);
+  useEffect(()=>{
+    auditGeneration.current+=1;setAuditOpen(null);setAuditRecords([]);setAuditError("");
+  },[organisation,branch,offset,filter]);
+  async function toggleAudit(id:number){
+    if(auditOpen===id){auditGeneration.current+=1;setAuditOpen(null);setAuditRecords([]);return;}
+    const token=++auditGeneration.current;
+    setAuditOpen(id);setAuditRecords([]);setAuditError("");setAuditBusy(true);
+    try{
+      const response=await fetchJson<{results:HandoverAuditEvent[]}>(
+        "/api/v1/shift-handovers/"+id+"/events/");
+      if(token===auditGeneration.current)setAuditRecords(response.results);
+    }catch(e){
+      if(token===auditGeneration.current){
+        setAuditError(e instanceof Error?e.message:"Unable to read handover history.");
+      }
+    }finally{if(token===auditGeneration.current)setAuditBusy(false);}
+  }
   const selected=duties.find(d=>d.id===outgoing);
   const eligible=duties.filter(d=>d.incoming.length>0);
 
@@ -236,6 +258,24 @@ export default function ShiftHandovers({organisation,branch}:{organisation:numbe
           </div>
           {h.receiver_note&&<p className="handover-review-note"><strong>Incoming officer: </strong>{h.receiver_note}</p>}
           {h.supervisor_note&&<p className="handover-review-note"><strong>Supervisor: </strong>{h.supervisor_note}</p>}
+          <div className="handover-audit">
+            <button type="button" className="secondary" aria-expanded={auditOpen===h.id}
+              onClick={()=>void toggleAudit(h.id)}>
+              <Clock3 size={15}/>{auditOpen===h.id?"Close audit history":"View audited timeline"}
+            </button>
+            {auditOpen===h.id&&<div className="handover-audit-events">
+              {auditBusy&&<p role="status">Retrieving authorized audit history…</p>}
+              {auditError&&<p className="handover-alert" role="alert">{auditError}</p>}
+              {!auditBusy&&!auditError&&auditRecords.length===0&&
+                <p>No application audit events recorded for this handover.</p>}
+              {!auditBusy&&!auditError&&auditRecords.length>0&&
+                <ol>{auditRecords.map(event=><li key={event.event_id}>
+                  <strong>{event.label}</strong>
+                  <small>{timestamp(event.occurred_at)} · {event.actor}</small>
+                </li>)}</ol>}
+              <small>Application audit events are not forensic-certified signatures or proof of physical transfer.</small>
+            </div>}
+          </div>
           {(h.can_receive||h.can_review)&&<div className="handover-actions">
             {h.can_receive&&<>
               <button type="button" className="secondary" disabled={busy} onClick={()=>showDecision(h.id,"acknowledge")}>Acknowledge receipt</button>

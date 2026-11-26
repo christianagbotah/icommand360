@@ -453,3 +453,49 @@ def handover_action(request, handover_id):
         )
         response = _row(h, request.user, scopes)
     return Response({"handover": response})
+
+
+# Allowlisted labels only; raw AuditEvent.changes contains confidential incident
+# snapshots, notes and equipment declarations. Never project that JSON to UI.
+HANDOVER_EVENT_TYPES = {
+    "shift_handover_initiated": "Outgoing officer recorded a handover",
+    "shift_handover_acknowledge": "Incoming officer acknowledged the briefing",
+    "shift_handover_reject_receiver": "Incoming officer disputed the briefing",
+    "shift_handover_approve": "Independent supervisor approved the handover",
+    "shift_handover_reject_supervisor": "Independent supervisor rejected the handover",
+}
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def handover_events(request, handover_id):
+    """Read-only, currently-authorized timeline of API-recorded decisions.
+
+    Application AuditEvents are not forensic/WORM evidence or a legally qualified
+    electronic signature. No hidden changes JSON or discarded revisions leak.
+    """
+    if not request.user.is_active:
+        return Response({"detail": "Handover not found."}, status=404)
+    handover = _visible(request.user).filter(pk=handover_id).first()
+    if handover is None:
+        return Response({"detail": "Handover not found."}, status=404)
+    events = list(AuditEvent.objects.filter(
+        organisation_id=handover.organisation_id,
+        resource="shift_handover",
+        resource_id=str(handover.pk),
+        action__in=HANDOVER_EVENT_TYPES,
+    ).select_related("actor").order_by("occurred_at", "pk")[:25])
+    return Response({
+        "handover_id": handover.pk,
+        "results": [{
+            "event_id": item.pk,
+            "occurred_at": item.occurred_at.isoformat(),
+            "label": HANDOVER_EVENT_TYPES[item.action],
+            "actor": item.actor.get_username() if item.actor else "Former staff account",
+            "event_type": item.action,
+        } for item in events],
+        "notice": (
+            "Application audit timeline only; not a forensic immutable ledger, "
+            "legally qualified signature or proof of physical handover."
+        ),
+    })

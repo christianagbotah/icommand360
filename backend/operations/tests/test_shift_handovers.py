@@ -343,3 +343,49 @@ class ShiftHandoverTests(TestCase):
             "/api/v1/shift-handovers/?status=overdue_unknown").status_code, 400)
         self.assertEqual(self.api.get(
             "/api/v1/shift-handovers/?status=overdue_all&offset=-1").status_code, 400)
+
+    def test_audited_timeline_is_scoped_allowlisted_and_read_only(self):
+        h = self.make()
+        prior = AuditEvent.objects.count()
+        response = self.api.get(f"/api/v1/shift-handovers/{h.pk}/events/")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(response.data["results"]), 1)
+        item = response.data["results"][0]
+        self.assertEqual(item["event_type"], "shift_handover_initiated")
+        self.assertEqual(item["actor"], self.outgoing_user.username)
+        self.assertEqual(set(item), {"event_id", "occurred_at", "label", "actor", "event_type"})
+        self.assertNotIn("outgoing_summary", str(response.data))
+        self.assertNotIn("equipment_manifest", str(response.data))
+        self.assertNotIn("UNRESOLVED-001", str(response.data))
+        self.assertEqual(AuditEvent.objects.count(), prior)
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.act(h.pk).status_code, 200)
+        self.api.force_authenticate(user=self.manager)
+        self.assertEqual(self.act(h.pk, action="approve",
+                                  note="Independently reviewed the gate log and written handover.").status_code, 200)
+        count_before = AuditEvent.objects.count()
+        after = self.api.get(f"/api/v1/shift-handovers/{h.pk}/events/")
+        self.assertEqual(after.status_code, 200, after.data)
+        self.assertEqual([x["event_type"] for x in after.data["results"]], [
+            "shift_handover_initiated", "shift_handover_acknowledge", "shift_handover_approve",
+        ])
+        self.assertEqual(AuditEvent.objects.count(), count_before)
+        self.assertEqual(self.api.post(f"/api/v1/shift-handovers/{h.pk}/events/",{},format="json").status_code,405)
+
+    def test_timeline_hidden_for_sibling_site_scope_revoked_guard_and_inactive_user(self):
+        h = self.make()
+        for user in (self.sibling_manager, self.fake_manager, self.bad_guard):
+            self.api.force_authenticate(user=user)
+            self.assertEqual(
+                self.api.get(f"/api/v1/shift-handovers/{h.pk}/events/").status_code,404)
+        self.api.force_authenticate(user=self.outgoing_user)
+        self.assertEqual(self.api.get(f"/api/v1/shift-handovers/{h.pk}/events/").status_code,200)
+        AccessGrant.objects.filter(user=self.outgoing_user, role="guard").delete()
+        self.assertEqual(self.api.get(f"/api/v1/shift-handovers/{h.pk}/events/").status_code,404)
+        self.api.force_authenticate(user=self.manager)
+        self.assertEqual(self.api.get(f"/api/v1/shift-handovers/{h.pk}/events/").status_code,200)
+        self.manager.is_active = False
+        self.manager.save(update_fields=["is_active"])
+        self.assertEqual(self.api.get(f"/api/v1/shift-handovers/{h.pk}/events/").status_code,404)
+        self.api.force_authenticate(user=None)
+        self.assertEqual(self.api.get(f"/api/v1/shift-handovers/{h.pk}/events/").status_code,403)
