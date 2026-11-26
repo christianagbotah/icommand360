@@ -299,7 +299,8 @@ class ShiftHandoverTests(TestCase):
         self.assertFalse(before.data["results"][0]["followup_overdue"])
         audit_count = AuditEvent.objects.count()
         ShiftHandover.objects.filter(pk=h.pk).update(
-            created_at=timezone.now()-timedelta(hours=2))
+            created_at=timezone.now()-timedelta(hours=2),
+            receiver_followup_due_at=timezone.now()-timedelta(minutes=30))
         overdue = self.api.get("/api/v1/shift-handovers/?status=overdue_receiver")
         self.assertEqual(overdue.status_code, 200, overdue.data)
         self.assertEqual(overdue.data["total"], 1)
@@ -322,7 +323,8 @@ class ShiftHandoverTests(TestCase):
         before = self.api.get("/api/v1/shift-handovers/")
         self.assertEqual(before.data["summary"]["overdue_supervisor"], 0)
         ShiftHandover.objects.filter(pk=h.pk).update(
-            received_at=timezone.now()-timedelta(hours=3))
+            received_at=timezone.now()-timedelta(hours=3),
+            supervisor_followup_due_at=timezone.now()-timedelta(hours=1))
         audit_count = AuditEvent.objects.count()
         overdue = self.api.get("/api/v1/shift-handovers/?status=overdue_all")
         self.assertEqual(overdue.status_code, 200, overdue.data)
@@ -440,7 +442,8 @@ class ShiftHandoverTests(TestCase):
         response=self.api.get("/api/v1/shift-handovers/export/?status=overdue_all")
         self.assertEqual(len(list(csv.reader(io.StringIO(response.content.decode())))),1)
         ShiftHandover.objects.filter(pk=h.pk).update(
-            created_at=timezone.now()-timedelta(hours=2))
+            created_at=timezone.now()-timedelta(hours=2),
+            receiver_followup_due_at=timezone.now()-timedelta(minutes=30))
         response=self.api.get("/api/v1/shift-handovers/export/?status=overdue_all")
         self.assertEqual(response.status_code,200)
         self.assertEqual(len(list(csv.reader(io.StringIO(response.content.decode())))),2)
@@ -505,9 +508,18 @@ class ShiftHandoverTests(TestCase):
         response = self.policy(self.hq, receiver=45, supervisor=80)
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["source"], "company")
-        self.assertEqual(self.api.get(
+        company = self.api.get(
             f"/api/v1/shift-handovers/followup-policy/?organisation={self.org.pk}"
-        ).data["receiver_minutes"], 45)
+        )
+        self.assertEqual(company.status_code, 200, company.data)
+        self.assertEqual(company.data["receiver_minutes"], 45)
+        self.assertEqual(company.data["source"], "company")
+        inherited = self.api.get(
+            f"/api/v1/shift-handovers/followup-policy/?organisation={self.org.pk}&branch={self.branch.pk}"
+        )
+        self.assertEqual(inherited.status_code, 200, inherited.data)
+        self.assertEqual(inherited.data["source"], "company")
+        self.assertFalse(inherited.data["custom"])
         response = self.policy(self.manager, branch=self.branch.pk,
                                receiver=12, supervisor=25)
         self.assertEqual(response.status_code, 200, response.data)
