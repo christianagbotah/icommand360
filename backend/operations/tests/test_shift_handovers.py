@@ -389,3 +389,60 @@ class ShiftHandoverTests(TestCase):
         self.assertEqual(self.api.get(f"/api/v1/shift-handovers/{h.pk}/events/").status_code,404)
         self.api.force_authenticate(user=None)
         self.assertEqual(self.api.get(f"/api/v1/shift-handovers/{h.pk}/events/").status_code,403)
+
+    def test_manager_csv_register_excludes_private_briefings_and_sanitizes_spreadsheets(self):
+        import csv
+        import io
+        h = self.make()
+        self.site.name = "=HYPERLINK(unsafe)"
+        self.site.save(update_fields=["name"])
+        self.api.force_authenticate(user=self.manager)
+        response = self.api.get("/api/v1/shift-handovers/export/?days=30")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertEqual(response["X-Content-Type-Options"], "nosniff")
+        records = list(csv.reader(io.StringIO(response.content.decode("utf-8"))))
+        self.assertEqual(len(records), 2)
+        self.assertEqual(records[0][0], "Handover ID")
+        self.assertEqual(records[1][0], str(h.pk))
+        self.assertEqual(records[1][3], "'=HYPERLINK(unsafe)")
+        self.assertNotIn("UNRESOLVED-001", str(records))
+        self.assertNotIn("north fence alarm", str(records))
+        self.assertNotIn("Site radio", str(records))
+        self.assertNotIn("Charged", str(records))
+        self.assertEqual(AuditEvent.objects.filter(resource_id=str(h.pk)).count(),1)
+
+    def test_manager_csv_register_rejects_nonmanager_and_cross_branch_leak(self):
+        import csv
+        import io
+        self.make()
+        for user in (self.outgoing_user, self.incoming_user, self.fake_manager,
+                     self.bad_guard):
+            self.api.force_authenticate(user=user)
+            self.assertEqual(self.api.get("/api/v1/shift-handovers/export/").status_code,403)
+        self.api.force_authenticate(user=self.sibling_manager)
+        response = self.api.get("/api/v1/shift-handovers/export/")
+        self.assertEqual(response.status_code,200,response.data if hasattr(response,"data") else "")
+        self.assertEqual(len(list(csv.reader(io.StringIO(response.content.decode())))),1)
+        self.api.force_authenticate(user=self.hq)
+        self.assertEqual(len(list(csv.reader(io.StringIO(
+            self.api.get("/api/v1/shift-handovers/export/").content.decode())))),2)
+
+    def test_manager_csv_aging_filters_and_input_validation(self):
+        import csv
+        import io
+        h=self.make()
+        self.api.force_authenticate(user=self.manager)
+        for query in ("days=0","days=31","status=unavailable","branch=0",
+                      "organisation=-1","days=abc","branch=%EF%BC%91"):
+            self.assertEqual(self.api.get(
+                "/api/v1/shift-handovers/export/?"+query).status_code,400,query)
+        response=self.api.get("/api/v1/shift-handovers/export/?status=overdue_all")
+        self.assertEqual(len(list(csv.reader(io.StringIO(response.content.decode())))),1)
+        ShiftHandover.objects.filter(pk=h.pk).update(
+            created_at=timezone.now()-timedelta(hours=2))
+        response=self.api.get("/api/v1/shift-handovers/export/?status=overdue_all")
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(len(list(csv.reader(io.StringIO(response.content.decode())))),2)
+        self.assertEqual(self.api.post(
+            "/api/v1/shift-handovers/export/",{},format="json").status_code,405)

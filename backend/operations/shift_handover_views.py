@@ -3,9 +3,12 @@
 Manual declarations never verify location, physical equipment transfer, incident
 resolution, duty attendance, payroll, or CCTV status.
 """
+import csv
+import io
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.http import HttpResponse
 from django.db import IntegrityError, transaction
 from django.db.models import Count, F, Q
 from django.utils import timezone
@@ -320,7 +323,9 @@ def handovers(request):
         objects = list(queryset.order_by("-created_at", "-pk")[offset:offset+limit])
         next_offset = offset+len(objects) if offset+len(objects) < total else None
         scopes = _manager_scopes(user)
+        can_export = bool(scopes[0] or scopes[1])
         return Response({
+            "can_export": can_export,
             "results": [_row(h, user, scopes) for h in objects],
             "total": total, "summary": totals, "limit": limit, "offset": offset,
             "next_offset": next_offset, "has_more": next_offset is not None,
@@ -499,3 +504,76 @@ def handover_events(request, handover_id):
             "legally qualified signature or proof of physical handover."
         ),
     })
+
+
+CSV_EXPORT_FIELDS = [
+    "Handover ID", "Organisation ID", "Branch", "Security site",
+    "Submitted UTC", "Outgoing officer", "Incoming officer",
+    "Current state", "Incoming acknowledged UTC", "Supervisor reviewed UTC",
+    "Internal follow-up due UTC", "Internal follow-up overdue",
+]
+
+
+def _safe_csv(value):
+    """Prevent spreadsheet execution without exporting raw private notes."""
+    cleaned = str(value if value is not None else "").replace("\r", " ").replace("\n", " ")
+    cleaned = cleaned.replace("\x00", "").replace("\t", " ")
+    if cleaned.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + cleaned
+    return cleaned
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def handover_export(request):
+    """Small, privacy-minimized manager register; never a sensitive evidence dump."""
+    if not request.user.is_active:
+        return Response({"detail": "An active manager is required."}, status=403)
+    orgs, branches = _manager_scopes(request.user)
+    if not orgs and not branches:
+        return Response({"detail": "Management role required for register export."}, status=403)
+    days = _query_number(request.query_params, "days", 7)
+    if days not in (7, 30):
+        raise ValidationError({"days": "Choose the past 7 or 30 days."})
+    qs = ShiftHandover.objects.filter(
+        Q(organisation_id__in=orgs) | Q(branch_id__in=branches),
+        created_at__gte=timezone.now()-timedelta(days=days),
+    )
+    for field in ("organisation", "branch"):
+        if field in request.query_params:
+            value = _query_number(request.query_params, field, 0)
+            if value < 1:
+                raise ValidationError({field: "Choose a positive identifier."})
+            qs = qs.filter(**{field+"_id": value})
+    current_state = request.query_params.get("status", "all")
+    if current_state not in ("all", *ShiftHandover.Status.values, *FOLLOWUP_FILTERS):
+        raise ValidationError({"status": "Invalid handover register filter."})
+    if current_state in FOLLOWUP_FILTERS:
+        qs = _overdue_queryset(qs, current_state, timezone.now())
+    elif current_state != "all":
+        qs = qs.filter(status=current_state)
+    if qs.count() > 1000:
+        return Response({"detail": "More than 1,000 handovers match. Narrow the branch, status or period."},
+                        status=409)
+    rows = qs.select_related(
+        "branch", "site", "incoming", "incoming__employee", "incoming__shift",
+        "outgoing", "outgoing__employee", "outgoing__shift",
+    ).order_by("-created_at", "-pk")
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(CSV_EXPORT_FIELDS)
+    for h in rows:
+        due, overdue = _followup(h)
+        writer.writerow([_safe_csv(value) for value in (
+            h.pk, h.organisation_id, h.branch.name, h.site.name,
+            h.created_at.isoformat(), h.outgoing.employee.full_name,
+            h.incoming.employee.full_name, h.status,
+            h.received_at.isoformat() if h.received_at else "",
+            h.reviewed_at.isoformat() if h.reviewed_at else "",
+            due.isoformat() if due else "", "yes" if overdue else "no",
+        )])
+    response = HttpResponse(output.getvalue(), content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="icommand360-handover-register.csv"'
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response

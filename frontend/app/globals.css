@@ -804,3 +804,7 @@
 .handover-audit-events ol{margin:0;padding-left:18px;display:grid;gap:9px}
 .handover-audit-events li small{display:block;opacity:.8;margin-top:2px}
 .handover-audit-events>small{opacity:.8}
+
+.handover-export-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;font-size:13px}
+.handover-export-actions a.secondary{display:inline-flex;gap:7px;align-items:center;text-decoration:none;min-height:36px;padding:9px 13px;border:1px solid #b7ccda;border-radius:9px}
+.handover-export-actions small{opacity:.8}

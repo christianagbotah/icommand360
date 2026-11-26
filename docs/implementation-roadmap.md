@@ -462,3 +462,9 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [ ] Identity, event order and server timestamp derived from existing AuditEvent rows without rewriting or generating a new event. Do not expose raw sensitive AuditEvent.changes JSON (equipment manifest, incident snapshot, notes).
 - [ ] On-demand mobile-friendly timeline, closed when current scope or current page changes. Do not confuse in-app audit logs with cryptographic WORM records or legally qualified signatures.
 - [ ] Separate negative tests for revoked guard, former employee, inactive user, site-scoped nonmanager and sibling branch. Require tagged CI and production safety rehearsal before marking live.
+
+## Privacy-minimized handover register export — batch preparation
+
+- [ ] Authorized branch/HQ managers can download the last 7 or 30 days of their own branch's handover status metadata, capped at 1,000 rows. Guard, site-only and unrelated-company users cannot export.
+- [ ] CSV shields cell-leading spreadsheet formulas and strips newlines/tabs. No confidential briefing text, incident snapshots, private evidence data or equipment manifests are exported.
+- [ ] Export respects pending/approved/rejected and illustrative overdue filters, includes no-store headers, and performs no write/audit side effect. Full GitHub CI and guarded release are required before claiming live.

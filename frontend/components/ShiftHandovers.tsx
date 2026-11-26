@@ -17,7 +17,7 @@ type Handover={
   followup_due_at:string|null;followup_overdue:boolean;followup_notice:string;
 };
 type Filter="all"|Handover["status"]|"overdue_receiver"|"overdue_supervisor"|"overdue_all";
-type ListResponse={results:Handover[];total:number;summary:Record<Filter,number>;has_more:boolean;next_offset:number|null};
+type ListResponse={results:Handover[];total:number;summary:Record<Filter,number>;has_more:boolean;next_offset:number|null;can_export:boolean};
 type Decision="acknowledge"|"reject_receiver"|"approve"|"reject_supervisor";
 type HandoverAuditEvent={event_id:number;occurred_at:string;label:string;actor:string;event_type:string};
 const filters:Filter[]=["all","pending_receiver","pending_supervisor","overdue_all","overdue_receiver","overdue_supervisor","approved","rejected"];
@@ -51,7 +51,7 @@ export default function ShiftHandovers({organisation,branch}:{organisation:numbe
     overdue_all:0,overdue_receiver:0,overdue_supervisor:0,
     approved:0,rejected:0,
   });
-  const [total,setTotal]=useState(0),[hasMore,setHasMore]=useState(false);
+  const [total,setTotal]=useState(0),[hasMore,setHasMore]=useState(false),[canExport,setCanExport]=useState(false);
   const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
   const [error,setError]=useState(""),[notice,setNotice]=useState("");
   const [outgoing,setOutgoing]=useState<number|null>(null),[incoming,setIncoming]=useState<number|null>(null);
@@ -77,7 +77,7 @@ export default function ShiftHandovers({organisation,branch}:{organisation:numbe
       if(token!==generation.current)return;
       if(offset>0&&offset>=response.total){setOffset(v=>Math.max(0,v-20));return;}
       setRows(response.results);setTotal(response.total);setCounts(response.summary);
-      setHasMore(response.has_more);setDuties(candidates.results);
+      setHasMore(response.has_more);setCanExport(response.can_export);setDuties(candidates.results);
     }catch(e){if(token===generation.current)setError(e instanceof Error?e.message:"Unable to load handovers.");
     }finally{if(token===generation.current)setLoading(false);}
   },[organisation,branch,filter,offset]);
@@ -213,6 +213,19 @@ export default function ShiftHandovers({organisation,branch}:{organisation:numbe
       <div className="handover-section-head"><div><h3><Users size={19}/> Handover register & approvals</h3>
         <p>Only your own duties and the branches you supervise.</p></div>
         <span className="handover-meta">{total.toLocaleString("en-GH")} records</span></div>
+      {canExport&&<div className="handover-export-actions">
+        <a className="secondary" download
+          href={"/api/v1/shift-handovers/export/?"+
+            new URLSearchParams({
+              days:"30",
+              status:filter,
+              ...(organisation?{organisation:String(organisation)}:{}),
+              ...(branch?{branch:String(branch)}:{}),
+            })}>
+          Export authorized 30-day register (CSV)
+        </a>
+        <small>Summary metadata only. No confidential handover notes or evidence bytes.</small>
+      </div>}
       <div className="handover-filters" aria-label="Handover status counts">
         {filters.map(state=><button key={state} type="button" aria-pressed={filter===state}
           className={state===filter?"handover-filter-active":""} disabled={busy}
