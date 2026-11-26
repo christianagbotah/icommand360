@@ -13,7 +13,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, F, Q
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.exceptions import ValidationError, PermissionDenied
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -41,7 +41,7 @@ def _effective_followup_policy(organisation_id, branch_id):
         "-branch_id"
     ))
     for policy in policies:
-        if policy.branch_id == branch_id:
+        if branch_id is not None and policy.branch_id == branch_id:
             return policy.receiver_minutes, policy.supervisor_minutes, "branch"
     for policy in policies:
         if policy.branch_id is None:
