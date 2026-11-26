@@ -34,7 +34,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="shifthandover",
             name="followup_policy_source",
-            field=models.CharField(default="legacy_default", max_length=20),
+            field=models.CharField(default="legacy_default", db_default="legacy_default", max_length=20),
         ),
         migrations.CreateModel(
             name="ShiftHandoverFollowupPolicy",
