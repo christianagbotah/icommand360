@@ -35,7 +35,7 @@ class ShiftHandover(TimeStamped):
     supervisor_followup_minutes = models.PositiveSmallIntegerField(null=True, blank=True)
     receiver_followup_due_at = models.DateTimeField(null=True, blank=True)
     supervisor_followup_due_at = models.DateTimeField(null=True, blank=True)
-    followup_policy_source = models.CharField(max_length=20, default="legacy_default")
+    followup_policy_source = models.CharField(max_length=20, default="legacy_default", db_default="legacy_default")
 
     class Meta:
         ordering = ["-created_at", "-pk"]
