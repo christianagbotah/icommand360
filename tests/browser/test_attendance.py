@@ -135,7 +135,17 @@ def run():
                 guard_handover.get_by_role("button", name="Add item").click()
                 guard_handover.get_by_label("Item", exact=True).fill("Site radio")
                 guard_handover.get_by_role("button", name="Submit handover").click()
-                guard.get_by_role("alertdialog").get_by_role("button", name="Submit for receipt").click()
+                with guard.expect_response(
+                    lambda response: response.request.method == "POST"
+                    and response.url.endswith("/api/v1/shift-handovers/"),
+                    timeout=20000,
+                ) as submitted:
+                    guard.get_by_role("alertdialog").get_by_role("button", name="Submit for receipt").click()
+                submission = submitted.value
+                if submission.status != 201:
+                    error_detail = submission.json()
+                    print("HANDOVER_SUBMISSION_HTTP", submission.status, str(error_detail)[:1200])
+                    raise AssertionError("New handover submission returned an error.")
                 expect(guard_handover.get_by_role("status").filter(
                     has_text="Handover submitted"
                 )).to_be_visible()
