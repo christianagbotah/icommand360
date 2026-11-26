@@ -1,0 +1,95 @@
+name: iCommand360 isolated browser acceptance
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - 'backend/operations/**'
+      - 'backend/config/**'
+      - 'tests/browser/**'
+      - '.github/workflows/browser-acceptance.yml'
+  pull_request:
+    paths:
+      - 'frontend/**'
+      - 'backend/operations/**'
+      - 'backend/config/**'
+      - 'tests/browser/**'
+      - '.github/workflows/browser-acceptance.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  officer-supervisor-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: 'true'
+      DJANGO_TESTING: '1'
+      COOKIE_SECURE: '0'
+      DJANGO_CSRF_TRUSTED_ORIGINS: 'http://127.0.0.1:3158'
+      ICOMMAND_API_UPSTREAM: 'http://127.0.0.1:8184'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Install GitHub-runner-only browser and backend dependencies
+        run: |
+          python -m pip install -r backend/requirements.txt playwright==1.58.0
+          python -m playwright install --with-deps chromium
+          pnpm --dir frontend install --frozen-lockfile
+      - name: Compile standalone browser-test portal (GitHub only)
+        run: pnpm --dir frontend build
+      - name: Browser E2E in ephemeral SQLite and synthetic company
+        env:
+          BROWSER_UAT_ARTIFACTS: ${{ runner.temp }}/icommand-browser-uat-artifacts
+        run: |
+          set -Eeuo pipefail
+          # This database is NOT the live VPS/PostgreSQL database. It only
+          # exists inside this disposable GitHub runner.
+          export DATABASE_URL="sqlite:///${RUNNER_TEMP}/icommand-browser-acceptance.sqlite3"
+          python backend/manage.py migrate --noinput
+          python tests/browser/seed_attendance.py "${RUNNER_TEMP}/icommand-browser-fixture.json"
+          python backend/manage.py runserver --noreload 127.0.0.1:8184 >"${RUNNER_TEMP}/icommand-browser-backend.log" 2>&1 &
+          BACKEND_PID=$!
+          (cd frontend && pnpm start) >"${RUNNER_TEMP}/icommand-browser-frontend.log" 2>&1 &
+          FRONTEND_PID=$!
+          trap 'kill "$FRONTEND_PID" "$BACKEND_PID" 2>/dev/null || true' EXIT
+          echo "Verifying isolated local application readiness, not production."
+          for attempt in $(seq 1 90); do
+            if curl -fsS --max-time 3 "http://127.0.0.1:3158/api/v1/health/" >/dev/null &&
+               curl -fsS --max-time 3 "http://127.0.0.1:3158/" >/dev/null; then
+              break
+            fi
+            if [ "$attempt" -eq 90 ]; then
+              echo "Ephemeral application failed to boot."
+              tail -30 "${RUNNER_TEMP}/icommand-browser-backend.log" || true
+              tail -30 "${RUNNER_TEMP}/icommand-browser-frontend.log" || true
+              exit 1
+            fi
+            sleep 2
+          done
+          python tests/browser/test_attendance.py "${RUNNER_TEMP}/icommand-browser-fixture.json"
+      - name: Preserve isolated screenshots after failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: icommand-attendance-browser-e2e-${{ github.run_id }}
+          path: ${{ runner.temp }}/icommand-browser-uat-artifacts/
+          if-no-files-found: ignore
+          retention-days: 7
