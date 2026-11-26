@@ -51,6 +51,10 @@ site_b = Site.objects.create(
     organisation=org, branch=takoradi, client=client_b, region=region,
     code="BROWSER-PRIVATE", name="Private Takoradi Post",
 )
+retry_site = Site.objects.create(
+    organisation=org, branch=accra, client=client_a, region=region,
+    code="BROWSER-RETRY", name="Accra Retry Post",
+)
 guard = User.objects.create_user("browser.attendance.officer", password=password)
 supervisor = User.objects.create_user("browser.attendance.supervisor", password=password)
 incoming_guard = User.objects.create_user("browser.handover.incoming", password=password)
@@ -96,6 +100,20 @@ handover_incoming_shift = Shift.objects.create(
 ShiftAssignment.objects.create(
     shift=handover_incoming_shift, employee=handover_incoming_employee,
 )
+retry_outgoing_shift = Shift.objects.create(
+    organisation=org, branch=accra, site=retry_site,
+    starts_at=now-timedelta(hours=4), ends_at=now+timedelta(hours=1),
+)
+retry_incoming_shift = Shift.objects.create(
+    organisation=org, branch=accra, site=retry_site,
+    starts_at=now+timedelta(minutes=30), ends_at=now+timedelta(hours=8),
+)
+retry_outgoing_assignment = ShiftAssignment.objects.create(
+    shift=retry_outgoing_shift, employee=officer_a,
+)
+retry_incoming_assignment = ShiftAssignment.objects.create(
+    shift=retry_incoming_shift, employee=handover_incoming_employee,
+)
 assignment_b = ShiftAssignment.objects.create(shift=shift_b, employee=officer_b)
 # Prepopulate one private sibling-branch request. A manager in Accra must never
 # see it or its summary count, even if the URL does not specify a branch.
@@ -122,6 +140,9 @@ fixture = {
     ).strftime("%Y-%m-%dT%H:%M"),
     "main_site": site_a.name,
     "private_site": site_b.name,
+    "retry_site": retry_site.name,
+    "retry_outgoing_id": retry_outgoing_assignment.pk,
+    "retry_incoming_id": retry_incoming_assignment.pk,
     "officer_name": officer_a.full_name,
 }
 Path(sys.argv[1]).write_text(json.dumps(fixture), encoding="utf-8")

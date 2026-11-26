@@ -23,7 +23,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [x] A03 Surface current branch/HQ handover follow-up queue, priority filters and clear due-time labels on responsive mobile/desktop UI, with duplicate-free pagination.
 - [x] A04 CI regression for all A01-A03, including database checks, race boundaries, no audit write on read and unauthorized users.
 - [x] A05 Immutable handover event history with signed-in-portal acknowledgment provenance; clarify no qualified digital-signature/physical proof.
-- [ ] A06 Independent supervisor notes on rejected disputed equipment and explicit follow-up handover workflow without overwriting original declarations.
+- [x] A06 Independent supervisor notes on rejected disputed equipment and explicit follow-up handover workflow without overwriting original declarations.
 - [x] A07 Handover register by site and shift, date range, counts and authorized export with CSV injection protections.
 - [ ] A08 Company-configurable illustrative follow-up targets with future-case snapshot and branch override; no accidental retroactive SLA changes.
 - [ ] A09 Dedicated handover reminder queue via existing internal inbox, idempotent timer and recipient isolation; no external delivery claims.
@@ -94,4 +94,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 ## Batch records
 
 - 2026-11-26: v0.4.1 SHA edc1b2ebbf8ac404a1512a85abd468c95d26c0f2 released after all source/tag GitHub tests, PostgreSQL checks, browser acceptance, checksum-verified rehearsal, activation and live HTTP 200/API auth 403 checks. A01-A05 and A07 completed.
-- 2026-11-26: A06 corrective-retry provenance and approved-duplicate prevention selected as the next independent batch; CI and production release still pending.
+- 2026-11-26: v0.4.2 SHA 92fea85d953583ed71f10668fbcd05d3fcc95cc2 deployed after complete GitHub/postgres/browser tests, tagged checksum runtime, rehearsal and live health. A06 retry provenance and approved-duplicate prevention completed.
+- 2026-11-26: Extending isolated Chromium acceptance for manager export, decision timeline, receiver dispute, corrected retry and approval; no production changes from test-only updates.

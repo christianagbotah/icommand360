@@ -66,7 +66,7 @@ def run():
                 own = guard.get_by_role("region", name="Attendance corrections")
                 expect(own.get_by_role("heading", name="My attendance correction requests")).to_be_visible()
                 expect(own.get_by_text(fixture["main_site"])).to_be_visible()
-                own.get_by_role("button", name="Request correction").click()
+                own.get_by_role("button", name="Request correction").first.click()
                 own.get_by_label("Claimed status").select_option("late")
                 own.get_by_label("Claimed check-in (local time)").fill(fixture["check_in_local"])
                 own.get_by_label("Reason", exact=True).fill(
@@ -187,6 +187,128 @@ def run():
                 manager.get_by_role("alertdialog").get_by_role("button", name="Record decision").click()
                 expect(supervisor_handover.locator(".handover-state-approved")).to_be_visible()
                 print("BROWSER_SHIFT_HANDOVER_INDEPENDENT_SUPERVISOR_APPROVAL_PASSED")
+
+                # Review the allowlisted, read-only decision timeline. The
+                # browser and API share this test account's session cookies.
+                supervisor_handover.get_by_role(
+                    "button", name="View audited timeline"
+                ).click()
+                history = supervisor_handover.locator(".handover-audit-events")
+                expect(history.get_by_text(
+                    "Outgoing officer recorded a handover")).to_be_visible()
+                expect(history.get_by_text(
+                    "Incoming officer acknowledged the briefing")).to_be_visible()
+                expect(history.get_by_text(
+                    "Independent supervisor approved the handover")).to_be_visible()
+                expect(history.locator("li")).to_have_count(3)
+                expect(history.get_by_text(
+                    "North access gate is secured.")).to_have_count(0)
+                supervisor_handover.get_by_role(
+                    "button", name="Close audit history").click()
+                print("BROWSER_HANDOVER_AUDIT_HISTORY_REDACTED_PASSED")
+
+                # The restricted 30-day CSV contains tabular metadata only.
+                # Normal guards must not be able to download branch registers.
+                exported = manager.request.get(
+                    origin + "/api/v1/shift-handovers/export/?days=30")
+                assert exported.status == 200, (
+                    f"Scoped manager handover export: HTTP {exported.status}")
+                assert "Handover ID,Organisation ID" in exported.text()
+                assert "Site radio" not in exported.text()
+                assert "North access gate is secured." not in exported.text()
+                assert guard.request.get(
+                    origin + "/api/v1/shift-handovers/export/").status == 403
+                print("BROWSER_HANDOVER_MANAGER_EXPORT_SCOPE_PASSED")
+
+                # A second fictional security post exercises the rejection,
+                # immutable original, and corrected resubmission workflow.
+                guard_handover.get_by_role("button", name="Refresh").click()
+                guard_handover.get_by_label("Outgoing duty").select_option(
+                    str(fixture["retry_outgoing_id"]))
+                guard_handover.get_by_label("Incoming officer").select_option(
+                    str(fixture["retry_incoming_id"]))
+                guard_handover.get_by_label("Outgoing briefing").fill(
+                    "Initial keys count is under review; a revised briefing may be necessary.")
+                guard_handover.get_by_role(
+                    "button", name="Submit handover").click()
+                with guard.expect_response(
+                    lambda response: response.request.method == "POST"
+                    and response.url.endswith("/api/v1/shift-handovers/"),
+                    timeout=20000
+                ) as first_retry_submission:
+                    guard.get_by_role("alertdialog").get_by_role(
+                        "button", name="Submit for receipt").click()
+                assert first_retry_submission.value.status == 201, (
+                    first_retry_submission.value.text())
+                expect(guard_handover.locator(".handover-case").filter(
+                    has_text=fixture["retry_site"]).first).to_be_visible()
+                receiver_handover.get_by_role("button", name="Refresh").click()
+                receiver_handover.get_by_role(
+                    "button", name="Dispute handover").click()
+                receiver_handover.get_by_label(
+                    "Written explanation").fill(
+                    "The declared key count is incorrect, so a corrected written handover is required.")
+                receiver_handover.get_by_role(
+                    "button", name="Record decision").click()
+                receiver.get_by_role("alertdialog").get_by_role(
+                    "button", name="Record decision").click()
+                expect(receiver_handover.locator(
+                    ".handover-state-rejected")).to_be_visible()
+                print("BROWSER_HANDOVER_INCOMING_DISPUTE_PASSED")
+
+                guard_handover.get_by_role("button", name="Refresh").click()
+                guard_handover.get_by_label("Outgoing duty").select_option(
+                    str(fixture["retry_outgoing_id"]))
+                guard_handover.get_by_label("Incoming officer").select_option(
+                    str(fixture["retry_incoming_id"]))
+                guard_handover.get_by_label("Outgoing briefing").fill(
+                    "Corrected briefing: verified the written key count and marked missing items for supervisor review.")
+                guard_handover.get_by_role(
+                    "button", name="Submit handover").click()
+                with guard.expect_response(
+                    lambda response: response.request.method == "POST"
+                    and response.url.endswith("/api/v1/shift-handovers/"),
+                    timeout=20000
+                ) as second_retry_submission:
+                    guard.get_by_role("alertdialog").get_by_role(
+                        "button", name="Submit for receipt").click()
+                corrected = second_retry_submission.value
+                assert corrected.status == 201, corrected.text()
+                corrected_row = corrected.json()["handover"]
+                assert corrected_row["prior_rejected_handover_id"] is not None
+                expect(guard_handover.get_by_text(
+                    "Corrected submission:", exact=False)).to_be_visible()
+                expect(guard_handover.locator(
+                    ".handover-state-rejected")).to_be_visible()
+                print("BROWSER_HANDOVER_CORRECTED_RETRY_PROVENANCE_PASSED")
+
+                receiver_handover.get_by_role("button", name="Refresh").click()
+                receiver_handover.get_by_role(
+                    "button", name="Acknowledge receipt").click()
+                receiver_handover.get_by_label(
+                    "Written explanation").fill(
+                    "I reviewed the corrected written key count and accept the briefing.")
+                receiver_handover.get_by_role(
+                    "button", name="Record decision").click()
+                receiver.get_by_role("alertdialog").get_by_role(
+                    "button", name="Record decision").click()
+                supervisor_handover.get_by_role("button", name="Refresh").click()
+                supervisor_handover.get_by_role(
+                    "button", name="Supervisor approve").click()
+                supervisor_handover.get_by_label(
+                    "Written explanation").fill(
+                    "I independently checked the corrected key register and both shift statements.")
+                supervisor_handover.get_by_role(
+                    "button", name="Record decision").click()
+                manager.get_by_role("alertdialog").get_by_role(
+                    "button", name="Record decision").click()
+                expect(supervisor_handover.locator(
+                    ".handover-state-approved")).to_have_count(2)
+                guard_handover.get_by_role("button", name="Refresh").click()
+                assert guard_handover.get_by_label(
+                    "Outgoing duty").locator(
+                        f'option[value="{fixture["retry_outgoing_id"]}"]').count() == 0
+                print("BROWSER_HANDOVER_APPROVED_RETRY_LOCK_PASSED")
 
                 # Real mobile viewport: sign in and open scoped supervisor
                 # review through the collapsible drawer, without lateral scroll.
