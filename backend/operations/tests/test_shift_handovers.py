@@ -646,3 +646,26 @@ class ShiftHandoverTests(TestCase):
         self.api.force_authenticate(user=self.sibling_manager)
         self.assertEqual(self.api.get(
             "/api/v1/shift-handovers/?status=overdue_all").data["total"], 0)
+
+    def test_previous_release_can_insert_after_additive_schema_upgrade(self):
+        # Use the actual 0032 historical ORM state against the current schema.
+        # The old runtime does not include the five new fields in its INSERT.
+        from django.db import connection
+        from django.db.migrations.loader import MigrationLoader
+        historical = MigrationLoader(connection).project_state(
+            ("operations", "0032_shifthandover")
+        ).apps.get_model("operations", "ShiftHandover")
+        row = historical.objects.create(
+            organisation_id=self.org.pk, branch_id=self.branch.pk,
+            site_id=self.site.pk, outgoing_id=self.outgoing.pk,
+            incoming_id=self.incoming.pk, initiated_by_id=self.outgoing_user.pk,
+            outgoing_summary="Legacy runtime compatibility fixture.",
+        )
+        current = ShiftHandover.objects.get(pk=row.pk)
+        self.assertEqual(current.followup_policy_source, "legacy_default")
+        self.assertIsNone(current.receiver_followup_due_at)
+        self.assertIsNone(current.supervisor_followup_due_at)
+        historical.objects.filter(pk=row.pk).update(receiver_note="Legacy update")
+        current.refresh_from_db()
+        self.assertEqual(current.receiver_note, "Legacy update")
+        self.assertEqual(current.followup_policy_source, "legacy_default")
