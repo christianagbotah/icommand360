@@ -119,6 +119,17 @@ class ShiftHandoverTests(TestCase):
         self.assertEqual(AuditEvent.objects.filter(action="shift_handover_initiated").count(), 1)
         self.assertEqual(self.create().status_code, 409)
 
+    def test_empty_incident_snapshot_and_optional_equipment_are_valid(self):
+        # Valid sites frequently have no active incidents or special
+        # equipment to declare. Do not reject an otherwise valid handover.
+        Incident.objects.filter(site=self.site).update(status="closed")
+        response = self.create(equipment_manifest=[], incident_notes="")
+        self.assertEqual(response.status_code, 201, response.data)
+        handover = ShiftHandover.objects.get()
+        self.assertEqual(handover.incident_snapshot, [])
+        self.assertEqual(handover.equipment_manifest, [])
+        self.assertEqual(handover.incident_notes, "")
+
     def test_receiver_countersigns_then_separate_supervisor_approves_without_side_effects(self):
         h = self.make()
         self.api.force_authenticate(user=self.manager)

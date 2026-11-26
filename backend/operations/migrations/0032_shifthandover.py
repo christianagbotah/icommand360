@@ -18,8 +18,8 @@ class Migration(migrations.Migration):
                 ("updated_at", models.DateTimeField(auto_now=True)),
                 ("outgoing_summary", models.TextField()),
                 ("incident_notes", models.TextField(blank=True)),
-                ("incident_snapshot", models.JSONField(default=list)),
-                ("equipment_manifest", models.JSONField(default=list)),
+                ("incident_snapshot", models.JSONField(default=list, blank=True)),
+                ("equipment_manifest", models.JSONField(default=list, blank=True)),
                 ("status", models.CharField(
                     choices=[("pending_receiver", "Awaiting incoming officer"), ("pending_supervisor", "Awaiting independent supervisor"),
                              ("approved", "Supervisor approved"), ("rejected", "Rejected")], default="pending_receiver", max_length=22)),
