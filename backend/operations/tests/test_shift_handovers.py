@@ -775,3 +775,27 @@ class ShiftHandoverTests(TestCase):
         self.api.force_authenticate(user=self.sibling_manager)
         self.assertEqual(self.api.get(path).status_code, 404)
         self.assertEqual(self.api.get("/api/v1/control-room/handover-escalations/").data["total"], 0)
+
+    def test_handover_escalation_reuses_active_case_and_hides_revoked_guard(self):
+        from operations.models import HandoverEscalation, ControlRoomCase, ControlRoomEvent
+        h = self.make()
+        incident = Incident.objects.get(reference="UNRESOLVED-001")
+        path = f"/api/v1/shift-handovers/{h.pk}/escalations/"
+        self.api.force_authenticate(user=self.outgoing_user)
+        r = self.api.post(path, {"incident": incident.pk,
+            "reason": "Existing unresolved incident needs continued coordination."}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        item = HandoverEscalation.objects.get()
+        AccessGrant.objects.filter(user=self.outgoing_user, role="guard").delete()
+        self.assertEqual(self.api.get(path).status_code, 404)
+        case = ControlRoomCase.objects.create(incident=incident, opened_by=self.hq)
+        self.api.force_authenticate(user=self.manager)
+        r = self.api.post(f"/api/v1/control-room/handover-escalations/{item.pk}/review/",
+            {"action": "approve", "note": "Link this request to existing internal case."}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["case"], case.pk)
+        self.assertEqual(ControlRoomCase.objects.filter(incident=incident).count(), 1)
+        self.assertEqual(ControlRoomEvent.objects.filter(case=case, action="note").count(), 1)
+        case.refresh_from_db()
+        self.assertEqual(case.state, "queued")
+        self.assertIsNone(case.assigned_to_id)
