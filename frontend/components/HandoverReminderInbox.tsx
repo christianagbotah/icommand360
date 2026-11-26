@@ -34,13 +34,13 @@ export default function HandoverReminderInbox(){
         headers:{"Content-Type":"application/json","X-CSRFToken":csrf()},body:"{}"});
       if(!res.ok)throw new Error("Unable to mark reminder as read. Refresh to check current access.");
       await refresh();
-    }catch(e){setError(e instanceof Error?e.message:"Reminder request failed.");}
+    }catch(e){await refresh();setError(e instanceof Error?e.message:"Reminder request failed.");}
     finally{setBusy(null);}
   }
   return <section className="command-inbox panel" aria-label="My handover reminders">
     <div className="command-inbox-heading">
       <div><h3><BellRing size={19}/> My handover reminders</h3>
-        <p>Outstanding incoming acknowledgments and independent reviews.</p></div>
+        <p>Outstanding reminders across your currently authorized branches.</p></div>
       <div><span className="command-inbox-unread">{data?data.unread+" unread":"—"}</span>
         <button type="button" aria-label="Refresh handover reminders" onClick={()=>void refresh()}><RefreshCw size={16}/></button></div>
     </div>
