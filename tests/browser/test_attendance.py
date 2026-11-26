@@ -122,6 +122,62 @@ def run():
                 expect(own.get_by_text(fixture["private_site"])).to_have_count(0)
                 print("BROWSER_OFFICER_APPROVAL_VISIBILITY_PASSED")
 
+                # Three-party duty handover via real browser, with no physical
+                # custody/attendance/incident side-effects.
+                select_menu(guard, "Shift handovers")
+                guard_handover = guard.locator(".handover-studio")
+                expect(guard_handover.get_by_text("Every change of guard, accounted for.")).to_be_visible()
+                guard_handover.get_by_label("Outgoing duty").select_option(index=1)
+                guard_handover.get_by_label("Incoming officer").select_option(index=1)
+                guard_handover.get_by_label("Outgoing briefing").fill(
+                    "North access gate is secured. Incoming officer must verify all sealed patrol keys."
+                )
+                guard_handover.get_by_role("button", name="Add item").click()
+                guard_handover.get_by_label("Item", exact=True).fill("Site radio")
+                guard_handover.get_by_role("button", name="Submit handover").click()
+                guard.get_by_role("alertdialog").get_by_role("button", name="Submit for receipt").click()
+                expect(guard_handover.get_by_role("status").filter(
+                    has_text="Handover submitted"
+                )).to_be_visible()
+                print("BROWSER_SHIFT_HANDOVER_OUTGOING_SUBMISSION_PASSED")
+
+                # Sibling branch must not receive or count an Accra handover.
+                select_menu(sibling, "Shift handovers")
+                sibling_handover = sibling.locator(".handover-studio")
+                expect(sibling_handover.get_by_text(fixture["main_site"])).to_have_count(0)
+                print("BROWSER_SHIFT_HANDOVER_CROSS_BRANCH_ISOLATION_PASSED")
+
+                receiver_ctx, receiver = login(browser, fixture["incoming_guard"])
+                contexts.append(receiver_ctx)
+                pages.append(("incoming_guard", receiver))
+                select_menu(receiver, "Shift handovers")
+                receiver_handover = receiver.locator(".handover-studio")
+                expect(receiver_handover.get_by_text(fixture["main_site"])).to_be_visible()
+                receiver_handover.get_by_role("button", name="Acknowledge receipt").click()
+                receiver_handover.get_by_label("Written explanation").fill(
+                    "I read the briefing and will check the north access gate and key register."
+                )
+                receiver_handover.get_by_role("button", name="Record decision").click()
+                receiver.get_by_role("alertdialog").get_by_role("button", name="Record decision").click()
+                expect(receiver_handover.get_by_role("status").filter(
+                    has_text="Decision recorded"
+                )).to_be_visible()
+                print("BROWSER_SHIFT_HANDOVER_INCOMING_ACKNOWLEDGMENT_PASSED")
+
+                select_menu(manager, "Shift handovers")
+                supervisor_handover = manager.locator(".handover-studio")
+                expect(supervisor_handover.get_by_role(
+                    "button", name="Supervisor approve"
+                )).to_be_visible()
+                supervisor_handover.get_by_role("button", name="Supervisor approve").click()
+                supervisor_handover.get_by_label("Written explanation").fill(
+                    "I independently reviewed the site log and confirmed the written duty handover."
+                )
+                supervisor_handover.get_by_role("button", name="Record decision").click()
+                manager.get_by_role("alertdialog").get_by_role("button", name="Record decision").click()
+                expect(supervisor_handover.locator(".handover-state-approved")).to_be_visible()
+                print("BROWSER_SHIFT_HANDOVER_INDEPENDENT_SUPERVISOR_APPROVAL_PASSED")
+
                 # Real mobile viewport: sign in and open scoped supervisor
                 # review through the collapsible drawer, without lateral scroll.
                 mobile_ctx, mobile = login(browser, fixture["supervisor"], mobile=True)

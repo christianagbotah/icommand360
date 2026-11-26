@@ -53,11 +53,13 @@ site_b = Site.objects.create(
 )
 guard = User.objects.create_user("browser.attendance.officer", password=password)
 supervisor = User.objects.create_user("browser.attendance.supervisor", password=password)
+incoming_guard = User.objects.create_user("browser.handover.incoming", password=password)
 sibling = User.objects.create_user("browser.attendance.sibling", password=password)
 other_guard = User.objects.create_user("browser.attendance.otherofficer", password=password)
 for user, branch, role in (
     (guard, accra, "guard"),
     (supervisor, accra, "supervisor"),
+    (incoming_guard, accra, "guard"),
     (sibling, takoradi, "supervisor"),
     (other_guard, takoradi, "guard"),
 ):
@@ -82,6 +84,18 @@ shift_b = Shift.objects.create(
     organisation=org, branch=takoradi, site=site_b, starts_at=start, ends_at=end,
 )
 assignment_a = ShiftAssignment.objects.create(shift=shift_a, employee=officer_a)
+handover_incoming_employee = Employee.objects.create(
+    organisation=org, branch=accra, user=incoming_guard,
+    employee_number="BROWSER-INCOMING-ACC",
+    first_name="Akosua", last_name="Incoming", role="guard",
+)
+handover_incoming_shift = Shift.objects.create(
+    organisation=org, branch=accra, site=site_a,
+    starts_at=end-timedelta(hours=1), ends_at=end+timedelta(hours=7),
+)
+ShiftAssignment.objects.create(
+    shift=handover_incoming_shift, employee=handover_incoming_employee,
+)
 assignment_b = ShiftAssignment.objects.create(shift=shift_b, employee=officer_b)
 # Prepopulate one private sibling-branch request. A manager in Accra must never
 # see it or its summary count, even if the URL does not specify a branch.
@@ -100,6 +114,7 @@ fixture = {
     "origin": "http://127.0.0.1:3158",
     "password": password,
     "guard": guard.username,
+    "incoming_guard": incoming_guard.username,
     "supervisor": supervisor.username,
     "sibling_supervisor": sibling.username,
     "check_in_local": (start + timedelta(minutes=25)).astimezone(

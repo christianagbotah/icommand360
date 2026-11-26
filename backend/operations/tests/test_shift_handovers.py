@@ -161,7 +161,9 @@ class ShiftHandoverTests(TestCase):
         AccessGrant.objects.create(user=self.outgoing_user, organisation=self.org,
                                    branch=self.branch, role="supervisor")
         self.api.force_authenticate(user=self.outgoing_user)
-        self.assertEqual(self.act(h.pk, action="approve").status_code, 403)
+        # A requester cannot become an independent reviewer later by
+        # adding a role. Hide this out-of-scope decision as 404.
+        self.assertEqual(self.act(h.pk, action="approve").status_code, 404)
 
     def test_cross_branch_and_site_scoped_review_are_hidden(self):
         h = self.make()
