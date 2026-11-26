@@ -325,6 +325,31 @@ def run():
                     raise AssertionError(f"Mobile dashboard horizontally overflows viewport by {overflow}px")
                 mobile.screenshot(path=str(artifacts / "attendance-mobile-390.png"), full_page=True)
                 print("BROWSER_MOBILE_390PX_SUPERVISOR_REVIEW_PASSED")
+
+                # Branch supervisor: mobile handover history must remain
+                # navigable with the keyboard and never overflow the viewport.
+                select_menu(mobile, "Shift handovers", mobile=True)
+                mobile_handover = mobile.locator(".handover-studio")
+                expect(mobile_handover.locator(".handover-case")).to_have_count(3)
+                history_button = mobile_handover.get_by_role(
+                    "button", name="View audited timeline").first
+                history_button.focus()
+                mobile.keyboard.press("Enter")
+                expect(mobile_handover.locator(
+                    ".handover-audit-events")).to_be_visible()
+                mobile_handover.get_by_role(
+                    "button", name="Close audit history").click()
+                expect(mobile_handover.locator(
+                    ".handover-audit-events")).to_have_count(0)
+                mobile_overflow = mobile.evaluate(
+                    "() => document.documentElement.scrollWidth - window.innerWidth"
+                )
+                if mobile_overflow > 3:
+                    raise AssertionError(
+                        f"Mobile handover register overflows viewport by {mobile_overflow}px")
+                mobile.screenshot(
+                    path=str(artifacts / "handover-mobile-390.png"), full_page=True)
+                print("BROWSER_MOBILE_HANDOVER_REGISTER_KEYBOARD_AND_VIEWPORT_PASSED")
                 print("ISOLATED_ATTENDANCE_BROWSER_ACCEPTANCE_COMPLETE")
             finally:
                 for ctx in contexts:

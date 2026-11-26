@@ -30,7 +30,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [ ] A10 Secure handover escalation linking to control-room intake with independent manager decision, no automatic emergency dispatch.
 - [ ] A11 Officer mobile-friendly handover draft autosave/offline mode with idempotent reconciliation and expiry.
 - [ ] A12 Device handover kit for radios, keys and equipment reconciliation against approved inventory (not declaration alone).
-- [ ] A13 End-to-end browser usability acceptance of create/receive/review, pagination, reject/redo, keyboard and mobile layouts.
+- [ ] A13 End-to-end browser usability acceptance of create/receive/review, pagination, reject/redo, keyboard and mobile layouts. Chromium test covers create/receive/review, reject/correct/reapprove, private audit, export and 390px mobile handover UX; API pagination regression exists, but dedicated browser pagination acceptance still pending.
 - [ ] A14 Company/site client-facing approved continuity confirmation, only after contractual privacy and sharing policies agreed.
 
 ## B. Security officer attendance and post coverage
@@ -96,3 +96,6 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - 2026-11-26: v0.4.1 SHA edc1b2ebbf8ac404a1512a85abd468c95d26c0f2 released after all source/tag GitHub tests, PostgreSQL checks, browser acceptance, checksum-verified rehearsal, activation and live HTTP 200/API auth 403 checks. A01-A05 and A07 completed.
 - 2026-11-26: v0.4.2 SHA 92fea85d953583ed71f10668fbcd05d3fcc95cc2 deployed after complete GitHub/postgres/browser tests, tagged checksum runtime, rehearsal and live health. A06 retry provenance and approved-duplicate prevention completed.
 - 2026-11-26: Extending isolated Chromium acceptance for manager export, decision timeline, receiver dispute, corrected retry and approval; no production changes from test-only updates.
+
+
+- 2026-11-26: Source-only browser acceptance expanded in commit 29afc88476f8651833b859228f995840c7385050. GitHub Chromium run 45792882594 passed; additional mobile handover accessibility acceptance added next. No new VPS runtime deployment needed for test-only changes.
