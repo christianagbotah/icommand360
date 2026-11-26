@@ -6,7 +6,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 from operations.models import (
     AccessGrant, AuditEvent, Branch, Client, Employee, Incident, Organisation,
-    Region, Shift, ShiftAssignment, ShiftHandover, Site,
+    Region, Shift, ShiftAssignment, ShiftHandover, ShiftHandoverFollowupPolicy, Site,
 )
 
 
@@ -486,3 +486,151 @@ class ShiftHandoverTests(TestCase):
         self.assertEqual(response.status_code,409,response.data)
         self.assertEqual(ShiftHandover.objects.count(),1)
         self.assertEqual(ShiftHandover.objects.get().status,"approved")
+
+    def policy(self, user, org=None, branch=None, receiver=45, supervisor=75, **extra):
+        self.api.force_authenticate(user=user)
+        return self.api.post("/api/v1/shift-handovers/followup-policy/", {
+            "organisation": org or self.org.pk, "branch": branch,
+            "receiver_minutes": receiver, "supervisor_minutes": supervisor,
+            "reason": "Documented operational follow-up timing for next guard duties.",
+            **extra,
+        }, format="json")
+
+    def test_company_default_and_branch_override_followup_snapshots_do_not_rewrite_existing_duties(self):
+        old = self.make()
+        self.assertEqual(old.receiver_followup_minutes, 30)
+        self.assertEqual(old.supervisor_followup_minutes, 120)
+        self.assertEqual(old.followup_policy_source, "built_in")
+        original_due = old.receiver_followup_due_at
+        response = self.policy(self.hq, receiver=45, supervisor=80)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["source"], "company")
+        self.assertEqual(self.api.get(
+            f"/api/v1/shift-handovers/followup-policy/?organisation={self.org.pk}"
+        ).data["receiver_minutes"], 45)
+        response = self.policy(self.manager, branch=self.branch.pk,
+                               receiver=12, supervisor=25)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["source"], "branch")
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.act(old.pk, action="reject_receiver",
+                    note="Correcting the written control-room and site equipment briefing."
+                    ).status_code, 200)
+        self.api.force_authenticate(user=self.outgoing_user)
+        retry = self.create()
+        self.assertEqual(retry.status_code, 201, retry.data)
+        new = ShiftHandover.objects.get(pk=retry.data["handover"]["id"])
+        self.assertEqual(new.followup_policy_source, "branch")
+        self.assertEqual(new.receiver_followup_minutes, 12)
+        self.assertEqual(new.supervisor_followup_minutes, 25)
+        self.assertAlmostEqual(
+            (new.receiver_followup_due_at -
+                max(new.created_at, self.in_shift.starts_at)).total_seconds(),
+            12 * 60, delta=1)
+        old.refresh_from_db()
+        self.assertEqual(old.receiver_followup_due_at, original_due)
+        self.assertEqual(old.supervisor_followup_minutes, 120)
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.act(new.pk, action="acknowledge",
+            note="I have read the corrected safety briefing and equipment declaration."
+            ).status_code, 200)
+        new.refresh_from_db()
+        self.assertEqual(new.status, "pending_supervisor")
+        self.assertAlmostEqual((new.supervisor_followup_due_at -
+                                new.received_at).total_seconds(), 25*60, delta=1)
+        saved_due = new.supervisor_followup_due_at
+        self.assertEqual(self.policy(self.manager, branch=self.branch.pk,
+                    receiver=50, supervisor=200).status_code, 200)
+        new.refresh_from_db()
+        self.assertEqual(new.supervisor_followup_due_at, saved_due)
+        self.assertEqual(new.supervisor_followup_minutes, 25)
+        self.assertEqual(ShiftHandoverFollowupPolicy.objects.count(), 2)
+
+    def test_policy_authorization_branch_company_and_other_company_isolation(self):
+        path=f"/api/v1/shift-handovers/followup-policy/?organisation={self.org.pk}"
+        self.api.force_authenticate(user=self.manager)
+        self.assertEqual(self.api.get(path).status_code, 403)
+        self.assertEqual(self.policy(self.manager).status_code, 403)
+        self.assertEqual(self.policy(self.manager, branch=self.sibling_branch.pk).status_code, 403)
+        self.assertEqual(self.policy(self.manager, org=self.other_org.pk,
+                    branch=self.branch.pk).status_code, 404)
+        self.api.force_authenticate(user=self.fake_manager)
+        self.assertEqual(self.api.get(path).status_code, 403)
+        self.assertEqual(self.policy(self.fake_manager,
+                    branch=self.branch.pk).status_code, 403)
+        self.api.force_authenticate(user=self.outgoing_user)
+        self.assertEqual(self.api.get(path).status_code, 403)
+        self.assertEqual(self.policy(self.outgoing_user,
+                    branch=self.branch.pk).status_code, 403)
+        self.api.force_authenticate(user=self.sibling_manager)
+        self.assertEqual(self.api.get(
+                    f"{path}&branch={self.branch.pk}").status_code, 403)
+        self.assertEqual(self.policy(self.sibling_manager,
+                    branch=self.sibling_branch.pk).status_code, 200)
+        self.assertEqual(self.policy(self.hq, receiver=41, supervisor=61).status_code, 200)
+        self.assertEqual(ShiftHandoverFollowupPolicy.objects.count(), 2)
+        self.hq.is_active = False
+        self.hq.save(update_fields=["is_active"])
+        self.assertEqual(self.policy(self.hq).status_code, 403)
+
+    def test_policy_validates_limits_and_reason_and_never_creates_unapproved_entries(self):
+        for fields in (
+            {"receiver": 0}, {"supervisor": 2881},
+            {"receiver": True}, {"receiver": "30"},
+            {"receiver": -10}, {"reason": "short"},
+            {"org": self.other_org.pk}, {"branch": -4},
+        ):
+            response = self.policy(self.hq, branch=self.branch.pk, **fields)
+            self.assertIn(response.status_code, (400,403,404), response.data)
+        self.assertEqual(ShiftHandoverFollowupPolicy.objects.count(), 0)
+        self.assertEqual(AuditEvent.objects.filter(
+            action="shift_handover_followup_policy_saved").count(), 0)
+        response = self.policy(self.hq, branch=self.branch.pk, receiver=2880,
+                               supervisor=2880)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(AuditEvent.objects.filter(
+            action="shift_handover_followup_policy_saved").count(), 1)
+        response = self.api.get(f"/api/v1/shift-handovers/followup-policy/"
+                                f"?organisation={self.org.pk}&branch={self.branch.pk}")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+
+    def test_missing_policy_uses_stable_legacy_deadline_not_new_company_default(self):
+        h = self.make()
+        ShiftHandover.objects.filter(pk=h.pk).update(
+            receiver_followup_minutes=None, supervisor_followup_minutes=None,
+            receiver_followup_due_at=None, supervisor_followup_due_at=None,
+            followup_policy_source="legacy_default",
+            created_at=timezone.now()-timedelta(minutes=95),
+        )
+        self.assertEqual(self.policy(self.hq, receiver=280, supervisor=450).status_code, 200)
+        self.api.force_authenticate(user=self.manager)
+        before = AuditEvent.objects.count()
+        response = self.api.get("/api/v1/shift-handovers/?status=overdue_receiver")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["total"], 1)
+        self.assertTrue(response.data["results"][0]["followup_overdue"])
+        self.assertEqual(response.data["results"][0]["receiver_followup_minutes"], 30)
+        self.assertEqual(response.data["results"][0]["followup_policy_source"], "legacy_default")
+        self.assertEqual(AuditEvent.objects.count(), before)
+
+    def test_due_counts_follow_snapshots_not_current_global_defaults(self):
+        self.assertEqual(self.policy(self.hq, receiver=1, supervisor=1).status_code, 200)
+        self.api.force_authenticate(user=self.outgoing_user)
+        handover = self.make()
+        self.assertEqual(handover.receiver_followup_minutes, 1)
+        ShiftHandover.objects.filter(pk=handover.pk).update(
+            receiver_followup_due_at=timezone.now()-timedelta(seconds=3)
+        )
+        self.api.force_authenticate(user=self.hq)
+        count = self.api.get("/api/v1/shift-handovers/?status=overdue_all")
+        self.assertEqual(count.status_code, 200, count.data)
+        self.assertEqual(count.data["total"], 1)
+        self.assertTrue(count.data["results"][0]["followup_overdue"])
+        self.assertEqual(self.policy(self.hq, receiver=200,
+                    supervisor=250).status_code, 200)
+        unchanged = self.api.get("/api/v1/shift-handovers/?status=overdue_all")
+        self.assertEqual(unchanged.data["total"], 1)
+        self.api.force_authenticate(user=self.sibling_manager)
+        self.assertEqual(self.api.get(
+            "/api/v1/shift-handovers/?status=overdue_all").data["total"], 0)

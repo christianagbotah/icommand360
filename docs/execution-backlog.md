@@ -99,3 +99,6 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 
 
 - 2026-11-26: Source-only browser acceptance expanded in commit 29afc88476f8651833b859228f995840c7385050. GitHub Chromium run 45792882594 passed; additional mobile handover accessibility acceptance added next. No new VPS runtime deployment needed for test-only changes.
+
+
+- 2026-11-26: A08 implementation underway: additive migration 0033, per-submission immutable follow-up snapshots, company default/branch override editor, manager-authenticated policy endpoint and tests. Requires tagged CI, independently verified encrypted backup, explicit migration and release before completing.

@@ -13,13 +13,14 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, F, Q
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import ValidationError, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .branch_access import management_scopes
 from .models import (
-    AccessGrant, AuditEvent, Employee, Incident, ShiftAssignment, ShiftHandover,
+    AccessGrant, AuditEvent, Branch, Employee, Incident, ShiftAssignment, ShiftHandover,
+    ShiftHandoverFollowupPolicy,
 )
 
 SUPERVISOR_ROLES = {"supervisor", "operations", "hr", "admin", "executive"}
@@ -33,33 +34,56 @@ SUPERVISOR_FOLLOWUP = timedelta(hours=2)
 FOLLOWUP_FILTERS = {"overdue_receiver", "overdue_supervisor", "overdue_all"}
 
 
+def _effective_followup_policy(organisation_id, branch_id):
+    policies = list(ShiftHandoverFollowupPolicy.objects.filter(
+        organisation_id=organisation_id,
+    ).filter(Q(branch_id=branch_id) | Q(branch__isnull=True)).order_by(
+        "-branch_id"
+    ))
+    for policy in policies:
+        if policy.branch_id == branch_id:
+            return policy.receiver_minutes, policy.supervisor_minutes, "branch"
+    for policy in policies:
+        if policy.branch_id is None:
+            return policy.receiver_minutes, policy.supervisor_minutes, "company"
+    return 30, 120, "built_in"
+
+
 def _followup(h):
-    """Derived, read-only deadlines. Never imply accepted transfer or post presence."""
+    """Persisted due times for new cases, stable legacy defaults for old ones."""
     if h.status == ShiftHandover.Status.PENDING_RECEIVER:
-        due = max(h.created_at, h.incoming.shift.starts_at) + RECEIVER_FOLLOWUP
+        due = (h.receiver_followup_due_at or
+               max(h.created_at, h.incoming.shift.starts_at) + RECEIVER_FOLLOWUP)
     elif h.status == ShiftHandover.Status.PENDING_SUPERVISOR:
-        due = h.received_at + SUPERVISOR_FOLLOWUP if h.received_at else None
+        due = (h.supervisor_followup_due_at or
+               (h.received_at + SUPERVISOR_FOLLOWUP if h.received_at else None))
     else:
         due = None
     return due, bool(due and due < timezone.now())
 
 
 def _overdue_queryset(qs, state, now):
+    receiver = (
+        Q(status=ShiftHandover.Status.PENDING_RECEIVER,
+          receiver_followup_due_at__lt=now)
+        | Q(status=ShiftHandover.Status.PENDING_RECEIVER,
+            receiver_followup_due_at__isnull=True,
+            created_at__lt=now - RECEIVER_FOLLOWUP,
+            incoming__shift__starts_at__lt=now - RECEIVER_FOLLOWUP)
+    )
+    supervisor = (
+        Q(status=ShiftHandover.Status.PENDING_SUPERVISOR,
+          supervisor_followup_due_at__lt=now)
+        | Q(status=ShiftHandover.Status.PENDING_SUPERVISOR,
+            supervisor_followup_due_at__isnull=True,
+            received_at__lt=now - SUPERVISOR_FOLLOWUP)
+    )
     if state == "overdue_receiver":
-        threshold = now - RECEIVER_FOLLOWUP
-        return qs.filter(status=ShiftHandover.Status.PENDING_RECEIVER,
-                         created_at__lt=threshold, incoming__shift__starts_at__lt=threshold)
+        return qs.filter(receiver)
     if state == "overdue_supervisor":
-        return qs.filter(status=ShiftHandover.Status.PENDING_SUPERVISOR,
-                         received_at__lt=now - SUPERVISOR_FOLLOWUP)
+        return qs.filter(supervisor)
     if state == "overdue_all":
-        return qs.filter(
-            Q(status=ShiftHandover.Status.PENDING_RECEIVER,
-              created_at__lt=now - RECEIVER_FOLLOWUP,
-              incoming__shift__starts_at__lt=now - RECEIVER_FOLLOWUP)
-            | Q(status=ShiftHandover.Status.PENDING_SUPERVISOR,
-                received_at__lt=now - SUPERVISOR_FOLLOWUP)
-        )
+        return qs.filter(receiver | supervisor)
     return qs
 
 
@@ -157,6 +181,9 @@ def _row(h, user, scopes):
     followup_due, followup_overdue = _followup(h)
     return {
         "prior_rejected_handover_id": _prior_rejected_id(h),
+        "followup_policy_source": h.followup_policy_source,
+        "receiver_followup_minutes": h.receiver_followup_minutes or 30,
+        "supervisor_followup_minutes": h.supervisor_followup_minutes or 120,
         "followup_due_at": followup_due.isoformat() if followup_due else None,
         "followup_overdue": followup_overdue,
         "followup_notice": "Illustrative internal follow-up only, not contractual or proof of physical handover.",
@@ -388,7 +415,13 @@ def handovers(request):
         snapshot = incidents[:50]
         if len(incidents) > 50:
             snapshot.append({"truncated": True, "notice": "More than 50 open incidents; consult incidents list."})
+        receiver_minutes, supervisor_minutes, policy_source = _effective_followup_policy(
+            outgoing.shift.organisation_id, outgoing.shift.branch_id
+        )
         handover = ShiftHandover(
+            receiver_followup_minutes=receiver_minutes,
+            supervisor_followup_minutes=supervisor_minutes,
+            followup_policy_source=policy_source,
             organisation_id=outgoing.shift.organisation_id,
             branch_id=outgoing.shift.branch_id,
             site_id=outgoing.shift.site_id,
@@ -399,6 +432,11 @@ def handovers(request):
         try:
             handover.full_clean()
             handover.save()
+            handover.receiver_followup_due_at = (
+                max(handover.created_at, incoming.shift.starts_at)
+                + timedelta(minutes=receiver_minutes)
+            )
+            handover.save(update_fields=["receiver_followup_due_at", "updated_at"])
         except DjangoValidationError as exc:
             raise ValidationError({"detail": exc.messages})
         except IntegrityError:
@@ -411,6 +449,10 @@ def handovers(request):
                      "outgoing_assignment_id": outgoing.pk, "incoming_assignment_id": incoming.pk,
                      "equipment_manifest": equipment, "incident_snapshot": snapshot,
                      "outgoing_summary": summary, "incident_notes": incident_notes,
+                     "receiver_followup_minutes": receiver_minutes,
+                     "supervisor_followup_minutes": supervisor_minutes,
+                     "followup_policy_source": policy_source,
+                     "receiver_followup_due_at": handover.receiver_followup_due_at.isoformat(),
                      "retry_of_rejected_handover_id": prior_rejected,
                      "not_verified_presence_or_inventory": True},
         )
@@ -457,6 +499,10 @@ def handover_action(request, handover_id):
             h.receiver = request.user
             h.receiver_note = note
             h.received_at = now
+            if action == "acknowledge" and h.supervisor_followup_minutes is not None:
+                h.supervisor_followup_due_at = (
+                    now + timedelta(minutes=h.supervisor_followup_minutes)
+                )
             h.status = (ShiftHandover.Status.PENDING_SUPERVISOR if action == "acknowledge"
                         else ShiftHandover.Status.REJECTED)
         else:
@@ -467,7 +513,8 @@ def handover_action(request, handover_id):
                         else ShiftHandover.Status.REJECTED)
         h.full_clean()
         h.save(update_fields=["receiver", "receiver_note", "received_at",
-                              "reviewed_by", "supervisor_note", "reviewed_at", "status", "updated_at"])
+                              "reviewed_by", "supervisor_note", "reviewed_at", "status",
+                              "supervisor_followup_due_at", "updated_at"])
         AuditEvent.objects.create(
             actor=request.user, organisation_id=h.organisation_id,
             action="shift_handover_"+action, resource="shift_handover",
@@ -597,4 +644,92 @@ def handover_export(request):
     response["Content-Disposition"] = 'attachment; filename="icommand360-handover-register.csv"'
     response["Cache-Control"] = "private, no-store"
     response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def handover_followup_policy(request):
+    """Company defaults and branch-specific future-handover timing policies.
+
+    No existing ShiftHandover is rewritten. Active staff grants are checked on
+    every read and update, and a branch-only supervisor cannot edit HQ policy.
+    """
+    if not request.user.is_active:
+        return Response({"detail": "An active manager is required."}, status=403)
+    payload = request.query_params if request.method == "GET" else request.data
+    if not isinstance(payload, dict):
+        raise ValidationError({"detail": "Provide an object."})
+
+    def positive_id(value, field, required):
+        if value is None and not required:
+            return None
+        if request.method == "GET":
+            if (not isinstance(value, str) or not value.isascii()
+                    or not value.isdecimal() or len(value) > 16):
+                raise ValidationError({field: "Provide a positive identifier."})
+            value = int(value)
+        return _id(value, field)
+
+    org_id = positive_id(payload.get("organisation"), "organisation", True)
+    branch_id = positive_id(payload.get("branch"), "branch", False)
+    orgs, branches = _manager_scopes(request.user)
+    if branch_id is None:
+        if org_id not in orgs:
+            return Response({"detail": "Company-wide management authorization required."}, status=403)
+    else:
+        branch_obj = Branch.objects.filter(
+            pk=branch_id, organisation_id=org_id, status="active"
+        ).first()
+        if branch_obj is None:
+            return Response({"detail": "Operating branch not found."}, status=404)
+        if org_id not in orgs and branch_id not in branches:
+            return Response({"detail": "Branch management authorization required."}, status=403)
+    if request.method == "GET":
+        receiver, supervisor, source = _effective_followup_policy(org_id, branch_id)
+        override = ShiftHandoverFollowupPolicy.objects.filter(
+            organisation_id=org_id, branch_id=branch_id,
+        ).first()
+        response = Response({
+            "organisation": org_id, "branch": branch_id,
+            "receiver_minutes": receiver, "supervisor_minutes": supervisor,
+            "source": source, "custom": override is not None,
+            "can_edit": True,
+            "notice": "Illustrative targets for FUTURE submissions only. No contractual SLA or physical presence guarantee.",
+        })
+        response["Cache-Control"] = "private, no-store"
+        return response
+    receiver = _id(payload.get("receiver_minutes"), "receiver_minutes")
+    supervisor = _id(payload.get("supervisor_minutes"), "supervisor_minutes")
+    if receiver > 2880 or supervisor > 2880:
+        raise ValidationError({"detail": "Choose 1–2880 minutes for each follow-up."})
+    reason = _txt(payload.get("reason"), "reason", minimum=10, maximum=700)
+    with transaction.atomic():
+        policy, _ = ShiftHandoverFollowupPolicy.objects.update_or_create(
+            organisation_id=org_id, branch_id=branch_id,
+            defaults={
+                "receiver_minutes": receiver, "supervisor_minutes": supervisor,
+                "updated_by": request.user,
+            },
+        )
+        policy.full_clean()
+        AuditEvent.objects.create(
+            actor=request.user, organisation_id=org_id,
+            action="shift_handover_followup_policy_saved",
+            resource="shift_handover_followup_policy",
+            resource_id=str(policy.pk),
+            changes={
+                "branch_id": branch_id, "receiver_minutes": receiver,
+                "supervisor_minutes": supervisor, "reason": reason,
+                "future_handovers_only": True,
+            },
+        )
+    response = Response({
+        "organisation": org_id, "branch": branch_id,
+        "receiver_minutes": receiver, "supervisor_minutes": supervisor,
+        "source": "branch" if branch_id is not None else "company",
+        "custom": True, "can_edit": True,
+        "notice": "Saved for future submissions. Existing handover follow-up times remain unchanged.",
+    })
+    response["Cache-Control"] = "private, no-store"
     return response

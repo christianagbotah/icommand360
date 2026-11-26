@@ -74,6 +74,7 @@ urlpatterns = [
     path("attendance/coverage/", attendance_coverage_views.attendance_coverage),
     path("attendance/report/", attendance_report_views.attendance_report),
     path("shift-handovers/candidates/", shift_handover_views.handover_candidates),
+    path("shift-handovers/followup-policy/", shift_handover_views.handover_followup_policy),
     path("shift-handovers/export/", shift_handover_views.handover_export),
     path("shift-handovers/", shift_handover_views.handovers),
     path("shift-handovers/<int:handover_id>/action/", shift_handover_views.handover_action),

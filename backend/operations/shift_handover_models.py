@@ -29,6 +29,13 @@ class ShiftHandover(TimeStamped):
     supervisor_note = models.CharField(max_length=700, blank=True)
     received_at = models.DateTimeField(null=True, blank=True)
     reviewed_at = models.DateTimeField(null=True, blank=True)
+    # Immutable per-submission policy snapshot, not attendance verification.
+    # Null values mean a pre-policy record using historic 30m/120m defaults.
+    receiver_followup_minutes = models.PositiveSmallIntegerField(null=True, blank=True)
+    supervisor_followup_minutes = models.PositiveSmallIntegerField(null=True, blank=True)
+    receiver_followup_due_at = models.DateTimeField(null=True, blank=True)
+    supervisor_followup_due_at = models.DateTimeField(null=True, blank=True)
+    followup_policy_source = models.CharField(max_length=20, default="legacy_default")
 
     class Meta:
         ordering = ["-created_at", "-pk"]
@@ -65,3 +72,36 @@ class ShiftHandover(TimeStamped):
             raise ValidationError("Only the incoming assigned officer can acknowledge.")
         if self.reviewed_by_id and self.reviewed_by_id in (self.initiated_by_id, self.receiver_id):
             raise ValidationError("An independent supervisor is required.")
+
+
+class ShiftHandoverFollowupPolicy(models.Model):
+    """Illustrative internal workflow reminders; not contractual client SLA."""
+    organisation = models.ForeignKey("operations.Organisation", on_delete=models.PROTECT)
+    branch = models.ForeignKey(
+        "operations.Branch", null=True, blank=True,
+        on_delete=models.PROTECT, related_name="handover_followup_policies",
+    )
+    receiver_minutes = models.PositiveSmallIntegerField(default=30)
+    supervisor_minutes = models.PositiveSmallIntegerField(default=120)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organisation"], condition=models.Q(branch__isnull=True),
+                name="handover_policy_one_company_default",
+            ),
+            models.UniqueConstraint(
+                fields=["organisation", "branch"], condition=models.Q(branch__isnull=False),
+                name="handover_policy_one_branch_override",
+            ),
+        ]
+
+    def clean(self):
+        if self.branch_id and self.branch.organisation_id != self.organisation_id:
+            raise ValidationError("Handover policy branch must belong to company.")
+        if not 1 <= self.receiver_minutes <= 2880:
+            raise ValidationError("Receiver follow-up must be 1–2880 minutes.")
+        if not 1 <= self.supervisor_minutes <= 2880:
+            raise ValidationError("Supervisor follow-up must be 1–2880 minutes.")

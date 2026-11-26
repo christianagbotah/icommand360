@@ -3,6 +3,7 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {AlertTriangle,ArrowRight,CheckCircle2,ClipboardList,Clock3,FileCheck2,PackageCheck,Plus,RefreshCw,ShieldCheck,Trash2,Users} from "lucide-react";
 import {useConfirmAction} from "./ConfirmationProvider";
+import HandoverPolicyEditor from "./HandoverPolicyEditor";
 
 type Equipment={name:string;quantity:number;condition:"good"|"worn"|"faulty"|"missing";note:string};
 type Duty={id:number;site_name:string;ends_at:string;incoming:{id:number;officer:string;starts_at:string}[]};
@@ -162,6 +163,8 @@ export default function ShiftHandovers({organisation,branch}:{organisation:numbe
       Manual declarations only—not verified GPS, biometrics, physical custody, payroll or closed incidents.</p>
     {error&&<p className="handover-alert" role="alert"><AlertTriangle size={17}/>{error}</p>}
     {notice&&<p className="handover-ok" role="status"><CheckCircle2 size={17}/>{notice}</p>}
+    {canExport&&organisation!==null&&<HandoverPolicyEditor
+      organisation={organisation} branch={branch}/>}
     <section className="handover-start panel">
       <div className="handover-section-head"><div><h3><Plus size={18}/> Start a shift handover</h3>
         <p>Declare outstanding issues and equipment to the incoming guard.</p></div>
