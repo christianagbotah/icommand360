@@ -793,3 +793,8 @@
 .handover-pagination{display:flex;justify-content:space-between;align-items:center;gap:12px;color:#60788b;font-size:12px}
 @media(max-width:1080px){.handover-filters{grid-template-columns:repeat(3,minmax(0,1fr))}.handover-equipment-row{grid-template-columns:minmax(0,2fr) 75px minmax(0,1fr) 40px}.handover-equipment-row label:nth-child(4){grid-column:1/-2}}
 @media(max-width:660px){.handover-hero{padding:20px;flex-wrap:wrap}.handover-start,.handover-queue{padding:16px}.handover-section-head{flex-wrap:wrap}.handover-form-grid,.handover-snapshot-grid{grid-template-columns:minmax(0,1fr)}.handover-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.handover-equipment-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 40px}.handover-equipment-row label:first-child{grid-column:1/-1}.handover-equipment-row label:nth-child(4){grid-column:1/-2}.handover-officers{gap:6px;padding:10px}.handover-progress{grid-template-columns:1fr;gap:7px}.handover-case{padding:13px}.handover-case-top{flex-wrap:wrap}.handover-form-footer{align-items:stretch}.handover-form-footer button{width:100%}.handover-pagination{flex-wrap:wrap}}
+
+/* Scalable handover follow-up filters; still 4 columns on desktop. */
+.handover-filters{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:1080px){.handover-filters{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:660px){.handover-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}

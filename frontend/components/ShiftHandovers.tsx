@@ -14,13 +14,15 @@ type Handover={
   status:"pending_receiver"|"pending_supervisor"|"approved"|"rejected";
   receiver_note:string;supervisor_note:string;received_at:string|null;reviewed_at:string|null;
   created_at:string;can_receive:boolean;can_review:boolean;
+  followup_due_at:string|null;followup_overdue:boolean;followup_notice:string;
 };
-type Filter="all"|Handover["status"];
+type Filter="all"|Handover["status"]|"overdue_receiver"|"overdue_supervisor"|"overdue_all";
 type ListResponse={results:Handover[];total:number;summary:Record<Filter,number>;has_more:boolean;next_offset:number|null};
 type Decision="acknowledge"|"reject_receiver"|"approve"|"reject_supervisor";
-const filters:Filter[]=["all","pending_receiver","pending_supervisor","approved","rejected"];
+const filters:Filter[]=["all","pending_receiver","pending_supervisor","overdue_all","overdue_receiver","overdue_supervisor","approved","rejected"];
 const labels:Record<Filter,string>={
   all:"All handovers",pending_receiver:"Awaiting incoming",pending_supervisor:"Supervisor review",
+  overdue_all:"Follow-up overdue",overdue_receiver:"Incoming overdue",overdue_supervisor:"Supervisor overdue",
   approved:"Approved",rejected:"Rejected",
 };
 const progress:Record<Handover["status"],number>={pending_receiver:1,pending_supervisor:2,approved:3,rejected:0};
@@ -44,7 +46,9 @@ export default function ShiftHandovers({organisation,branch}:{organisation:numbe
   const [rows,setRows]=useState<Handover[]>([]),[duties,setDuties]=useState<Duty[]>([]);
   const [filter,setFilter]=useState<Filter>("all"),[offset,setOffset]=useState(0);
   const [counts,setCounts]=useState<Record<Filter,number>>({
-    all:0,pending_receiver:0,pending_supervisor:0,approved:0,rejected:0,
+    all:0,pending_receiver:0,pending_supervisor:0,
+    overdue_all:0,overdue_receiver:0,overdue_supervisor:0,
+    approved:0,rejected:0,
   });
   const [total,setTotal]=useState(0),[hasMore,setHasMore]=useState(false);
   const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
@@ -200,6 +204,11 @@ export default function ShiftHandovers({organisation,branch}:{organisation:numbe
           <header className="handover-case-top"><div><small>{h.branch_name} · HANDOVER #{h.id}</small>
             <h4>{h.site_name}</h4><small>{timestamp(h.created_at)}</small></div>
             <span className={"handover-state handover-state-"+h.status}>{labels[h.status]}</span></header>
+          {h.followup_due_at&&<p className={h.followup_overdue?"handover-alert":"handover-review-note"} role="status">
+            <Clock3 size={16}/>{h.followup_overdue?"Internal follow-up overdue":"Internal follow-up due"}:
+            {" "}{timestamp(h.followup_due_at)}
+            {" "}· illustrative timing, not contractual SLA or proof of physical handover
+          </p>}
           <div className="handover-officers"><div><span>Outgoing officer</span><strong>{h.outgoing_officer}</strong>
             <small>Ends {timestamp(h.outgoing_ends_at)}</small></div><ArrowRight size={20}/>
             <div><span>Incoming officer</span><strong>{h.incoming_officer}</strong>

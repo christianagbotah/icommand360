@@ -1,0 +1,96 @@
+# iCommand360 continuously executed product backlog
+
+Owner: Lightworld Technologies Ltd. Scope: Ghana-first, configurable multi-company security services ERP.
+Purpose: execute linked, independently testable batches without waiting for a fresh conversational "go on".
+Last baseline verified: 2026-11-26, production v0.4.0, private repo christianagbotah/icommand360.
+
+## Execution contract
+
+1. Before each batch, inspect deployed release, GitHub main/tag/CI, schema, latest tests and available VPS capacity. Reconcile this backlog against actual committed work; never treat prose as verification.
+2. Work through **ready** tasks in dependency order. Implement backend contracts, authorization, frontend UX, negative/failure tests, documentation and browser acceptance when feasible.
+3. Commit safely to GitHub, require all independent CI checks, publish an immutable release, validate SHA256, rehearse live compatibility, activate with verified rollback, perform HTTP/service/db smoke tests.
+4. After a section is verified, **immediately begin the next ready task in the same active session**. Do not halt purely because a module is done. Work pauses only for a real external dependency or execution/session limits, with exact uncompleted step documented.
+5. Shared VPS remains runtime-only: never compile or install development dependencies there. Respect /home/lightworld/SHARED_VPS_DEPLOYMENT_POLICY_20261121.md; do not touch other projects or shared logs without authorization.
+6. No invented on-site presence, GPS identity certification, external emergency-service dispatch, bank assurance, electronic signature legal validity, or compliance claim. Mock demo data must be identifiable.
+7. No private client footage or unscanned personal evidence in production; independently approved offsite recovery and policy sign-off are still outstanding.
+
+Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] not yet done, [!] blocked by independent approval/third party. A checkmark must not be added based only on intent.
+
+## A. Handover security, accountability and duty continuity
+
+- [ ] A01 Fix historical shift handover visibility after officer guard-grant revocation, transfer, or employment deactivation; fail closed on mismatched company and branch. Test sibling branches, stale role, inactive employee and corporate review separately.
+- [ ] A02 Add explicitly illustrative receiver/supervisor follow-up due times and overdue counts without silently changing handover status, payroll, or staff absence.
+- [ ] A03 Surface current branch/HQ handover follow-up queue, priority filters and clear due-time labels on responsive mobile/desktop UI, with duplicate-free pagination.
+- [ ] A04 CI regression for all A01-A03, including database checks, race boundaries, no audit write on read and unauthorized users.
+- [ ] A05 Immutable handover event history with signed-in-portal acknowledgment provenance; clarify no qualified digital-signature/physical proof.
+- [ ] A06 Independent supervisor notes on rejected disputed equipment and explicit follow-up handover workflow without overwriting original declarations.
+- [ ] A07 Handover register by site and shift, date range, counts and authorized export with CSV injection protections.
+- [ ] A08 Company-configurable illustrative follow-up targets with future-case snapshot and branch override; no accidental retroactive SLA changes.
+- [ ] A09 Dedicated handover reminder queue via existing internal inbox, idempotent timer and recipient isolation; no external delivery claims.
+- [ ] A10 Secure handover escalation linking to control-room intake with independent manager decision, no automatic emergency dispatch.
+- [ ] A11 Officer mobile-friendly handover draft autosave/offline mode with idempotent reconciliation and expiry.
+- [ ] A12 Device handover kit for radios, keys and equipment reconciliation against approved inventory (not declaration alone).
+- [ ] A13 End-to-end browser usability acceptance of create/receive/review, pagination, reject/redo, keyboard and mobile layouts.
+- [ ] A14 Company/site client-facing approved continuity confirmation, only after contractual privacy and sharing policies agreed.
+
+## B. Security officer attendance and post coverage
+
+- [ ] B01 Tie shift handover visibility to fresh guard-grant authorization and active assignment context.
+- [ ] B02 Supervisor-approved exception closure, evidence references and mandatory rationale without automatic payroll postings.
+- [ ] B03 Branch coverage quality score separating scheduled, recorded attendance and independently verified presence.
+- [ ] B04 Approved geofence capture and location retention policy, opt-in mobile permission and anti-spoof risk disclaimers.
+- [ ] B05 Time-limited QR/NFC post proof with replay protection, site device pairing and independently authenticated verifier.
+- [ ] B06 Offline-first officer duty/patrol queue with signed client event IDs and server conflict-resolution audit.
+- [ ] B07 Attendance to payroll reviewed adjustment ledger, legal Ghana labour rules assessment and separate dual approval.
+- [ ] B08 Exception SLA dashboard and manager internal inbox without unapproved external notification.
+
+## C. Field deployment, patrol and control-room
+
+- [ ] C01 Contracted site post matrix with target guard headcounts, shift requirements and vacancy warning.
+- [ ] C02 Officer availability versus shift roster conflict detector and duty transfer safeguards.
+- [ ] C03 GPS-free integrity-safe patrol scan audit with revoked codes, attempt throttling and late-round queue.
+- [ ] C04 Patrol exception-to-control-room escalation triage and scoped origin trace.
+- [ ] C05 Responder reassignment capacity, on-duty candidate verification and explicit acceptance receipts.
+- [ ] C06 Client-specific escalation policies and approved dispatch channel adapters with verified delivery acknowledgments.
+- [ ] C07 Control-room operator daily log and branch shift event chronology with immutable audit.
+- [ ] C08 Control-room case retrospective reporting on median acknowledgment and response latency, never certify physical arrival.
+- [ ] C09 Incident severity and escalation duty drills with synthetic demo-only exercises.
+
+## D. Client service, billing and business management
+
+- [ ] D01 Client service portal with contractual limited evidence/incident views and explicit consent.
+- [ ] D02 SLA obligations linked to active security contracts, correct branch, effective dates and audit.
+- [ ] D03 Scheduled contract invoice and receivable reminders with safe idempotency and human approvals.
+- [ ] D04 Invoicing revision/credit note chain with payment reconciliation and accounting reversals.
+- [ ] D05 Guard training, licensing and credential expiry register with document privacy restrictions.
+- [ ] D06 Recruitment, onboarding, leave, disciplinary case management (legal review), transfers and exit handover.
+- [ ] D07 Payroll bank and MoMo payouts only after provider approval, disbursement controls and reconciliation.
+- [ ] D08 Ghana labour and tax statutory reporting policy/UAT, verified by authorized advisor.
+
+## E. Platform quality, reliability and operations
+
+- [ ] E01 Consistent accessible hierarchy of navigation groups, narrow theme scrollbar, 4 KPI columns on desktop, responsive mobile.
+- [ ] E02 Complete branch dashboards, role-specific activity feeds, data drill-down and independent filter UX.
+- [ ] E03 Standardized UTC server-side timestamps with Ghana display formatting across all workflows.
+- [ ] E04 Cancellable, retry-safe background jobs, durable idempotency keys and observability without secret leakage.
+- [ ] E05 Browser acceptance suite for guard/supervisor/HQ/tenant isolation on authentic production-like PostgreSQL.
+- [ ] E06 Concurrency and load tests for branches with thousands of shifts and patrol observations.
+- [ ] E07 GitHub-first small checksum releases, automated rollback rehearsal and removable superseded packages.
+- [ ] E08 Shared VPS disk pressure reduction with explicit recoverability evidence; no deleting other projects.
+- [!] E09 Approved remote encrypted evidence backup and independently escrowed decryption recovery keys required.
+- [!] E10 Independent-machine disaster-recovery drill and legal client custody/retention approval required.
+- [ ] E11 Security scan, dependency/SBOM verification, OWASP API negative suite and CSP/reporting hardening.
+- [ ] E12 Go-live acceptance matrix and demo tenancy separation from sensitive production customer data.
+
+## F. Commercial multi-tenant readiness
+
+- [ ] F01 Per-company design tokens, template gallery and consistent native/web presentation.
+- [ ] F02 Multi-branch configuration, head-office consolidation, and certified independent data boundaries.
+- [ ] F03 Self-service tenant trials, controlled activation, plan limits and audited invitations.
+- [ ] F04 Ghana cedi formatting (₵) across all legitimate billing UIs; localization without replacing API currency codes.
+- [ ] F05 Scalable company billing/subscription support with external payments only after provider approval.
+- [ ] F06 Dedicated customer onboarding/contract setup checklist, documentation and role guides.
+
+## Batch records
+
+- 2026-11-26: Source audited at v0.4.0. A01-A04 selected as first connected implementation batch; verification/release outcome to be appended only after results.

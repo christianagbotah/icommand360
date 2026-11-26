@@ -256,3 +256,90 @@ class ShiftHandoverTests(TestCase):
         view = Path(__file__).resolve().parents[1].joinpath("shift_handover_views.py").read_text()
         self.assertIn('.select_related("shift", "shift__site", "employee")', view)
         self.assertNotIn('.select_related("shift", "shift__branch", "shift__site", "employee")', view)
+
+    def test_historical_private_briefing_hidden_after_outgoing_guard_grant_revocation(self):
+        h = self.make()
+        self.api.force_authenticate(user=self.outgoing_user)
+        before = self.api.get("/api/v1/shift-handovers/")
+        self.assertEqual(before.status_code, 200, before.data)
+        self.assertEqual(before.data["total"], 1)
+        self.assertEqual(len(before.data["results"][0]["incident_snapshot"]), 1)
+        AccessGrant.objects.filter(user=self.outgoing_user, role="guard").delete()
+        after = self.api.get("/api/v1/shift-handovers/")
+        self.assertEqual(after.status_code, 200, after.data)
+        self.assertEqual(after.data["total"], 0)
+        self.assertEqual(after.data["results"], [])
+        self.assertEqual(after.data["summary"]["overdue_all"], 0)
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.api.get("/api/v1/shift-handovers/").data["total"], 1)
+        self.api.force_authenticate(user=self.manager)
+        self.assertEqual(self.api.get("/api/v1/shift-handovers/").data["total"], 1)
+        self.assertEqual(AuditEvent.objects.filter(resource_id=str(h.pk)).count(), 1)
+
+    def test_transferred_or_inactive_incoming_employee_loses_private_history(self):
+        h = self.make()
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.api.get("/api/v1/shift-handovers/").data["total"], 1)
+        self.incoming_employee.branch = self.sibling_branch
+        self.incoming_employee.save(update_fields=["branch"])
+        self.assertEqual(self.api.get("/api/v1/shift-handovers/").data["total"], 0)
+        self.incoming_employee.branch = self.branch
+        self.incoming_employee.status = "suspended"
+        self.incoming_employee.save(update_fields=["branch", "status"])
+        self.assertEqual(self.api.get("/api/v1/shift-handovers/").data["total"], 0)
+        self.api.force_authenticate(user=self.hq)
+        self.assertEqual(self.api.get("/api/v1/shift-handovers/").data["total"], 1)
+        self.assertEqual(h.status, "pending_receiver")
+
+    def test_illustrative_receiver_followup_aging_and_filter_are_read_only(self):
+        h = self.make()
+        self.api.force_authenticate(user=self.manager)
+        before = self.api.get("/api/v1/shift-handovers/")
+        self.assertEqual(before.data["summary"]["overdue_receiver"], 0)
+        self.assertFalse(before.data["results"][0]["followup_overdue"])
+        audit_count = AuditEvent.objects.count()
+        ShiftHandover.objects.filter(pk=h.pk).update(
+            created_at=timezone.now()-timedelta(hours=2))
+        overdue = self.api.get("/api/v1/shift-handovers/?status=overdue_receiver")
+        self.assertEqual(overdue.status_code, 200, overdue.data)
+        self.assertEqual(overdue.data["total"], 1)
+        self.assertEqual(overdue.data["summary"]["overdue_receiver"], 1)
+        self.assertEqual(overdue.data["summary"]["overdue_all"], 1)
+        self.assertEqual(overdue.data["summary"]["pending_receiver"], 1)
+        self.assertTrue(overdue.data["results"][0]["followup_overdue"])
+        self.assertIsNotNone(overdue.data["results"][0]["followup_due_at"])
+        self.assertIn("Illustrative", overdue.data["results"][0]["followup_notice"])
+        self.assertEqual(self.api.get(
+            "/api/v1/shift-handovers/?status=overdue_supervisor").data["total"], 0)
+        self.assertEqual(AuditEvent.objects.count(), audit_count)
+        self.assertEqual(ShiftHandover.objects.get(pk=h.pk).status, "pending_receiver")
+
+    def test_illustrative_supervisor_followup_after_actual_receipt(self):
+        h = self.make()
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.act(h.pk).status_code, 200)
+        self.api.force_authenticate(user=self.manager)
+        before = self.api.get("/api/v1/shift-handovers/")
+        self.assertEqual(before.data["summary"]["overdue_supervisor"], 0)
+        ShiftHandover.objects.filter(pk=h.pk).update(
+            received_at=timezone.now()-timedelta(hours=3))
+        audit_count = AuditEvent.objects.count()
+        overdue = self.api.get("/api/v1/shift-handovers/?status=overdue_all")
+        self.assertEqual(overdue.status_code, 200, overdue.data)
+        self.assertEqual(overdue.data["total"], 1)
+        self.assertEqual(overdue.data["summary"]["overdue_supervisor"], 1)
+        self.assertEqual(overdue.data["summary"]["overdue_receiver"], 0)
+        self.assertTrue(overdue.data["results"][0]["can_review"])
+        self.assertTrue(overdue.data["results"][0]["followup_overdue"])
+        self.assertEqual(ShiftHandover.objects.get(pk=h.pk).status, "pending_supervisor")
+        self.assertEqual(AuditEvent.objects.count(), audit_count)
+        self.api.force_authenticate(user=self.sibling_manager)
+        self.assertEqual(self.api.get(
+            "/api/v1/shift-handovers/?status=overdue_all").data["total"], 0)
+
+    def test_followup_query_validation_and_unknown_status(self):
+        self.make()
+        self.assertEqual(self.api.get(
+            "/api/v1/shift-handovers/?status=overdue_unknown").status_code, 400)
+        self.assertEqual(self.api.get(
+            "/api/v1/shift-handovers/?status=overdue_all&offset=-1").status_code, 400)

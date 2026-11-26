@@ -448,3 +448,10 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [ ] Genuine GPS/NFC/biometric verification, certified equipment inventory,
   immutable third-party signatures, dual mobile offline acknowledgment,
   custody return/charge policies and sensitive evidence handling.
+
+## Handover authorization and illustrative follow-up (implementation batch 2026-11-26)
+
+- [ ] Independent check: revoked guard/branch access, staff transfer and inactive employment must hide archived handover text, incident snapshots and declared equipment from former participants, without hiding an active manager's authorized branch history.
+- [ ] Initial illustrative internal follow-up timing: incoming receiver 30 minutes after the later of handover creation or incoming shift start; independent supervisor 2 hours after actual receiver acknowledgment.
+- [ ] Overdue counts and filtered review queues must be computed on read, avoid writes, use exact current company/branch scope and never mark physical absence or inventory custody automatically.
+- [ ] GitHub source + tagged CI, package SHA receipt, isolated PostgreSQL/browser tests, controlled rehearsal and deployment must pass before checking these off as production ready.

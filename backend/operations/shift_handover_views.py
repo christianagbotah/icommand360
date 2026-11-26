@@ -7,7 +7,7 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Q
+from django.db.models import Count, F, Q
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import ValidationError
@@ -23,6 +23,41 @@ SUPERVISOR_ROLES = {"supervisor", "operations", "hr", "admin", "executive"}
 LIVE = {ShiftHandover.Status.PENDING_RECEIVER, ShiftHandover.Status.PENDING_SUPERVISOR}
 EQUIPMENT_CONDITIONS = {"good", "worn", "faulty", "missing"}
 MAX_ROWS = 30
+# Initial *illustrative* review windows, not contractual, certified SLAs.
+RECEIVER_FOLLOWUP = timedelta(minutes=30)
+SUPERVISOR_FOLLOWUP = timedelta(hours=2)
+FOLLOWUP_FILTERS = {"overdue_receiver", "overdue_supervisor", "overdue_all"}
+
+
+def _followup(h):
+    """Derived, read-only deadlines. Never imply accepted transfer or post presence."""
+    if h.status == ShiftHandover.Status.PENDING_RECEIVER:
+        due = max(h.created_at, h.incoming.shift.starts_at) + RECEIVER_FOLLOWUP
+    elif h.status == ShiftHandover.Status.PENDING_SUPERVISOR:
+        due = h.received_at + SUPERVISOR_FOLLOWUP if h.received_at else None
+    else:
+        due = None
+    return due, bool(due and due < timezone.now())
+
+
+def _overdue_queryset(qs, state, now):
+    if state == "overdue_receiver":
+        threshold = now - RECEIVER_FOLLOWUP
+        return qs.filter(status=ShiftHandover.Status.PENDING_RECEIVER,
+                         created_at__lt=threshold, incoming__shift__starts_at__lt=threshold)
+    if state == "overdue_supervisor":
+        return qs.filter(status=ShiftHandover.Status.PENDING_SUPERVISOR,
+                         received_at__lt=now - SUPERVISOR_FOLLOWUP)
+    if state == "overdue_all":
+        return qs.filter(
+            Q(status=ShiftHandover.Status.PENDING_RECEIVER,
+              created_at__lt=now - RECEIVER_FOLLOWUP,
+              incoming__shift__starts_at__lt=now - RECEIVER_FOLLOWUP)
+            | Q(status=ShiftHandover.Status.PENDING_SUPERVISOR,
+                received_at__lt=now - SUPERVISOR_FOLLOWUP)
+        )
+    return qs
+
 
 
 def _id(value, field):
@@ -105,7 +140,11 @@ def _can_review(user, handover, scopes=None):
 
 
 def _row(h, user, scopes):
+    followup_due, followup_overdue = _followup(h)
     return {
+        "followup_due_at": followup_due.isoformat() if followup_due else None,
+        "followup_overdue": followup_overdue,
+        "followup_notice": "Illustrative internal follow-up only, not contractual or proof of physical handover.",
         "id": h.pk,
         "organisation": h.organisation_id,
         "branch": h.branch_id,
@@ -136,10 +175,47 @@ def _row(h, user, scopes):
 
 
 def _visible(user):
+    """Require LIVE grants to read confidential handover history.
+
+    An ex-guard/branch transferee must not retain access to the incident
+    snapshot, private instructions or itemized equipment just because their
+    user ID appears as an original participant. Authorized managers are
+    independently evaluated against currently valid company/branch grants.
+    """
     orgs, branches = _manager_scopes(user)
+    current_guard_grants = list(AccessGrant.objects.filter(
+        user=user, role="guard", branch__isnull=False,
+        branch__status="active", region__isnull=True,
+        site__isnull=True, client__isnull=True,
+        branch__organisation_id=F("organisation_id"),
+    ).values_list("branch_id", "organisation_id").distinct())
+    guard_scope = Q(pk__in=[])
+    if user.is_active and current_guard_grants:
+        current_record = Q(pk__in=[])
+        for branch_id, organisation_id in current_guard_grants:
+            current_record |= Q(branch_id=branch_id, organisation_id=organisation_id)
+        current_record &= Q(branch__status="active", site__status="active")
+        outgoing_guard = Q(
+            initiated_by=user, outgoing__employee__user=user,
+            outgoing__employee__status=Employee.Status.ACTIVE,
+            outgoing__employee__branch_id=F("branch_id"),
+            outgoing__employee__organisation_id=F("organisation_id"),
+            outgoing__shift__site_id=F("site_id"),
+            outgoing__shift__branch_id=F("branch_id"),
+            outgoing__shift__organisation_id=F("organisation_id"),
+        )
+        incoming_guard = Q(
+            incoming__employee__user=user,
+            incoming__employee__status=Employee.Status.ACTIVE,
+            incoming__employee__branch_id=F("branch_id"),
+            incoming__employee__organisation_id=F("organisation_id"),
+            incoming__shift__site_id=F("site_id"),
+            incoming__shift__branch_id=F("branch_id"),
+            incoming__shift__organisation_id=F("organisation_id"),
+        )
+        guard_scope = current_record & (outgoing_guard | incoming_guard)
     return ShiftHandover.objects.filter(
-        Q(initiated_by=user) | Q(incoming__employee__user=user)
-        | Q(organisation_id__in=orgs) | Q(branch_id__in=branches)
+        guard_scope | Q(organisation_id__in=orgs) | Q(branch_id__in=branches)
     ).select_related(
         "branch", "site", "incoming", "incoming__employee", "incoming__shift",
         "outgoing", "outgoing__employee", "outgoing__shift",
@@ -223,7 +299,7 @@ def handovers(request):
                     raise ValidationError({key: "Choose a positive identifier."})
                 queryset = queryset.filter(**{key+"_id": number})
         state = request.query_params.get("status", "all")
-        if state != "all" and state not in ShiftHandover.Status.values:
+        if state != "all" and state not in ShiftHandover.Status.values and state not in FOLLOWUP_FILTERS:
             raise ValidationError({"status": "Invalid handover state."})
         limit = _query_number(request.query_params, "limit", MAX_ROWS)
         offset = _query_number(request.query_params, "offset", 0)
@@ -232,7 +308,13 @@ def handovers(request):
         summary = dict(queryset.order_by().values_list("status").annotate(n=Count("id")))
         totals = {name: summary.get(name, 0) for name in ShiftHandover.Status.values}
         totals["all"] = sum(totals.values())
-        if state != "all":
+        now = timezone.now()
+        totals["overdue_receiver"] = _overdue_queryset(queryset, "overdue_receiver", now).count()
+        totals["overdue_supervisor"] = _overdue_queryset(queryset, "overdue_supervisor", now).count()
+        totals["overdue_all"] = totals["overdue_receiver"] + totals["overdue_supervisor"]
+        if state in FOLLOWUP_FILTERS:
+            queryset = _overdue_queryset(queryset, state, now)
+        elif state != "all":
             queryset = queryset.filter(status=state)
         total = totals[state]
         objects = list(queryset.order_by("-created_at", "-pk")[offset:offset+limit])
