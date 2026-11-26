@@ -2,7 +2,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from . import attendance_views
 from . import attendance_correction_views
-from . import shift_handover_views, handover_reminder_views
+from . import shift_handover_views, handover_reminder_views, handover_escalation_views
 from . import attendance_coverage_views
 from . import attendance_report_views
 from . import patrol_views
@@ -75,6 +75,9 @@ urlpatterns = [
     path("attendance/report/", attendance_report_views.attendance_report),
     path("shift-handovers/my-reminders/", handover_reminder_views.my_handover_reminders),
     path("shift-handovers/my-reminders/<int:message_id>/read/", handover_reminder_views.read_handover_reminder),
+    path("shift-handovers/<int:handover_id>/escalations/", handover_escalation_views.handover_escalations),
+    path("control-room/handover-escalations/", handover_escalation_views.review_queue),
+    path("control-room/handover-escalations/<int:escalation_id>/review/", handover_escalation_views.review_escalation),
     path("shift-handovers/candidates/", shift_handover_views.handover_candidates),
     path("shift-handovers/followup-policy/", shift_handover_views.handover_followup_policy),
     path("shift-handovers/export/", shift_handover_views.handover_export),

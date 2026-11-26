@@ -723,3 +723,55 @@ class ShiftHandoverTests(TestCase):
         self.assertEqual(self.act(h.pk, action="approve").status_code, 200)
         self.assertEqual(self.api.get(path).data["results"], [])
         self.assertEqual(scan_handover_reminders(now), 0)
+
+    def test_handover_escalation_independent_approval_links_existing_incident(self):
+        from operations.models import HandoverEscalation, ControlRoomCase, ControlRoomEvent
+        h = self.make()
+        incident = Incident.objects.get(reference="UNRESOLVED-001")
+        path = f"/api/v1/shift-handovers/{h.pk}/escalations/"
+        self.api.force_authenticate(user=self.outgoing_user)
+        self.assertEqual(self.api.get(path).data["candidates"][0]["id"], incident.pk)
+        data = {"incident": incident.pk, "reason": "Unresolved site incident needs control-room coordination."}
+        r = self.api.post(path, data, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(self.api.post(path, data, format="json").status_code, 409)
+        self.assertEqual(ControlRoomCase.objects.count(), 0)
+        self.assertNotIn("reason", r.data)
+        item = HandoverEscalation.objects.get()
+        review = f"/api/v1/control-room/handover-escalations/{item.pk}/review/"
+        decision = {"action": "approve", "note": "Independent review confirms internal coordination is necessary."}
+        self.api.force_authenticate(user=self.sibling_manager)
+        self.assertEqual(self.api.post(review, decision, format="json").status_code, 404)
+        self.api.force_authenticate(user=self.manager)
+        r = self.api.post(review, decision, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["state"], "approved")
+        case = ControlRoomCase.objects.get(incident=incident)
+        self.assertEqual(case.state, "queued")
+        self.assertIsNone(case.assigned_to_id)
+        self.assertEqual(ControlRoomEvent.objects.filter(case=case, action="opened").count(), 1)
+        self.assertEqual(self.api.post(review, decision, format="json").status_code, 409)
+        self.assertEqual(ShiftHandover.objects.get(pk=h.pk).status, "pending_receiver")
+
+    def test_handover_escalation_rejects_self_review_and_stale_incident(self):
+        from operations.models import HandoverEscalation, ControlRoomCase
+        h = self.make()
+        incident = Incident.objects.get(reference="UNRESOLVED-001")
+        path = f"/api/v1/shift-handovers/{h.pk}/escalations/"
+        self.api.force_authenticate(user=self.manager)
+        data = {"incident": incident.pk, "reason": "Request independent review of the unresolved incident."}
+        self.assertEqual(self.api.post(path, data, format="json").status_code, 201)
+        item = HandoverEscalation.objects.get()
+        review = f"/api/v1/control-room/handover-escalations/{item.pk}/review/"
+        decision = {"action": "approve", "note": "Independent review of the unresolved incident."}
+        self.assertEqual(self.api.post(review, decision, format="json").status_code, 403)
+        incident.status = "resolved"
+        incident.save(update_fields=["status"])
+        self.api.force_authenticate(user=self.hq)
+        self.assertEqual(self.api.post(review, decision, format="json").status_code, 409)
+        decision["action"] = "reject"
+        self.assertEqual(self.api.post(review, decision, format="json").status_code, 200)
+        self.assertEqual(ControlRoomCase.objects.count(), 0)
+        self.api.force_authenticate(user=self.sibling_manager)
+        self.assertEqual(self.api.get(path).status_code, 404)
+        self.assertEqual(self.api.get("/api/v1/control-room/handover-escalations/").data["total"], 0)

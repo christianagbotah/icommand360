@@ -5,6 +5,7 @@ import {AlertTriangle,ArrowRight,CheckCircle2,ClipboardList,Clock3,FileCheck2,Pa
 import {useConfirmAction} from "./ConfirmationProvider";
 import HandoverPolicyEditor from "./HandoverPolicyEditor";
 import HandoverReminderInbox from "./HandoverReminderInbox";
+import {HandoverEscalationPanel} from "./HandoverEscalations";
 
 type Equipment={name:string;quantity:number;condition:"good"|"worn"|"faulty"|"missing";note:string};
 type Duty={id:number;site_name:string;ends_at:string;incoming:{id:number;officer:string;starts_at:string}[]};
@@ -281,6 +282,7 @@ export default function ShiftHandovers({organisation,branch}:{organisation:numbe
           </div>
           {h.receiver_note&&<p className="handover-review-note"><strong>Incoming officer: </strong>{h.receiver_note}</p>}
           {h.supervisor_note&&<p className="handover-review-note"><strong>Supervisor: </strong>{h.supervisor_note}</p>}
+          <HandoverEscalationPanel key={h.id+"-"+(organisation??"all")+"-"+(branch??"all")} handoverId={h.id}/>
           <div className="handover-audit">
             <button type="button" className="secondary" aria-expanded={auditOpen===h.id}
               onClick={()=>void toggleAudit(h.id)}>
