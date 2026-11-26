@@ -1,5 +1,6 @@
 """Recipient-only, live-authorized internal handover notification endpoints."""
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
@@ -21,7 +22,7 @@ def my_handover_reminders(request):
     # Count before the display cap; older actionable reminders stay visible in
     # the handover overdue register. No incident notes or equipment are exposed.
     unread = rows.filter(read_at__isnull=True).count()
-    messages = rows.order_by("read_at", "-created_at", "-pk")[:100]
+    messages = rows.order_by(F("read_at").asc(nulls_first=True), "-created_at", "-pk")[:100]
     return _response({
         "results": [{
             "id": item.pk, "handover": item.handover_id,
