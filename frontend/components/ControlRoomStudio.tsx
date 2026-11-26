@@ -245,7 +245,7 @@ export default function ControlRoomStudio({orgId,branchId}:{
     </div>
     <RetentionReviewQueue key={`${orgId}-${branchId??"all"}`} orgId={orgId} branchId={branchId}/>
     <ControlRoomAlertBoard orgId={orgId} branchId={branchId}/>
-    <HandoverEscalationQueue key={orgId+"-"+(branchId??"all")} orgId={orgId} branchId={branchId} onReviewed={()=>setEscalationRefresh(x=>x+1)}/>
+    <HandoverEscalationQueue key={orgId+"-"+(branchId??"all")} orgId={orgId} branchId={branchId} onReviewed={()=>{setEscalationRefresh(x=>x+1);void refresh();}}/>
     <ControlRoomEscalations orgId={orgId} branchId={branchId} refreshKey={escalationRefresh}/>
     <ControlRoomBackupRosters orgId={orgId} branchId={branchId} onRosterChange={()=>setEscalationRefresh(x=>x+1)}/>
     <div className="command-room-grid">
