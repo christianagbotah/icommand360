@@ -468,3 +468,10 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [ ] Authorized branch/HQ managers can download the last 7 or 30 days of their own branch's handover status metadata, capped at 1,000 rows. Guard, site-only and unrelated-company users cannot export.
 - [ ] CSV shields cell-leading spreadsheet formulas and strips newlines/tabs. No confidential briefing text, incident snapshots, private evidence data or equipment manifests are exported.
 - [ ] Export respects pending/approved/rejected and illustrative overdue filters, includes no-store headers, and performs no write/audit side effect. Full GitHub CI and guarded release are required before claiming live.
+
+## Rejected handover resubmission provenance
+
+- [ ] An independent receiver/supervisor rejection may be followed by a new corrected submission for the same outgoing shift only while the existing original creation window is open.
+- [ ] The corrected submission links back to the latest rejected handover via read-only derived reference and audit change. Old rejected records and their original incident/equipment snapshots remain unchanged.
+- [ ] A pending or APPROVED handover locks out another submission for the same outgoing duty. Candidate picker excludes those assignments rather than leading officers to guaranteed duplicate errors.
+- [ ] Regression tests cover retry lineage, approved duplicate denial, preserved rejection and audit, with GitHub CI and tagged production release required before claiming live.

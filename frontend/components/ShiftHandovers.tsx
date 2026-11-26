@@ -15,6 +15,7 @@ type Handover={
   receiver_note:string;supervisor_note:string;received_at:string|null;reviewed_at:string|null;
   created_at:string;can_receive:boolean;can_review:boolean;
   followup_due_at:string|null;followup_overdue:boolean;followup_notice:string;
+  prior_rejected_handover_id:number|null;
 };
 type Filter="all"|Handover["status"]|"overdue_receiver"|"overdue_supervisor"|"overdue_all";
 type ListResponse={results:Handover[];total:number;summary:Record<Filter,number>;has_more:boolean;next_offset:number|null;can_export:boolean};
@@ -255,6 +256,10 @@ export default function ShiftHandovers({organisation,branch}:{organisation:numbe
               </span>)}
           </div>
           {h.status==="rejected"&&<p className="handover-alert"><AlertTriangle size={16}/> Rejected. Review the explanations before requesting a new handover.</p>}
+          {h.prior_rejected_handover_id&&<p className="handover-review-note">
+            <strong>Corrected submission:</strong> This record follows rejected handover
+            {" "}#{h.prior_rejected_handover_id}. The original rejection remains in the audit register.
+          </p>}
           <div className="handover-briefing"><strong>Outgoing briefing</strong><p>{h.outgoing_summary}</p>
             {h.incident_notes&&<p><strong>Incident instructions: </strong>{h.incident_notes}</p>}</div>
           <div className="handover-snapshot-grid">

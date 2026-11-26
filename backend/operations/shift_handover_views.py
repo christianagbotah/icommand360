@@ -24,6 +24,7 @@ from .models import (
 
 SUPERVISOR_ROLES = {"supervisor", "operations", "hr", "admin", "executive"}
 LIVE = {ShiftHandover.Status.PENDING_RECEIVER, ShiftHandover.Status.PENDING_SUPERVISOR}
+ALREADY_FINALIZED = LIVE | {ShiftHandover.Status.APPROVED}
 EQUIPMENT_CONDITIONS = {"good", "worn", "faulty", "missing"}
 MAX_ROWS = 30
 # Initial *illustrative* review windows, not contractual, certified SLAs.
@@ -142,9 +143,20 @@ def _can_review(user, handover, scopes=None):
                                 handover.incoming.employee.user_id))
 
 
+def _prior_rejected_id(h):
+    """An earlier rejected attempt for this outgoing assignment; source retained."""
+    return ShiftHandover.objects.filter(
+        outgoing_id=h.outgoing_id, status=ShiftHandover.Status.REJECTED,
+    ).filter(
+        Q(created_at__lt=h.created_at)
+        | Q(created_at=h.created_at, pk__lt=h.pk)
+    ).order_by("-created_at", "-pk").values_list("pk", flat=True).first()
+
+
 def _row(h, user, scopes):
     followup_due, followup_overdue = _followup(h)
     return {
+        "prior_rejected_handover_id": _prior_rejected_id(h),
         "followup_due_at": followup_due.isoformat() if followup_due else None,
         "followup_overdue": followup_overdue,
         "followup_notice": "Illustrative internal follow-up only, not contractual or proof of physical handover.",
@@ -248,7 +260,8 @@ def handover_candidates(request):
         shift__site__status="active",
         shift__ends_at__gte=now-timedelta(hours=72),
         shift__ends_at__lte=now+timedelta(hours=12),
-    ).select_related("shift", "shift__site", "shift__branch", "employee")
+    ).exclude(handovers_out__status__in=ALREADY_FINALIZED).select_related(
+        "shift", "shift__site", "shift__branch", "employee")
         .order_by("-shift__ends_at")[:30])
     results = []
     for assignment in outgoing:
@@ -355,8 +368,15 @@ def handovers(request):
             return Response({"detail": "Incoming duty is not assigned to an active, authorized officer."}, status=400)
         if not _within_creation_window(outgoing):
             return Response({"detail": "Submit within 12 hours before or 72 hours after outgoing duty ends."}, status=400)
-        if ShiftHandover.objects.filter(outgoing=outgoing, status__in=LIVE).exists():
-            return Response({"detail": "An active handover already exists for this outgoing duty."}, status=409)
+        if ShiftHandover.objects.filter(outgoing=outgoing, status__in=ALREADY_FINALIZED).exists():
+            return Response({
+                "detail": "A pending or approved handover already exists for this outgoing duty."
+            }, status=409)
+        # Rejected attempts remain frozen. A corrected attempt can reference
+        # the most recent rejection without rewriting or deleting its history.
+        prior_rejected = ShiftHandover.objects.filter(
+            outgoing=outgoing, status=ShiftHandover.Status.REJECTED
+        ).order_by("-created_at", "-pk").values_list("pk", flat=True).first()
         # Freeze an explicit snapshot of open site incidents at submission; do
         # not claim it is live or complete beyond the capped result.
         incidents = list(Incident.objects.filter(
@@ -391,6 +411,7 @@ def handovers(request):
                      "outgoing_assignment_id": outgoing.pk, "incoming_assignment_id": incoming.pk,
                      "equipment_manifest": equipment, "incident_snapshot": snapshot,
                      "outgoing_summary": summary, "incident_notes": incident_notes,
+                     "retry_of_rejected_handover_id": prior_rejected,
                      "not_verified_presence_or_inventory": True},
         )
     return Response({"handover": _row(handover, user, _manager_scopes(user))}, status=201)

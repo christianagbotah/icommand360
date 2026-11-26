@@ -446,3 +446,43 @@ class ShiftHandoverTests(TestCase):
         self.assertEqual(len(list(csv.reader(io.StringIO(response.content.decode())))),2)
         self.assertEqual(self.api.post(
             "/api/v1/shift-handovers/export/",{},format="json").status_code,405)
+
+    def test_rejected_handover_can_be_resubmitted_with_recorded_lineage(self):
+        first = self.make()
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.act(
+            first.pk, action="reject_receiver",
+            note="The key cabinet inventory did not match the declaration.").status_code,200)
+        self.api.force_authenticate(user=self.outgoing_user)
+        candidates=self.api.get("/api/v1/shift-handovers/candidates/")
+        self.assertEqual(candidates.status_code,200)
+        self.assertIn(self.outgoing.pk, [r["id"] for r in candidates.data["results"]])
+        retry=self.create(outgoing_summary="Corrected radio and key declarations after incoming dispute.")
+        self.assertEqual(retry.status_code,201,retry.data)
+        latest=ShiftHandover.objects.get(pk=retry.data["handover"]["id"])
+        self.assertNotEqual(latest.pk,first.pk)
+        self.assertEqual(latest.status,"pending_receiver")
+        self.assertEqual(retry.data["handover"]["prior_rejected_handover_id"],first.pk)
+        first.refresh_from_db()
+        self.assertEqual(first.status,"rejected")
+        recorded=AuditEvent.objects.filter(
+            action="shift_handover_initiated",resource_id=str(latest.pk)).get()
+        self.assertEqual(recorded.changes["retry_of_rejected_handover_id"],first.pk)
+        self.assertEqual(self.create().status_code,409)
+
+    def test_approved_handover_must_not_be_repeated_for_same_duty(self):
+        handover=self.make()
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.act(handover.pk).status_code,200)
+        self.api.force_authenticate(user=self.manager)
+        self.assertEqual(self.act(
+            handover.pk,action="approve",
+            note="Independently compared the handover notes and shift ledger.").status_code,200)
+        self.api.force_authenticate(user=self.outgoing_user)
+        new_candidate_ids=[x["id"] for x in self.api.get(
+            "/api/v1/shift-handovers/candidates/").data["results"]]
+        self.assertNotIn(self.outgoing.pk,new_candidate_ids)
+        response=self.create()
+        self.assertEqual(response.status_code,409,response.data)
+        self.assertEqual(ShiftHandover.objects.count(),1)
+        self.assertEqual(ShiftHandover.objects.get().status,"approved")
