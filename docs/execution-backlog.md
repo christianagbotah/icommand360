@@ -30,7 +30,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [~] A10 Secure handover escalation linking to control-room intake with independent manager decision, no automatic emergency dispatch.
 - [~] A11 Officer mobile-friendly handover draft autosave/offline mode with idempotent reconciliation and expiry.
 - [~] A12 Device handover kit for radios, keys and equipment reconciliation against approved inventory (not declaration alone).
-- [ ] A13 End-to-end browser usability acceptance of create/receive/review, pagination, reject/redo, keyboard and mobile layouts. Chromium test covers create/receive/review, reject/correct/reapprove, private audit, export and 390px mobile handover UX; API pagination regression exists, but dedicated browser pagination acceptance merged to main as f167af4; full A13 remains open pending keyboard and release evidence.
+- [~] A13 End-to-end browser usability acceptance of create/receive/review, pagination, reject/redo, keyboard and mobile layouts. Chromium test covers create/receive/review, reject/correct/reapprove, private audit, export and 390px mobile handover UX; API pagination regression exists, but dedicated browser pagination acceptance merged to main as f167af4; full A13 remains open pending keyboard and release evidence.
 - [ ] A14 Company/site client-facing approved continuity confirmation, only after contractual privacy and sharing policies agreed.
 
 ## B. Security officer attendance and post coverage
@@ -118,3 +118,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - A12 UI and quarantine hardening: scoped tagged equipment baseline register and reconciliation panels, explicit confirmations, matching usable condition + approved handover needed for custody transfer; discrepancies quarantine without inventing a faulty condition, including reported loss after a rejected handover. Recovery/release from quarantine is not yet implemented. No production changes.
 
 - A12 continuation: additive 0038 independent two-manager quarantine recovery and replacement (old tag retired, new tag separately registered, no custody change), scoped equipment history, 25-row searchable/filterable register; runtime and browser acceptance pending. No migration or deployment.
+
+- A13 expanded acceptance draft: restored previously merged main pagination test into stacked feature tree, wired after standard attendance/handover workflow, and added isolated Chromium coverage for keyboard dialog trapping/cancel, mobile draft encryption/unlock/offline, lost-response retry, reminders, escalation request, tagged equipment reporting, register search/pagination/history and sibling scope. Browser test source committed; not run until CI available. Policy/expiry/recovery UI and PostgreSQL concurrency still need coverage.

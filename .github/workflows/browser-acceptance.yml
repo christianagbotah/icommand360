@@ -85,6 +85,8 @@ jobs:
             sleep 2
           done
           python tests/browser/test_attendance.py "${RUNNER_TEMP}/icommand-browser-fixture.json"
+          python tests/browser/test_handover_pagination.py "${RUNNER_TEMP}/icommand-browser-fixture.json"
+          python tests/browser/test_handover_expanded.py "${RUNNER_TEMP}/icommand-browser-fixture.json"
       - name: Preserve isolated screenshots after failure
         if: failure()
         uses: actions/upload-artifact@v4
