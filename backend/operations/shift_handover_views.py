@@ -281,7 +281,14 @@ def handover_candidates(request):
     if not user.is_active:
         return Response({"detail": "Inactive accounts cannot use handovers."}, status=403)
     now = timezone.now()
+    scope = {}
+    for field in ("organisation", "branch"):
+        if request.query_params.get(field) is not None:
+            scope["shift__"+field+"_id"] = _query_number(request.query_params, field, 0)
+            if scope["shift__"+field+"_id"] < 1:
+                raise ValidationError({field: "Choose a positive identifier."})
     outgoing = (ShiftAssignment.objects.filter(
+        **scope,
         employee__user=user,
         employee__status=Employee.Status.ACTIVE,
         shift__branch__status="active",
@@ -292,15 +299,7 @@ def handover_candidates(request):
         "shift", "shift__site", "shift__branch", "employee")
         .order_by("-shift__ends_at")[:30])
     results = []
-    scope = {}
-    for field in ("organisation", "branch"):
-        if request.query_params.get(field) is not None:
-            scope[field] = _query_number(request.query_params, field, 0)
-            if scope[field] < 1:
-                raise ValidationError({field: "Choose a positive identifier."})
     for assignment in outgoing:
-        if any(getattr(assignment.shift, field+"_id") != value for field, value in scope.items()):
-            continue
         if not _guard_grant(user, assignment):
             continue
         incoming = ShiftAssignment.objects.filter(
