@@ -65,7 +65,7 @@ def _audit(user, org, resource, pk, action, changes):
 def _item(i):
     return {"id": i.pk, "tag": i.tag, "name": i.name, "site": i.site_id,
             "site_name": i.site.name, "condition": i.condition,
-            "custodian": i.custodian_id, "custodian_name": i.custodian.full_name, "revision": i.revision}
+            "custodian": i.custodian_id, "custodian_name": i.custodian.full_name, "revision": i.revision, "quarantined": i.quarantined}
 
 
 def _independent(user, r, h):
@@ -145,7 +145,7 @@ def register(request):
         try:
             with transaction.atomic():
                 item = Item.objects.create(organisation_id=site.organisation_id, branch_id=site.branch_id,
-                    site=site, tag=tag, name=name, condition=condition, custodian=holder, registered_by=user)
+                    site=site, tag=tag, name=name, condition=condition, custodian=holder, registered_by=user, quarantined=condition not in USABLE)
         except IntegrityError:
             return reply({"detail": "Equipment tag already registered in this company."}, 409)
         _audit(user, item.organisation_id, "SiteEquipment", item.pk, "equipment_registered",
@@ -173,7 +173,7 @@ def reconciliations(request, handover_id):
                        and _pair_current(h) and _guard_grant(user, h.outgoing))
         if request.method == "GET":
             eligible = Item.objects.filter(organisation_id=h.organisation_id, branch_id=h.branch_id,
-                site_id=h.site_id, custodian_id=h.outgoing.employee_id, condition__in=USABLE
+                site_id=h.site_id, custodian_id=h.outgoing.employee_id, condition__in=USABLE, quarantined=False
             ).exclude(pk__in=Record.objects.filter(state__in=PENDING).values("equipment_id")
             ).exclude(pk__in=records.values("equipment_id"))
             return reply({"results": [_record(r, user, h) for r in records],
@@ -188,7 +188,7 @@ def reconciliations(request, handover_id):
             branch_id=h.branch_id, site_id=h.site_id).first()
         if item is None:
             return reply({"detail": "Equipment not found."}, 404)
-        if item.custodian_id != h.outgoing.employee_id or item.condition not in USABLE:
+        if item.custodian_id != h.outgoing.employee_id or item.condition not in USABLE or item.quarantined:
             return reply({"detail": "Equipment is not currently transferable by this officer."}, 409)
         try:
             with transaction.atomic():
@@ -241,23 +241,29 @@ def reconcile_action(request, record_id):
             if r.state not in PENDING:
                 return reply({"detail": "Reconciliation already finalized."}, 409)
             if action == "approve":
-                if (r.state != "pending_review" or h.status != "approved" or not _active(h)
+                if (r.state != "pending_review" or h.status not in ("approved", "rejected") or not _active(h)
                         or not _pair_current(h) or r.received_by_id != h.incoming.employee.user_id
                         or r.requested_by_id != h.outgoing.employee.user_id
                         or r.from_holder_id != h.outgoing.employee_id or r.to_holder_id != h.incoming.employee_id):
-                    return reply({"detail": "Approved handover and current independent incoming report required."}, 409)
+                    return reply({"detail": "Finalized handover and current independent incoming report required."}, 409)
                 if item.revision != r.expected_revision or item.custodian_id != r.from_holder_id or item.condition != r.expected_condition:
                     return reply({"detail": "Inventory changed. Reject this stale reconciliation and investigate."}, 409)
                 # A mismatch or reported damage/loss never silently transfers custody.
                 if r.observed_condition == r.declared_condition and r.observed_condition in USABLE:
+                    if h.status != "approved":
+                        return reply({"detail": "Rejected handover cannot transfer custody."}, 409)
                     item.custodian_id = r.to_holder_id
                     item.condition = r.observed_condition
                     r.state = "transferred"
                 else:
-                    item.condition = "missing" if "missing" in (r.observed_condition, r.declared_condition) else "faulty"
+                    # Preserve the recorded condition on conflicting good/worn reports.
+                    # Quarantine is separate from any claim that equipment is faulty.
+                    if r.observed_condition in ("faulty", "missing"):
+                        item.condition = r.observed_condition
+                    item.quarantined = True
                     r.state = "exception"
                 item.revision += 1
-                item.save(update_fields=["custodian", "condition", "revision"])
+                item.save(update_fields=["custodian", "condition", "revision", "quarantined"])
             else:
                 r.state = "rejected"
             r.reviewed_by = user
@@ -267,5 +273,5 @@ def reconcile_action(request, record_id):
         _audit(user, h.organisation_id, "EquipmentReconciliation", r.pk, "equipment_reconciliation_"+action,
                {"handover_id": h.pk, "equipment_id": item.pk, "branch_id": h.branch_id,
                 "state": r.state, "observed_condition": r.observed_condition, "custodian_id": item.custodian_id,
-                "inventory_condition": item.condition, "revision": item.revision, "note": note, "manual_report_only": True})
+                "inventory_condition": item.condition, "quarantined": item.quarantined, "revision": item.revision, "note": note, "manual_report_only": True})
         return reply(_record(r, user, h))

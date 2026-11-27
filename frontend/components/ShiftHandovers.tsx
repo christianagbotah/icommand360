@@ -7,6 +7,7 @@ import HandoverPolicyEditor from "./HandoverPolicyEditor";
 import HandoverReminderInbox from "./HandoverReminderInbox";
 import {HandoverEscalationPanel} from "./HandoverEscalations";
 import HandoverDraftRecovery,{type Draft} from "./HandoverDraftRecovery";
+import EquipmentRegister,{EquipmentReconciliationPanel} from "./EquipmentCustody";
 
 type Equipment={name:string;quantity:number;condition:"good"|"worn"|"faulty"|"missing";note:string};
 type Duty={id:number;site_name:string;ends_at:string;incoming:{id:number;officer:string;starts_at:string}[]};
@@ -192,6 +193,7 @@ function ScopedShiftHandovers({organisation,branch}:{organisation:number|null;br
     {notice&&<p className="handover-ok" role="status"><CheckCircle2 size={17}/>{notice}</p>}
     {canExport&&organisation!==null&&<HandoverPolicyEditor
       organisation={organisation} branch={branch}/>}
+    {canExport&&<EquipmentRegister key={String(organisation)+":"+String(branch)} organisation={organisation} branch={branch}/>}
     <HandoverReminderInbox/>
     <section className="handover-start panel">
       <div className="handover-section-head"><div><h3><Plus size={18}/> Start a shift handover</h3>
@@ -312,6 +314,7 @@ function ScopedShiftHandovers({organisation,branch}:{organisation:number|null;br
           </div>
           {h.receiver_note&&<p className="handover-review-note"><strong>Incoming officer: </strong>{h.receiver_note}</p>}
           {h.supervisor_note&&<p className="handover-review-note"><strong>Supervisor: </strong>{h.supervisor_note}</p>}
+          <EquipmentReconciliationPanel key={"equipment-"+h.id} handoverId={h.id}/>
           <HandoverEscalationPanel key={h.id+"-"+(organisation??"all")+"-"+(branch??"all")} handoverId={h.id}/>
           <div className="handover-audit">
             <button type="button" className="secondary" aria-expanded={auditOpen===h.id}

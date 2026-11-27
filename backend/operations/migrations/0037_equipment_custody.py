@@ -25,6 +25,7 @@ class Migration(migrations.Migration):
                 ("condition", models.CharField(choices=CONDITIONS, default="good", max_length=10)),
                 ("registered_at", models.DateTimeField(default=django.utils.timezone.now)),
                 ("revision", models.PositiveIntegerField(default=1)),
+                ("quarantined", models.BooleanField(default=False)),
                 ("organisation", fk("operations.organisation")), ("branch", fk("operations.branch")),
                 ("site", fk("operations.site")), ("custodian", fk("operations.employee")),
                 ("registered_by", fk(settings.AUTH_USER_MODEL)),

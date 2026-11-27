@@ -21,6 +21,7 @@ class SiteEquipment(models.Model):
     registered_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     registered_at = models.DateTimeField(default=timezone.now)
     revision = models.PositiveIntegerField(default=1)
+    quarantined = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["tag", "pk"]
