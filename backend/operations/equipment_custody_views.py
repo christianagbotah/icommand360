@@ -65,7 +65,7 @@ def _audit(user, org, resource, pk, action, changes):
 def _item(i):
     return {"id": i.pk, "tag": i.tag, "name": i.name, "site": i.site_id,
             "site_name": i.site.name, "condition": i.condition,
-            "custodian": i.custodian_id, "custodian_name": i.custodian.full_name, "revision": i.revision, "quarantined": i.quarantined}
+            "custodian": i.custodian_id, "custodian_name": i.custodian.full_name, "revision": i.revision, "quarantined": i.quarantined, "retired": i.retired}
 
 
 def _independent(user, r, h):
@@ -116,8 +116,29 @@ def register(request):
                     raise ValidationError({param: "Invalid identifier."})
                 filters = {param+"_id": int(value)}
                 qs, sites, guards = qs.filter(**filters), sites.filter(**filters), guards.filter(**filters)
-        return reply({"results": [_item(i) for i in qs.select_related("site", "custodian")[:200]],
-                      "total": qs.count(), "can_register": bool(orgs or branches),
+        search = request.query_params.get("q", "").strip()
+        if len(search)>100:
+            raise ValidationError({"q": "Search must be at most 100 characters."})
+        if search:
+            qs = qs.filter(Q(tag__icontains=search) | Q(name__icontains=search)
+                | Q(site__name__icontains=search) | Q(custodian__first_name__icontains=search)
+                | Q(custodian__last_name__icontains=search))
+        state = request.query_params.get("state", "all")
+        if state == "active":
+            qs = qs.filter(quarantined=False, retired=False)
+        elif state == "quarantined":
+            qs = qs.filter(quarantined=True, retired=False)
+        elif state == "retired":
+            qs = qs.filter(retired=True)
+        elif state != "all":
+            raise ValidationError({"state": "Unknown inventory filter."})
+        raw_page = request.query_params.get("page", "1")
+        if not raw_page.isascii() or not raw_page.isdecimal() or len(raw_page)>6 or int(raw_page)<1:
+            raise ValidationError({"page": "Invalid page."})
+        page = int(raw_page)
+        total = qs.count()
+        return reply({"results": [_item(i) for i in qs.select_related("site", "custodian")[(page-1)*25:page*25]],
+                      "total": total, "page": page, "page_size": 25, "can_register": bool(orgs or branches),
                       "sites": list(sites.values("id", "name", "branch_id").order_by("name")[:200]),
                       "guards": [{"id": e.pk, "name": e.full_name, "branch_id": e.branch_id}
                                  for e in guards.order_by("first_name","pk")[:300]]})
@@ -173,7 +194,7 @@ def reconciliations(request, handover_id):
                        and _pair_current(h) and _guard_grant(user, h.outgoing))
         if request.method == "GET":
             eligible = Item.objects.filter(organisation_id=h.organisation_id, branch_id=h.branch_id,
-                site_id=h.site_id, custodian_id=h.outgoing.employee_id, condition__in=USABLE, quarantined=False
+                site_id=h.site_id, custodian_id=h.outgoing.employee_id, condition__in=USABLE, quarantined=False, retired=False
             ).exclude(pk__in=Record.objects.filter(state__in=PENDING).values("equipment_id")
             ).exclude(pk__in=records.values("equipment_id"))
             return reply({"results": [_record(r, user, h) for r in records],
@@ -188,7 +209,7 @@ def reconciliations(request, handover_id):
             branch_id=h.branch_id, site_id=h.site_id).first()
         if item is None:
             return reply({"detail": "Equipment not found."}, 404)
-        if item.custodian_id != h.outgoing.employee_id or item.condition not in USABLE or item.quarantined:
+        if item.custodian_id != h.outgoing.employee_id or item.condition not in USABLE or item.quarantined or item.retired:
             return reply({"detail": "Equipment is not currently transferable by this officer."}, 409)
         try:
             with transaction.atomic():
@@ -246,7 +267,7 @@ def reconcile_action(request, record_id):
                         or r.requested_by_id != h.outgoing.employee.user_id
                         or r.from_holder_id != h.outgoing.employee_id or r.to_holder_id != h.incoming.employee_id):
                     return reply({"detail": "Finalized handover and current independent incoming report required."}, 409)
-                if item.revision != r.expected_revision or item.custodian_id != r.from_holder_id or item.condition != r.expected_condition:
+                if item.retired or item.quarantined or item.revision != r.expected_revision or item.custodian_id != r.from_holder_id or item.condition != r.expected_condition:
                     return reply({"detail": "Inventory changed. Reject this stale reconciliation and investigate."}, 409)
                 # A mismatch or reported damage/loss never silently transfers custody.
                 if r.observed_condition == r.declared_condition and r.observed_condition in USABLE:

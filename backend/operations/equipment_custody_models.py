@@ -22,6 +22,7 @@ class SiteEquipment(models.Model):
     registered_at = models.DateTimeField(default=timezone.now)
     revision = models.PositiveIntegerField(default=1)
     quarantined = models.BooleanField(default=False)
+    retired = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         ordering = ["tag", "pk"]
@@ -65,3 +66,37 @@ class EquipmentReconciliation(models.Model):
             models.UniqueConstraint(fields=["equipment"], condition=models.Q(state__in=["pending_receiver", "pending_review"]),
                                     name="equipment_one_pending_transfer"),
         ]
+
+
+class EquipmentRecovery(models.Model):
+    class Kind(models.TextChoices):
+        REPAIRED = "repaired", "Repaired"
+        FOUND = "found", "Recovered"
+        REPLACED = "replaced", "Replaced"
+
+    class State(models.TextChoices):
+        PENDING = "pending", "Pending independent review"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
+    equipment = models.ForeignKey(SiteEquipment, on_delete=models.PROTECT, related_name="recovery_requests")
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    state = models.CharField(max_length=10, choices=State.choices, default=State.PENDING)
+    expected_revision = models.PositiveIntegerField()
+    expected_condition = models.CharField(max_length=10, choices=SiteEquipment.Condition.choices)
+    expected_holder = models.ForeignKey("operations.Employee", on_delete=models.PROTECT, related_name="+")
+    resulting_condition = models.CharField(max_length=10, choices=SiteEquipment.Condition.choices)
+    replacement_tag = models.CharField(max_length=60, blank=True)
+    replacement_name = models.CharField(max_length=100, blank=True)
+    replacement = models.OneToOneField(SiteEquipment, on_delete=models.PROTECT, null=True, blank=True, related_name="replacement_source")
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    requested_at = models.DateTimeField(default=timezone.now)
+    note = models.CharField(max_length=700)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_note = models.CharField(max_length=700, blank=True)
+
+    class Meta:
+        ordering = ["-requested_at", "-pk"]
+        constraints = [models.UniqueConstraint(fields=["equipment"], condition=models.Q(state="pending"),
+                                                name="equipment_one_pending_recovery")]
