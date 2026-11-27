@@ -5,6 +5,7 @@ resolution, duty attendance, payroll, or CCTV status.
 """
 import csv
 import io
+import uuid
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -291,7 +292,15 @@ def handover_candidates(request):
         "shift", "shift__site", "shift__branch", "employee")
         .order_by("-shift__ends_at")[:30])
     results = []
+    scope = {}
+    for field in ("organisation", "branch"):
+        if request.query_params.get(field) is not None:
+            scope[field] = _query_number(request.query_params, field, 0)
+            if scope[field] < 1:
+                raise ValidationError({field: "Choose a positive identifier."})
     for assignment in outgoing:
+        if any(getattr(assignment.shift, field+"_id") != value for field, value in scope.items()):
+            continue
         if not _guard_grant(user, assignment):
             continue
         incoming = ShiftAssignment.objects.filter(
@@ -322,8 +331,10 @@ def handover_candidates(request):
             "ends_at": assignment.shift.ends_at.isoformat(),
             "incoming": recipients,
         })
-    return Response({"results": results,
+    response = Response({"results": results, "draft_account": str(user.pk),
                      "notice": "Duty pairings are roster data, not verified physical presence."})
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 @api_view(["GET", "POST"])
@@ -379,6 +390,17 @@ def handovers(request):
     summary = _txt(request.data.get("outgoing_summary"), "outgoing_summary", minimum=12, maximum=2000)
     incident_notes = _txt(request.data.get("incident_notes", ""), "incident_notes", maximum=2000)
     equipment = _equipment(request.data.get("equipment_manifest", []))
+    raw_key = request.data.get("client_submission_id")
+    key = None
+    if raw_key is not None:
+        try:
+            if not isinstance(raw_key, str) or len(raw_key) != 36:
+                raise ValueError()
+            key = uuid.UUID(raw_key)
+            if key.version != 4 or str(key) != raw_key:
+                raise ValueError()
+        except (ValueError, AttributeError, TypeError):
+            raise ValidationError({"client_submission_id": "Provide a canonical random UUID v4."})
     with transaction.atomic():
         # Do not join nullable shift.branch with SELECT FOR UPDATE on PostgreSQL.
         assignments = list(ShiftAssignment.objects.select_for_update()
@@ -388,6 +410,19 @@ def handovers(request):
         outgoing, incoming = by_id.get(outgoing_id), by_id.get(incoming_id)
         if outgoing is None or incoming is None or not _guard_grant(user, outgoing):
             return Response({"detail": "Outgoing assigned duty not found."}, status=404)
+        if key is not None:
+            existing = ShiftHandover.objects.filter(initiated_by=user, client_submission_id=key).first()
+            if existing is not None:
+                if (existing.outgoing_id != outgoing_id or existing.incoming_id != incoming_id
+                        or existing.outgoing_summary != summary or existing.incident_notes != incident_notes
+                        or existing.equipment_manifest != equipment):
+                    return Response({"detail": "Submission identifier already used for different content. Check the register before starting another attempt."}, status=409)
+                if not _visible(user).filter(pk=existing.pk).exists():
+                    return Response({"detail": "Handover not found."}, status=404)
+                replay = Response({"handover": _row(existing, user, _manager_scopes(user)),
+                                   "replayed": True}, status=200)
+                replay["Cache-Control"] = "private, no-store"
+                return replay
         if not _valid_pair(outgoing, incoming):
             return Response({"detail": "Choose a different officer on the next duty at the same site, within six hours."}, status=400)
         incoming_user = incoming.employee.user
@@ -419,6 +454,7 @@ def handovers(request):
             outgoing.shift.organisation_id, outgoing.shift.branch_id
         )
         handover = ShiftHandover(
+            client_submission_id=key,
             receiver_followup_minutes=receiver_minutes,
             supervisor_followup_minutes=supervisor_minutes,
             followup_policy_source=policy_source,
@@ -431,7 +467,8 @@ def handovers(request):
         )
         try:
             handover.full_clean()
-            handover.save()
+            with transaction.atomic():
+                handover.save()
             handover.receiver_followup_due_at = (
                 max(handover.created_at, incoming.shift.starts_at)
                 + timedelta(minutes=receiver_minutes)

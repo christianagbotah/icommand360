@@ -35,11 +35,15 @@ class ShiftHandover(TimeStamped):
     supervisor_followup_minutes = models.PositiveSmallIntegerField(null=True, blank=True)
     receiver_followup_due_at = models.DateTimeField(null=True, blank=True)
     supervisor_followup_due_at = models.DateTimeField(null=True, blank=True)
+    client_submission_id = models.UUIDField(null=True, blank=True, editable=False)
     followup_policy_source = models.CharField(max_length=20, default="legacy_default", db_default="legacy_default")
 
     class Meta:
         ordering = ["-created_at", "-pk"]
         constraints = [
+            models.UniqueConstraint(fields=["initiated_by", "client_submission_id"],
+                condition=models.Q(client_submission_id__isnull=False),
+                name="handover_client_submission_once"),
             models.CheckConstraint(condition=~models.Q(outgoing=models.F("incoming")), name="handover_distinct_assignments"),
             models.UniqueConstraint(
                 fields=["outgoing"],

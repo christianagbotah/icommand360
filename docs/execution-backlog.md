@@ -28,7 +28,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [~] A08 Company-configurable illustrative follow-up targets with future-case snapshot and branch override; no accidental retroactive SLA changes.
 - [~] A09 Dedicated handover reminder queue via existing internal inbox, idempotent timer and recipient isolation; no external delivery claims.
 - [~] A10 Secure handover escalation linking to control-room intake with independent manager decision, no automatic emergency dispatch.
-- [ ] A11 Officer mobile-friendly handover draft autosave/offline mode with idempotent reconciliation and expiry.
+- [~] A11 Officer mobile-friendly handover draft autosave/offline mode with idempotent reconciliation and expiry.
 - [ ] A12 Device handover kit for radios, keys and equipment reconciliation against approved inventory (not declaration alone).
 - [ ] A13 End-to-end browser usability acceptance of create/receive/review, pagination, reject/redo, keyboard and mobile layouts. Chromium test covers create/receive/review, reject/correct/reapprove, private audit, export and 390px mobile handover UX; API pagination regression exists, but dedicated browser pagination acceptance merged to main as f167af4; full A13 remains open pending keyboard and release evidence.
 - [ ] A14 Company/site client-facing approved continuity confirmation, only after contractual privacy and sharing policies agreed.
@@ -108,3 +108,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - 2026-11-26: A09 stacked development branch feature/a09-handover-reminders, based on A08 draft head 06afae0. Internal per-recipient reminder model and additive 0034 migration; scanner, scoped inbox and read action, UI, negative tests and runtime-only timer templates. GitHub account CI billing remains blocked; no deployment, schema application or timer activation. A08 must merge and deploy first; then rebase/reconcile A09, validate all CI and separately guard 0034. No external messaging.
 
 - 2026-11-26: A10 stacked draft: existing unresolved briefing incident only, independent reviewer, source-linked intake or reuse of existing active control-room case, no automatic dispatch, no incident creation, no handover/attendance mutation. Additive 0035, responsive request/review queue, regression tests. CI and migration guard pending; A08/A09 must be verified and deployed first. One request per handover/incident; stale cases may be rejected, no re-request of same pair in this increment.
+
+- 2026-11-27: A11 started on feature/a11-offline-handover: additive 0036 per-initiator client UUID uniqueness, exact normalized content replay, current duty permission, candidate scope and regression tests. UI recovery, browser offline acceptance, PostgreSQL concurrency and separate migration guard pending. No deployment.

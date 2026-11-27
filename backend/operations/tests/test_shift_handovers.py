@@ -799,3 +799,44 @@ class ShiftHandoverTests(TestCase):
         case.refresh_from_db()
         self.assertEqual(case.state, "queued")
         self.assertIsNone(case.assigned_to_id)
+
+    def test_client_submission_replay_preserves_original_even_after_rejection(self):
+        import uuid
+        key = str(uuid.uuid4())
+        first = self.create(client_submission_id=key)
+        self.assertEqual(first.status_code, 201, first.data)
+        pk = first.data["handover"]["id"]
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.act(pk, action="reject_receiver").status_code, 200)
+        self.api.force_authenticate(user=self.outgoing_user)
+        replay = self.create(client_submission_id=key)
+        self.assertEqual(replay.status_code, 200, replay.data)
+        self.assertTrue(replay.data["replayed"])
+        self.assertEqual(replay.data["handover"]["id"], pk)
+        self.assertEqual(replay.data["handover"]["status"], "rejected")
+        self.assertEqual(ShiftHandover.objects.count(), 1)
+        self.assertEqual(AuditEvent.objects.filter(action="shift_handover_initiated").count(), 1)
+        self.assertEqual(self.create(client_submission_id=key,
+            outgoing_summary="Different briefing submitted with the original identifier.").status_code, 409)
+        AccessGrant.objects.filter(user=self.outgoing_user, role="guard").delete()
+        self.assertEqual(self.create(client_submission_id=key).status_code, 404)
+
+    def test_client_submission_key_validation_and_new_corrected_attempt(self):
+        import uuid
+        self.assertEqual(self.create(client_submission_id="not-a-uuid").status_code, 400)
+        key = str(uuid.uuid4())
+        first = self.create(client_submission_id=key)
+        self.assertEqual(first.status_code, 201, first.data)
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.act(first.data["handover"]["id"], action="reject_receiver").status_code, 200)
+        self.api.force_authenticate(user=self.outgoing_user)
+        self.assertEqual(self.create(client_submission_id=str(uuid.uuid4())).status_code, 201)
+        self.assertEqual(ShiftHandover.objects.count(), 2)
+
+    def test_draft_candidate_account_and_branch_scope(self):
+        r = self.api.get("/api/v1/shift-handovers/candidates/", {"branch": self.branch.pk})
+        self.assertEqual(r.data["draft_account"], str(self.outgoing_user.pk))
+        self.assertEqual(r["Cache-Control"], "private, no-store")
+        self.assertTrue(r.data["results"])
+        r = self.api.get("/api/v1/shift-handovers/candidates/", {"branch": self.sibling_branch.pk})
+        self.assertEqual(r.data["results"], [])
