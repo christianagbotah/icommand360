@@ -901,4 +901,34 @@ class ShiftHandoverTests(TestCase):
         self.assertEqual(r.data["state"], "exception")
         item.refresh_from_db()
         self.assertEqual(item.condition, "missing")
+        self.assertTrue(item.quarantined)
+        self.assertEqual(item.custodian_id, self.outgoing_employee.pk)
+
+    def test_equipment_mismatch_does_not_invent_damage_and_sibling_cannot_review(self):
+        from operations.models import SiteEquipment
+        h = self.make()
+        item = SiteEquipment.objects.create(organisation=self.org, branch=self.branch,
+            site=self.site, custodian=self.outgoing_employee, registered_by=self.manager,
+            tag="TORCH-001", name="Torch", condition="good")
+        path = f"/api/v1/shift-handovers/{h.pk}/equipment/"
+        r = self.api.post(path, {"equipment": item.pk, "condition": "good",
+            "note": "Outgoing reports usable torch."}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        action = f"/api/v1/equipment/reconciliations/{r.data['id']}/action/"
+        self.api.force_authenticate(user=self.sibling_manager)
+        self.assertEqual(self.api.get(path).status_code, 404)
+        self.assertEqual(self.api.post(action, {"action": "approve",
+            "note": "Unauthorized sibling branch review."}, format="json").status_code, 404)
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.api.post(action, {"action": "receive", "condition": "worn",
+            "note": "Incoming reports wear on the torch."}, format="json").status_code, 200)
+        self.assertEqual(self.act(h.pk, action="reject_receiver").status_code, 200)
+        self.api.force_authenticate(user=self.manager)
+        r = self.api.post(action, {"action": "approve",
+            "note": "Record conflicting condition as an exception."}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["state"], "exception")
+        item.refresh_from_db()
+        self.assertTrue(item.quarantined)
+        self.assertEqual(item.condition, "good")
         self.assertEqual(item.custodian_id, self.outgoing_employee.pk)
