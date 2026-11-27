@@ -117,7 +117,7 @@ def run():
 
                 # Officer must see the supervisor's decision after refreshing,
                 # without a private sibling branch record leaking into view.
-                own.get_by_role("button", name="Refresh").click()
+                own.get_by_role("button", name="Refresh", exact=True).click()
                 expect(own.get_by_text("approved", exact=True)).to_be_visible()
                 expect(own.get_by_text(fixture["private_site"])).to_have_count(0)
                 print("BROWSER_OFFICER_APPROVAL_VISIBILITY_PASSED")
@@ -222,7 +222,7 @@ def run():
 
                 # A second fictional security post exercises the rejection,
                 # immutable original, and corrected resubmission workflow.
-                guard_handover.get_by_role("button", name="Refresh").click()
+                guard_handover.get_by_role("button", name="Refresh", exact=True).click()
                 guard_handover.get_by_label("Outgoing duty").select_option(
                     str(fixture["retry_outgoing_id"]))
                 guard_handover.get_by_label("Incoming officer").select_option(
@@ -242,7 +242,7 @@ def run():
                     first_retry_submission.value.text())
                 expect(guard_handover.locator(".handover-case").filter(
                     has_text=fixture["retry_site"]).first).to_be_visible()
-                receiver_handover.get_by_role("button", name="Refresh").click()
+                receiver_handover.get_by_role("button", name="Refresh", exact=True).click()
                 receiver_handover.get_by_role(
                     "button", name="Dispute handover").click()
                 receiver_handover.get_by_label(
@@ -256,7 +256,7 @@ def run():
                     ".handover-state-rejected")).to_be_visible()
                 print("BROWSER_HANDOVER_INCOMING_DISPUTE_PASSED")
 
-                guard_handover.get_by_role("button", name="Refresh").click()
+                guard_handover.get_by_role("button", name="Refresh", exact=True).click()
                 guard_handover.get_by_label("Outgoing duty").select_option(
                     str(fixture["retry_outgoing_id"]))
                 guard_handover.get_by_label("Incoming officer").select_option(
@@ -282,7 +282,7 @@ def run():
                     ".handover-state-rejected")).to_be_visible()
                 print("BROWSER_HANDOVER_CORRECTED_RETRY_PROVENANCE_PASSED")
 
-                receiver_handover.get_by_role("button", name="Refresh").click()
+                receiver_handover.get_by_role("button", name="Refresh", exact=True).click()
                 receiver_handover.get_by_role(
                     "button", name="Acknowledge receipt").click()
                 receiver_handover.get_by_label(
@@ -292,7 +292,7 @@ def run():
                     "button", name="Record decision").click()
                 receiver.get_by_role("alertdialog").get_by_role(
                     "button", name="Record decision").click()
-                supervisor_handover.get_by_role("button", name="Refresh").click()
+                supervisor_handover.get_by_role("button", name="Refresh", exact=True).click()
                 supervisor_handover.get_by_role(
                     "button", name="Supervisor approve").click()
                 supervisor_handover.get_by_label(
@@ -304,7 +304,7 @@ def run():
                     "button", name="Record decision").click()
                 expect(supervisor_handover.locator(
                     ".handover-state-approved")).to_have_count(2)
-                guard_handover.get_by_role("button", name="Refresh").click()
+                guard_handover.get_by_role("button", name="Refresh", exact=True).click()
                 assert guard_handover.get_by_label(
                     "Outgoing duty").locator(
                         f'option[value="{fixture["retry_outgoing_id"]}"]').count() == 0
