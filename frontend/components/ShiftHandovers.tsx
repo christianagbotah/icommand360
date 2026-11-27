@@ -135,6 +135,10 @@ function ScopedShiftHandovers({organisation,branch}:{organisation:number|null;br
     }))){submitLock.current=false;return;}
     setBusy(true);setError("");setNotice("");
     try{
+      const scope=new URLSearchParams();if(organisation)scope.set("organisation",String(organisation));if(branch)scope.set("branch",String(branch));
+      const fresh=await fetchJson<{results:Duty[];draft_account:string}>("/api/v1/shift-handovers/candidates/?"+scope);
+      if(fresh.draft_account!==account){setAccount(null);setOutgoing(null);setIncoming(null);setSummary("");setIncidentNotes("");setEquipment([]);setSubmissionId(null);throw new Error("Account changed. Reopen this workspace before submitting.");}
+      if(!submissionId&&!fresh.results.some(x=>x.id===outgoing&&x.incoming.some(y=>y.id===incoming)))throw new Error("Duty pairing is no longer eligible. Refresh and select a current duty.");
       const key=submissionId??crypto.randomUUID();setSubmissionId(key);
       await persist.current?.({...draft,submissionId:key});
       const result=await fetchJson<{replayed?:boolean;handover:Handover}>("/api/v1/shift-handovers/",{method:"POST",body:JSON.stringify({
