@@ -932,3 +932,58 @@ class ShiftHandoverTests(TestCase):
         self.assertTrue(item.quarantined)
         self.assertEqual(item.condition, "good")
         self.assertEqual(item.custodian_id, self.outgoing_employee.pk)
+
+    def test_equipment_recovery_requires_distinct_manager_and_preserves_holder(self):
+        from operations.models import SiteEquipment
+        item = SiteEquipment.objects.create(organisation=self.org, branch=self.branch,
+            site=self.site, custodian=self.outgoing_employee, registered_by=self.manager,
+            tag="RADIO-REPAIR", name="Radio", condition="faulty", quarantined=True)
+        path = f"/api/v1/equipment/{item.pk}/recoveries/"
+        self.api.force_authenticate(user=self.manager)
+        body = {"kind": "repaired", "condition": "good", "note": "Reported repair and manual function check."}
+        r = self.api.post(path, body, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(self.api.post(path, body, format="json").status_code, 409)
+        action = f"/api/v1/equipment/recoveries/{r.data['id']}/review/"
+        decision = {"action": "approve", "note": "Independent inspection report reviewed."}
+        self.assertEqual(self.api.post(action, decision, format="json").status_code, 403)
+        self.api.force_authenticate(user=self.sibling_manager)
+        self.assertEqual(self.api.post(action, decision, format="json").status_code, 404)
+        self.assertEqual(self.api.get(f"/api/v1/equipment/{item.pk}/history/").status_code, 404)
+        self.api.force_authenticate(user=self.hq)
+        self.assertEqual(self.api.post(action, decision, format="json").status_code, 200)
+        item.refresh_from_db()
+        self.assertEqual(item.custodian_id, self.outgoing_employee.pk)
+        self.assertEqual(item.condition, "good")
+        self.assertFalse(item.quarantined)
+        self.assertEqual(item.revision, 2)
+        self.assertEqual(self.api.post(action, decision, format="json").status_code, 409)
+        self.assertEqual(self.api.get(f"/api/v1/equipment/{item.pk}/history/").data["recovery_total"], 1)
+
+    def test_replacement_preserves_old_tag_and_creates_linked_inventory(self):
+        from operations.models import SiteEquipment
+        item = SiteEquipment.objects.create(organisation=self.org, branch=self.branch,
+            site=self.site, custodian=self.outgoing_employee, registered_by=self.manager,
+            tag="KEY-OLD", name="Old key", condition="missing", quarantined=True)
+        path = f"/api/v1/equipment/{item.pk}/recoveries/"
+        self.api.force_authenticate(user=self.manager)
+        r = self.api.post(path, {"kind": "replaced", "condition": "good",
+            "replacement_tag": "KEY-NEW", "replacement_name": "New key",
+            "note": "Reported replacement for missing tagged key."}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.api.force_authenticate(user=self.hq)
+        r = self.api.post(f"/api/v1/equipment/recoveries/{r.data['id']}/review/",
+            {"action": "approve", "note": "Independent replacement report reviewed."}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        item.refresh_from_db()
+        self.assertTrue(item.retired)
+        self.assertTrue(item.quarantined)
+        self.assertEqual(item.condition, "missing")
+        new = SiteEquipment.objects.get(pk=r.data["replacement_id"])
+        self.assertEqual(new.tag, "KEY-NEW")
+        self.assertEqual(new.custodian_id, item.custodian_id)
+        self.assertFalse(new.retired)
+        self.assertFalse(new.quarantined)
+        response = self.api.get("/api/v1/equipment/register/", {"q": "key", "state": "retired"})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual([x["id"] for x in response.data["results"]], [item.pk])
