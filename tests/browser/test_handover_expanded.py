@@ -5,6 +5,7 @@ or customer database. Browser clicks and authenticated API checks are distinct.
 """
 import json
 import os
+import re
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -116,7 +117,7 @@ def dialog(page, name):
 
 def card(page, handover_id):
     return page.locator(".handover-case").filter(has=page.locator(".handover-case-top").get_by_text(
-        f"HANDOVER #{handover_id}", exact=False))
+        re.compile(rf"HANDOVER #{handover_id}$")))
 
 
 with sync_playwright() as p:
@@ -212,7 +213,7 @@ with sync_playwright() as p:
         receiver_ctx, receiver = login(browser, fixture["incoming_guard"])
         contexts.append(receiver_ctx)
         inbox = receiver.get_by_role("region", name="My handover reminders")
-        reminder = inbox.locator("article").filter(has_text=f"Handover #{h.pk}")
+        reminder = inbox.locator("article").filter(has=inbox.get_by_text(f"Handover #{h.pk}", exact=True))
         expect(reminder.get_by_role("button", name="Mark read")).to_be_visible()
         reminder.get_by_role("button", name="Mark read").click()
         expect(reminder.get_by_text("Read", exact=True)).to_be_visible()
@@ -228,6 +229,21 @@ with sync_playwright() as p:
         assert get(sibling, f"shift-handovers/{h.pk}/equipment/").status == 404
         assert get(sibling, f"shift-handovers/{h.pk}/escalations/").status == 404
 
+        # A future policy must not rewrite the existing deadline.
+        current_due = h.receiver_followup_due_at
+        policy = {"organisation": site.organisation_id, "branch": site.branch_id,
+                  "receiver_minutes": 45, "supervisor_minutes": 180,
+                  "reason": "Synthetic future handover target review."}
+        assert post(sibling, "shift-handovers/followup-policy/", policy).status == 403
+        assert post(guard, "shift-handovers/followup-policy/", policy).status == 403
+        assert post(manager, "shift-handovers/followup-policy/", {**policy, "branch": None}).status == 403
+        saved = post(manager, "shift-handovers/followup-policy/", policy)
+        assert saved.status == 200, saved.status
+        assert saved.json()["source"] == "branch"
+        h.refresh_from_db()
+        assert h.receiver_followup_due_at == current_due
+        print("A13_POLICY_SCOPE_AND_IMMUTABLE_EXISTING_DEADLINE_PASSED")
+
         # Actual escalation and equipment forms from the guard's handover card.
         guard_card = card(guard, h.pk)
         guard_card.get_by_role("button", name="Control-room escalation", exact=True).click()
@@ -235,7 +251,7 @@ with sync_playwright() as p:
         guard_card.get_by_label("Reason for independent review").fill("Synthetic unresolved incident requires coordination.")
         guard_card.get_by_role("button", name="Request review", exact=True).click()
         dialog(guard, "Submit request")
-        expect(guard_card.get_by_text("A13-SYNTHETIC", exact=False)).to_be_visible()
+        expect(guard_card.get_by_text("A13-SYNTHETIC", exact=True)).to_be_visible()
         escalation = HandoverEscalation.objects.get(handover=h, incident=incident)
         assert post(sibling, f"control-room/handover-escalations/{escalation.pk}/review/",
                     {"action":"approve","note":"Unauthorized synthetic sibling decision."}).status == 404
@@ -288,6 +304,52 @@ with sync_playwright() as p:
         expect(register.get_by_text("transferred · Handover", exact=False)).to_be_visible()
         assert get(sibling, f"equipment/{item.pk}/history/").status == 404
         print("A13_BROWSER_REGISTER_SEARCH_PAGINATION_HISTORY_AND_ISOLATION_PASSED")
+        # Recovery request through manager UI and distinct HQ approval.
+        damaged = SiteEquipment.objects.create(organisation_id=site.organisation_id,
+            branch_id=site.branch_id, site=site, tag="A13-FAULTY-01", name="Synthetic faulty torch",
+            custodian=outgoing_employee, condition="faulty", quarantined=True, registered_by=manager_user)
+        register.get_by_label("Search equipment").fill("A13-FAULTY-01")
+        expect(register.locator(".command-inbox-list article")).to_have_count(1)
+        expect(register.get_by_text("A13-FAULTY-01", exact=False)).to_be_visible()
+        register.get_by_role("button", name="History & recovery").click()
+        recovery_panel = register.get_by_role("region", name="Equipment custody history and recovery")
+        recovery_panel.get_by_label("Recovery type").select_option("repaired")
+        recovery_panel.get_by_label("Inspection or decision explanation").fill("Synthetic completed repair and function check.")
+        recovery_panel.get_by_role("button", name="Request recovery").click()
+        dialog(manager, "Submit request")
+        expect(recovery_panel.get_by_text("Pending repaired", exact=False)).to_be_visible()
+        from operations.models import EquipmentRecovery
+        recovery = EquipmentRecovery.objects.get(equipment=damaged)
+        assert post(manager, f"equipment/recoveries/{recovery.pk}/review/",
+            {"action":"approve","note":"Synthetic forbidden self-review."}).status == 403
+        hq_ctx, head_office = login(browser, hq.username)
+        contexts.append(hq_ctx)
+        result = post(head_office, f"equipment/recoveries/{recovery.pk}/review/",
+            {"action":"approve","note":"Synthetic independent inspection report review."})
+        assert result.status == 200, result.status
+        damaged.refresh_from_db()
+        assert damaged.condition == "good" and not damaged.quarantined and damaged.revision == 2
+        assert damaged.custodian_id == outgoing_employee.pk
+        print("A13_BROWSER_RECOVERY_REQUEST_AND_INDEPENDENT_APPROVAL_PASSED")
+
+        # Expired recovery envelope must be discarded on reload, not unlocked.
+        expect(studio.get_by_label("Set recovery passphrase")).to_be_visible()
+        studio.get_by_label("Set recovery passphrase").fill(PASSPHRASE)
+        studio.get_by_role("button", name="Enable encrypted autosave").click()
+        expect(studio.get_by_text("Encrypted draft saved in this browser tab.")).to_be_visible()
+        guard.evaluate("""key => {
+            const value = JSON.parse(sessionStorage.getItem(key));
+            value.expires = Date.now() - 1000;
+            sessionStorage.setItem(key, JSON.stringify(value));
+        }""", SLOT)
+        guard.reload(wait_until="domcontentloaded")
+        expect(guard.get_by_role("navigation", name="Primary navigation")).to_be_attached()
+        if not guard.locator(".handover-studio").is_visible():
+            open_handover(guard, True)
+        expect(guard.locator(".handover-studio").get_by_label("Set recovery passphrase")).to_be_visible()
+        assert guard.evaluate("(key)=>sessionStorage.getItem(key)", SLOT) is None
+        print("A13_BROWSER_EXPIRED_DRAFT_REMOVED_PASSED")
+
     finally:
         for context in contexts:
             context.close()
