@@ -840,3 +840,65 @@ class ShiftHandoverTests(TestCase):
         self.assertTrue(r.data["results"])
         r = self.api.get("/api/v1/shift-handovers/candidates/", {"branch": self.sibling_branch.pk})
         self.assertEqual(r.data["results"], [])
+
+    def test_tagged_equipment_transfer_requires_three_parties_and_approved_handover(self):
+        from operations.models import SiteEquipment, EquipmentReconciliation
+        h = self.make()
+        self.api.force_authenticate(user=self.manager)
+        register = "/api/v1/equipment/register/"
+        data = {"site": self.site.pk, "custodian": self.outgoing_employee.pk,
+                "tag": "RADIO-001", "name": "Site radio", "condition": "good",
+                "note": "Register baseline custody from physical register."}
+        first = self.api.post(register, data, format="json")
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(self.api.post(register, data, format="json").status_code, 409)
+        self.api.force_authenticate(user=self.sibling_manager)
+        self.assertEqual(self.api.get(register).data["total"], 0)
+        self.api.force_authenticate(user=self.outgoing_user)
+        path = f"/api/v1/shift-handovers/{h.pk}/equipment/"
+        self.assertEqual(self.api.get(path).data["candidates"][0]["id"], first.data["id"])
+        request = {"equipment": first.data["id"], "condition": "good", "note": "Radio supplied for replacement officer."}
+        transfer = self.api.post(path, request, format="json")
+        self.assertEqual(transfer.status_code, 201, transfer.data)
+        self.assertEqual(self.api.post(path, request, format="json").status_code, 409)
+        action = f"/api/v1/equipment/reconciliations/{transfer.data['id']}/action/"
+        self.assertEqual(self.api.post(action, {"action": "approve", "note": "Attempt own approval."}, format="json").status_code, 403)
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.api.post(action, {"action": "receive", "condition": "good", "note": "Radio checked and reported in good condition."}, format="json").status_code, 200)
+        self.assertEqual(self.act(h.pk).status_code, 200)
+        self.api.force_authenticate(user=self.manager)
+        decision = {"action": "approve", "note": "Independent review of both officers reports."}
+        self.assertEqual(self.api.post(action, decision, format="json").status_code, 409)
+        self.assertEqual(self.act(h.pk, action="approve").status_code, 200)
+        result = self.api.post(action, decision, format="json")
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.data["state"], "transferred")
+        item = SiteEquipment.objects.get()
+        self.assertEqual(item.custodian_id, self.incoming_employee.pk)
+        self.assertEqual(item.revision, 2)
+        self.assertEqual(self.api.post(action, decision, format="json").status_code, 409)
+        self.assertEqual(EquipmentReconciliation.objects.count(), 1)
+
+    def test_missing_equipment_report_quarantines_without_moving_custody(self):
+        from operations.models import SiteEquipment
+        h = self.make()
+        item = SiteEquipment.objects.create(organisation=self.org, branch=self.branch,
+            site=self.site, custodian=self.outgoing_employee, registered_by=self.manager,
+            tag="KEY-001", name="Site key")
+        path = f"/api/v1/shift-handovers/{h.pk}/equipment/"
+        r = self.api.post(path, {"equipment": item.pk, "condition": "good",
+            "note": "Outgoing reports the key present."}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        action = f"/api/v1/equipment/reconciliations/{r.data['id']}/action/"
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.api.post(action, {"action": "receive", "condition": "missing",
+            "note": "Incoming officer could not find key."}, format="json").status_code, 200)
+        self.assertEqual(self.act(h.pk).status_code, 200)
+        self.api.force_authenticate(user=self.manager)
+        self.assertEqual(self.act(h.pk, action="approve").status_code, 200)
+        r = self.api.post(action, {"action": "approve", "note": "Record unresolved missing item exception."}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["state"], "exception")
+        item.refresh_from_db()
+        self.assertEqual(item.condition, "missing")
+        self.assertEqual(item.custodian_id, self.outgoing_employee.pk)

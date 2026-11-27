@@ -29,7 +29,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [~] A09 Dedicated handover reminder queue via existing internal inbox, idempotent timer and recipient isolation; no external delivery claims.
 - [~] A10 Secure handover escalation linking to control-room intake with independent manager decision, no automatic emergency dispatch.
 - [~] A11 Officer mobile-friendly handover draft autosave/offline mode with idempotent reconciliation and expiry.
-- [ ] A12 Device handover kit for radios, keys and equipment reconciliation against approved inventory (not declaration alone).
+- [~] A12 Device handover kit for radios, keys and equipment reconciliation against approved inventory (not declaration alone).
 - [ ] A13 End-to-end browser usability acceptance of create/receive/review, pagination, reject/redo, keyboard and mobile layouts. Chromium test covers create/receive/review, reject/correct/reapprove, private audit, export and 390px mobile handover UX; API pagination regression exists, but dedicated browser pagination acceptance merged to main as f167af4; full A13 remains open pending keyboard and release evidence.
 - [ ] A14 Company/site client-facing approved continuity confirmation, only after contractual privacy and sharing policies agreed.
 
@@ -112,3 +112,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - 2026-11-27: A11 started on feature/a11-offline-handover: additive 0036 per-initiator client UUID uniqueness, exact normalized content replay, current duty permission, candidate scope and regression tests. UI recovery, browser offline acceptance, PostgreSQL concurrency and separate migration guard pending. No deployment.
 
 - A11 UI: opt-in encrypted same-tab autosave (AES-GCM/PBKDF2, separate passphrase, 4-hour expiry); offline open-page editing, explicit reconnect, retry identifier and clear action. No service worker or unattended synchronization. Browser and typecheck acceptance pending.
+
+- 2026-11-27: A12 equipment custody draft: new tenant/site-tagged equipment baseline register, per-item three-party reconciliation, revision lock, immutable report history, one pending transfer constraint, independent approval only on approved handover, mismatch/damage/loss quarantine without custody movement. Additive 0037; tests and UI pending full CI. Repair/recovery and stock quantity workflows remain separate; no forensic physical-custody claim.
