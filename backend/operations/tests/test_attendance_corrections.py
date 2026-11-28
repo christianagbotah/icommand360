@@ -1,5 +1,7 @@
 """Independent, branch-scoped attendance correction and non-destructive audit tests."""
 from datetime import timedelta
+import uuid
+from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -9,7 +11,7 @@ from rest_framework.test import APIClient
 
 from operations.models import (
     AccessGrant, AttendanceCorrection, AuditEvent, Branch, Client, Employee,
-    Organisation, Region, Shift, ShiftAssignment, Site,
+    Organisation, Region, Shift, ShiftAssignment, Site, PayrollRun, Payslip, PayrollAdjustmentProposal,
 )
 
 
@@ -374,3 +376,75 @@ class AttendanceCorrectionTests(TestCase):
         self.assertEqual(self.decide(item,action="reject").status_code,200)
         self.assertEqual(self.api.get(endpoint).data["total"],0)
         self.assertEqual(self.api.get(endpoint+"?page=0").status_code,400)
+
+    def _payroll_proposal_fixture(self):
+        from zoneinfo import ZoneInfo
+        now=timezone.now()
+        # Ended duty entirely within a past Ghana calendar month.
+        end=now.astimezone(ZoneInfo("Africa/Accra")).replace(day=1,hour=12,minute=0,second=0,microsecond=0)-timedelta(days=2)
+        self.shift.starts_at=end-timedelta(hours=8);self.shift.ends_at=end
+        self.shift.save(update_fields=["starts_at","ends_at"])
+        result=self.request(check_in=(self.shift.starts_at+timedelta(minutes=25)).isoformat(),
+            check_out=self.shift.ends_at.isoformat())
+        self.assertEqual(result.status_code,201,result.data)
+        item=AttendanceCorrection.objects.get()
+        self.api.force_authenticate(user=self.manager)
+        result=self.decide(item)
+        self.assertEqual(result.status_code,200,result.data)
+        run=PayrollRun.objects.create(organisation=self.org,branch=self.branch,
+            period_month=self.shift.starts_at.astimezone(ZoneInfo("Africa/Accra")).date().replace(day=1))
+        slip=Payslip.objects.create(payroll_run=run,employee=self.officer,basic=Decimal("1000.00"),
+            allowances=Decimal("100.00"),deductions=Decimal("50.00"),net_pay=Decimal("1050.00"))
+        reviewer=get_user_model().objects.create_user("payroll-hr-review")
+        finance=get_user_model().objects.create_user("payroll-finance-review")
+        AccessGrant.objects.create(user=reviewer,organisation=self.org,branch=self.branch,role="hr")
+        AccessGrant.objects.create(user=finance,organisation=self.org,role="finance")
+        self.api.force_authenticate(user=self.hq)
+        root="/api/v1/payroll/adjustment-proposals/"
+        payload={"correction":item.pk,"direction":"increase","amount":"25.50",
+            "reason":"Synthetic proposal to reconcile corrected attendance.","submission_id":str(uuid.uuid4())}
+        return root,payload,slip,reviewer,finance
+
+    def test_payroll_proposal_requires_independent_hr_and_finance_and_never_posts(self):
+        root,payload,slip,reviewer,finance=self._payroll_proposal_fixture()
+        first=self.api.post(root,payload,format="json")
+        self.assertEqual(first.status_code,201,first.data)
+        self.assertTrue(self.api.post(root,payload,format="json").data["replayed"])
+        self.assertEqual(self.api.post(root,{**payload,"amount":"25.51"},format="json").status_code,409)
+        decision=f"{root}{first.data['id']}/decision/"
+        review={"action":"review","note":"Independent synthetic payroll reconciliation."}
+        self.assertEqual(self.api.post(decision,review,format="json").status_code,403)
+        self.api.force_authenticate(user=finance)
+        self.assertEqual(self.api.post(decision,review,format="json").status_code,403)
+        self.api.force_authenticate(user=self.sibling)
+        self.assertEqual(self.api.get(root).data["total"],0)
+        self.assertEqual(self.api.post(decision,review,format="json").status_code,404)
+        self.api.force_authenticate(user=reviewer)
+        second=self.api.post(decision,review,format="json")
+        self.assertEqual(second.status_code,200,second.data)
+        self.assertEqual(second.data["state"],"pending_finance")
+        self.assertEqual(self.api.post(decision,review,format="json").status_code,403)
+        self.api.force_authenticate(user=finance)
+        third=self.api.post(decision,review,format="json")
+        self.assertEqual(third.status_code,200,third.data)
+        self.assertEqual(third.data["state"],"reviewed")
+        self.assertFalse(third.data["posted"])
+        slip.refresh_from_db()
+        self.assertEqual(slip.net_pay,Decimal("1050.00"))
+        self.assertEqual(slip.payroll_run.status,"draft")
+        self.assertEqual(PayrollAdjustmentProposal.objects.count(),1)
+
+    def test_payroll_proposal_stale_draft_and_out_of_range_amount(self):
+        root,payload,slip,reviewer,finance=self._payroll_proposal_fixture()
+        self.assertEqual(self.api.post(root,{**payload,"direction":"decrease","amount":"1050.01"},format="json").status_code,409)
+        first=self.api.post(root,payload,format="json")
+        self.assertEqual(first.status_code,201,first.data)
+        slip.basic+=Decimal("1.00");slip.net_pay+=Decimal("1.00")
+        slip.save(update_fields=["basic","net_pay"])
+        self.api.force_authenticate(user=reviewer)
+        path=f"{root}{first.data['id']}/decision/"
+        self.assertEqual(self.api.post(path,{"action":"review","note":"Check changed payslip arithmetic."},format="json").status_code,409)
+        self.assertEqual(self.api.post(path,{"action":"reject","note":"Draft changed; reopen reconciliation."},format="json").status_code,200)
+        self.assertEqual(PayrollAdjustmentProposal.objects.get().state,"rejected")
+        slip.refresh_from_db()
+        self.assertEqual(slip.net_pay,Decimal("1051.00"))

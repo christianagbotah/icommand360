@@ -146,7 +146,7 @@ def adjustment_proposals(request):
         page=positive(request.query_params.get("page","1"),"page",100000)
         candidate_page=positive(request.query_params.get("candidate_page","1"),"candidate_page",100000)
         qs=scoped(proposals(user),request).select_related("branch","correction__assignment__employee")
-        active=PayrollAdjustmentProposal.objects.filter(correction_id=OuterRef("pk")).exclude(state="rejected")
+        active=PayrollAdjustmentProposal.objects.filter(correction__assignment_id=OuterRef("assignment_id")).exclude(state="rejected")
         eligible=scoped(corrections(user,HR),request,"assignment__shift__").filter(
             status="approved",assignment__shift__ends_at__lte=timezone.now(),assignment__shift__branch__status="active"
         ).annotate(has_proposal=Exists(active)).filter(has_proposal=False).exclude(
@@ -184,8 +184,8 @@ def adjustment_proposals(request):
             if (existing.requested_by_id,existing.direction,existing.amount,existing.reason)!=(user.pk,direction,amount,reason):
                 return reply({"detail":"Submission ID already used."},409)
             return reply({**_response_row(existing,user),"replayed":True})
-        if PayrollAdjustmentProposal.objects.filter(correction=correction).exclude(state="rejected").exists():
-            return reply({"detail":"A non-rejected proposal already exists."},409)
+        if PayrollAdjustmentProposal.objects.filter(correction__assignment=assignment).exclude(state="rejected").exists():
+            return reply({"detail":"A non-rejected proposal already exists for this duty. Resolve it before proposing another."},409)
         try:
             slip,snapshot=_snapshot(assignment,correction)
             _amount_check(direction,amount,slip.net_pay)
@@ -218,6 +218,8 @@ def decide(request,proposal_id):
         if hr and not corrections(user,HR).filter(pk=correction.pk).exists() or not hr and item.organisation_id not in corporate_orgs(user,FINANCE):
             return reply({"detail":"Correct HR or HQ finance reviewer required."},403)
         if d["action"]=="review":
+            if not corrections(item.requested_by,HR).filter(pk=correction.pk).exists() or (not hr and (not item.hr_by_id or not corrections(item.hr_by,HR).filter(pk=correction.pk).exists())):
+                return reply({"detail":"Prior HR authorization changed. Reject and prepare a new proposal."},409)
             try:
                 slip,snapshot=_snapshot(assignment,correction,item.payslip_id)
                 if snapshot!=item.snapshot:raise ValueError("Source changed; reject and prepare a new proposal.")
