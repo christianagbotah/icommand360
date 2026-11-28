@@ -38,7 +38,7 @@ def login(browser, username, mobile=False):
     page.get_by_label("Username", exact=True).fill(username)
     page.get_by_label("Password", exact=True).fill(fixture["password"])
     page.get_by_role("button", name="Secure sign in").click()
-    expect(page.get_by_role("navigation", name="Primary navigation")).to_be_attached()
+    expect(page.locator('nav[aria-label="Primary navigation"]')).to_be_attached()
     return context, page
 
 
@@ -315,6 +315,21 @@ def run():
                 mobile_ctx, mobile = login(browser, fixture["supervisor"], mobile=True)
                 contexts.append(mobile_ctx)
                 pages.append(("mobile", mobile))
+                # Closed drawer remains in DOM but is unavailable to keyboard/accessibility navigation.
+                nav = mobile.locator('nav[aria-label="Primary navigation"]')
+                expect(nav).not_to_be_visible()
+                menu = mobile.locator('button[aria-label="Open menu"]')
+                menu.click()
+                expect(menu).to_have_attribute("aria-expanded", "true")
+                close = mobile.get_by_role("button", name="Close menu")
+                expect(close).to_be_focused()
+                mobile.keyboard.press("Shift+Tab")
+                expect(nav.get_by_role("button").last).to_be_focused()
+                mobile.keyboard.press("Tab")
+                expect(close).to_be_focused()
+                mobile.keyboard.press("Escape")
+                expect(nav).not_to_be_visible()
+                expect(menu).to_be_focused()
                 select_menu(mobile, "Attendance corrections", mobile=True)
                 mobile_queue = mobile.get_by_role("region", name="Attendance corrections")
                 expect(mobile_queue.get_by_role("heading", name="Supervisor attendance reviews")).to_be_visible()

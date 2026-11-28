@@ -419,6 +419,7 @@ export default function Home() {
   useEffect(()=>{void refreshBranches();return()=>{branchVersion.current++;}},[refreshBranches]);
 
   const load=useCallback(async()=>{
+    if(recordRef.current!==recordKey)return;
     const version=++recordVersion.current;
     if(["appearance","workflows","finances","access","ledger","procurement","patrol","control-room","my-response-alerts","resilience","attendance-reviews","shift-handovers"].includes(section)){setLoading(false);return;}
     if(!orgId&&section!=="my-shifts"&&section!=="my-payslips")return;
@@ -611,9 +612,9 @@ export default function Home() {
       <header className="topbar"><div className="topbar-left"><button ref={menuButton} className="mobile-toggle icon-button" aria-label="Open menu" aria-expanded={menuOpen} aria-controls="workspace-sidebar" onClick={()=>setMenuOpen(true)}><Menu size={22}/></button>
         <div className="topbar-crumb">WORKSPACE <ChevronRight size={14}/> <strong>{title}</strong></div></div>
         <div className="topbar-right"><span className="env-chip"><span/> SECURE WORKSPACE</span><span className="topbar-divider"/>
-          <button className="topbar-refresh icon-button" title="Refresh records" onClick={()=>load()}><RefreshCw size={18}/></button>
+          <button className="topbar-refresh icon-button" aria-label="Refresh records" title="Refresh records" onClick={()=>load()}><RefreshCw size={18}/></button>
           <div className="topbar-user"><span className="avatar">{person.username.slice(0,2).toUpperCase()}</span><div><strong>{person.username}</strong><small>{person.is_superuser?"System administrator":person.grants[0]?.role||"Employee"}</small></div></div>
-          <button className="icon-button" title="Sign out" onClick={logout}><LogOut size={19}/></button></div>
+          <button className="icon-button" aria-label="Sign out" title="Sign out" onClick={logout}><LogOut size={19}/></button></div>
       </header>
       <main id="workspace-main" tabIndex={-1} className="content">
         <section className="page-header"><div><div className="page-kicker"><span className="live-dot"/> iCOMMAND360 ENTERPRISE OPERATIONS</div>
@@ -654,7 +655,7 @@ export default function Home() {
               ["admin","executive","operations","supervisor"].includes(g.role) &&
               !g.region_id && !g.site_id && !g.client_id && (!g.branch_id || !branchId || g.branch_id===branchId))}/>
         :section==="appearance" && orgId?
-          <AppearanceStudio orgId={orgId} initial={branding} editable={canAppearanceEdit} onSaved={(next)=>setBranding(next)}/>:
+          <AppearanceStudio orgId={orgId} initial={branding} editable={canAppearanceEdit} onSaved={(next)=>{if(companyRef.current===companyKey){setBranding(next);setBrandingKey(companyKey);}}}/>:
         section==="workflows" && orgId?
           <BranchWorkflows organisationId={orgId} branchId={branchId} currentUsername={person.username}
             canRequest={person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&

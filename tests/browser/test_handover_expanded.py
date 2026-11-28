@@ -81,7 +81,7 @@ def login(browser, username, mobile=False):
     page.get_by_label("Username", exact=True).fill(username)
     page.get_by_label("Password", exact=True).fill(fixture["password"])
     page.get_by_role("button", name="Secure sign in").click()
-    expect(page.get_by_role("navigation", name="Primary navigation")).to_be_attached()
+    expect(page.locator('nav[aria-label="Primary navigation"]')).to_be_attached()
     open_handover(page, mobile)
     return context, page
 
@@ -139,7 +139,7 @@ with sync_playwright() as p:
         assert 0 < json.loads(envelope)["expires"] - int(timezone.now().timestamp()*1000) <= 4*3600*1000
         # Closing/reopening the workspace simulates unmount without logging out.
         guard.reload(wait_until="domcontentloaded")
-        expect(guard.get_by_role("navigation", name="Primary navigation")).to_be_attached()
+        expect(guard.locator('nav[aria-label="Primary navigation"]')).to_be_attached()
         if not guard.locator(".handover-studio").is_visible():
             open_handover(guard, True)
         studio = guard.locator(".handover-studio")
@@ -342,7 +342,7 @@ with sync_playwright() as p:
             sessionStorage.setItem(key, JSON.stringify(value));
         }""", SLOT)
         guard.reload(wait_until="domcontentloaded")
-        expect(guard.get_by_role("navigation", name="Primary navigation")).to_be_attached()
+        expect(guard.locator('nav[aria-label="Primary navigation"]')).to_be_attached()
         if not guard.locator(".handover-studio").is_visible():
             open_handover(guard, True)
         expect(guard.locator(".handover-studio").get_by_label("Set recovery passphrase")).to_be_visible()
