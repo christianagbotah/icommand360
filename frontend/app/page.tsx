@@ -15,6 +15,7 @@ import BranchFinance from "../components/BranchFinance";
 import ReceivableReminders from "../components/ReceivableReminders";
 import CustomerCreditProposals from "../components/CustomerCreditProposals";
 import PayrollAdjustmentProposals from "../components/PayrollAdjustmentProposals";
+import PayrollReleaseReviews from "../components/PayrollReleaseReviews";
 import WorkforceReviews from "../components/WorkforceReviews";
 import BranchAccessStudio from "../components/BranchAccessStudio";
 import LedgerStudio from "../components/LedgerStudio";
@@ -769,6 +770,7 @@ export default function Home() {
         {error&&<div className="inline-error"><AlertCircle size={17}/>{error}</div>}
         {section==="sites"&&orgId&&canEdit&&<LocationPolicyStudio orgId={orgId} branchId={branchId}/>}
         {section==="employees"&&orgId&&canEdit&&<WorkforceReviews key={"workforce:"+orgId+":"+String(branchId)} orgId={orgId} branchId={branchId}/>}
+        {section==="payroll-runs"&&orgId&&(person.is_superuser||person.grants.some(g=>g.organisation_id===orgId&&["admin","executive","finance"].includes(g.role)&&!g.branch_id&&!g.region_id&&!g.site_id&&!g.client_id))&&<PayrollReleaseReviews orgId={orgId} branchId={branchId}/>}
         {section==="payroll-runs"&&orgId&&<PayrollAdjustmentProposals orgId={orgId} branchId={branchId}/>}
         {section==="invoices"&&orgId&&<CustomerCreditProposals orgId={orgId} branchId={branchId}/>}
         {section==="invoices"&&orgId&&<ReceivableReminders key={"receivables:"+orgId+":"+String(branchId)} orgId={orgId} branchId={branchId}/>}

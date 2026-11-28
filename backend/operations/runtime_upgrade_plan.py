@@ -26,6 +26,7 @@ PINS={
     "0047_post_proof":"b4ee9d08248c48b81ef0e5e6649771603fb07e87",
     "0048_client_service_release":"6d721b57c33ec27c22674631e1c63e56a7804f00",
     "0049_site_location_policy":"190900a2e3db7eb108b68f095dd64aa933261cd0",
+    "0050_payroll_release_review":"e562d958e5e61fc3aada2c3ebe8b8cb421e941c3",
 }
 CHAIN=tuple(("operations",name) for name in PINS)
 TARGET=CHAIN[-1]

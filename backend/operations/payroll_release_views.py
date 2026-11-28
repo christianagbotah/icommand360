@@ -2,6 +2,7 @@
 from decimal import Decimal
 import re
 import uuid
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import F,Q
 from rest_framework.decorators import api_view,permission_classes
@@ -19,6 +20,10 @@ REF=re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{5,79}")
 
 
 def runs(user):
+    if not user.is_authenticated or not get_user_model().objects.filter(pk=user.pk,is_active=True).exists():
+        return PayrollRun.objects.none()
+    if user.is_superuser and not get_user_model().objects.filter(pk=user.pk,is_superuser=True).exists():
+        return PayrollRun.objects.none()
     return PayrollRun.objects.filter(organisation_id__in=corporate_orgs(user,FINANCE),
         branch__status="active",branch__organisation_id=F("organisation_id")
     ).exclude(organisation__slug="icommand360-demo")
@@ -168,7 +173,8 @@ def readiness_summary(request,review_id):
         run=runs(user).select_for_update(of=("self",)).filter(pk=item.payroll_run_id).first()
         if run is None:return reply({"detail":"Payroll scope changed."},404)
         item=PayrollReleaseReview.objects.select_for_update(of=("self",)).get(pk=item.pk)
-        if item.state!="reviewed":return reply({"detail":"Readiness review withdrawn."},409)
+        if item.state!="reviewed" or item.reviewed_by_id is None or item.reviewed_by_id==item.requested_by_id:
+            return reply({"detail":"Readiness review withdrawn or invalid."},409)
         try:
             if _snapshot(run,item.kind)!=item.snapshot:raise ValueError("Payroll source changed; new independent review required.")
         except ValueError as exc:return reply({"detail":str(exc)},409)
