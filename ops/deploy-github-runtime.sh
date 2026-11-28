@@ -2,6 +2,7 @@
 # iCommand360 only. GitHub release artifact -> checksum -> rehearsal -> atomic live switch.
 set -Eeuo pipefail
 umask 027
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT=/home/lightworld/webapps/cedar-command360
 REPO=christianagbotah/icommand360
 RUNTIME="$ROOT/runtime"
@@ -38,9 +39,8 @@ mkdir -p "$RUNTIME/releases"
 stage="$(mktemp -d "$RUNTIME/.incoming.XXXXXXXX")"
 cleanup(){ rm -rf -- "$stage"; }
 trap cleanup EXIT
-gh release download "$TAG" --repo "$REPO" --dir "$stage"
+gh release download "$TAG" --repo "$REPO" --pattern "icommand360-runtime-*.tar.gz" --pattern SHA256SUMS --dir "$stage"
 cd "$stage"
-sha256sum --status -c SHA256SUMS || { echo "GitHub checksum did not match"; exit 1; }
 readarray -t bundles < <(find . -maxdepth 1 -type f -name 'icommand360-runtime-*.tar.gz' -printf '%f\n')
 [[ "${#bundles[@]}" -eq 1 ]] || { echo "Exactly one runtime bundle required"; exit 1; }
 bundle="${bundles[0]}"
@@ -54,38 +54,29 @@ if [[ "$ref_type" = tag ]]; then
   ref_sha="$(gh api "repos/$REPO/git/tags/$ref_sha" --jq '.object.sha')"
 fi
 [[ "$ref_sha" = "$sha" ]] || { echo "GitHub tag SHA does not match runtime manifest"; exit 1; }
-python3 - "$bundle" "$sha" <<'PY'
-import json, pathlib,posixpath,sys,tarfile
-f, expected=sys.argv[1:]
-with tarfile.open(f,"r:gz") as archive:
-    names=set()
-    for member in archive:
-        path=pathlib.PurePosixPath(member.name)
-        if path.is_absolute() or ".." in path.parts or member.name in names:
-            raise SystemExit("Unsafe tar entry path")
-        if member.issym():
-            link = member.linkname
-            combined = posixpath.normpath(posixpath.join(posixpath.dirname(member.name), link))
-            if (posixpath.isabs(link) or combined in (".", "..")
-                or combined.startswith("../")):
-                raise SystemExit("Symlink escapes release directory")
-        elif not (member.isfile() or member.isdir()):
-            raise SystemExit("Unexpected tar entry type")
-        names.add(member.name)
-    payload=json.load(archive.extractfile("manifest.json"))
-    if payload.get("application")!="icommand360" or payload.get("source_sha")!=expected:
-        raise SystemExit("Unexpected artifact source")
-    for critical in ("frontend/server.js","backend/manage.py","backend/config/wsgi.py"):
-        if critical not in names:
-            raise SystemExit("Incomplete GitHub runtime")
-print("RELEASE_MANIFEST_VALID",expected)
-PY
+# Bind the receipt to the one archive; never interpret arbitrary receipt filenames.
+checksum="$(python3 - "$bundle" <<'PYRECEIPT'
+import pathlib,re,sys
+receipt=pathlib.Path("SHA256SUMS").read_bytes()
+match=re.fullmatch(rb"([a-f0-9]{64})  "+re.escape(sys.argv[1].encode("ascii"))+rb"\n",receipt)
+if match is None:raise SystemExit("Invalid single-archive SHA256SUMS receipt")
+print(match[1].decode("ascii"))
+PYRECEIPT
+)"
+asset_digest="$(gh api "repos/$REPO/releases/tags/$TAG" | python3 -c 'import json,sys; data=json.load(sys.stdin); assert not data["draft"] and not data["prerelease"]; assets=[a for a in data["assets"] if a["name"]==sys.argv[1]]; assert len(assets)==1; print(assets[0]["digest"])' "$bundle")"
+[[ "$asset_digest" = "sha256:$checksum" ]] || { echo "GitHub asset digest does not match receipt"; exit 1; }
+python3 "$SCRIPT_DIR/verify-runtime-archive.py" "$bundle" "$sha" "$checksum"
 release="$RUNTIME/releases/$sha"
-if [[ ! -e "$release" ]]; then
-  mkdir -p "$release"
-  tar --extract --gzip --no-same-owner --file "$bundle" --directory "$release"
-  chown -R lightworld:lightworld "$release"
-  chmod -R go-w "$release"
+if [[ ! -e "$release" && ! -L "$release" ]]; then
+  mkdir "$stage/payload"
+  tar --extract --gzip --no-same-owner --file "$bundle" --directory "$stage/payload"
+  python3 "$SCRIPT_DIR/verify-runtime-archive.py" "$bundle" "$sha" "$checksum" --tree "$stage/payload"
+  chown -R lightworld:lightworld "$stage/payload"
+  chmod -R go-w "$stage/payload"
+  mv -T -- "$stage/payload" "$release"
+else
+  # A previous marker alone never proves the local bytes still match GitHub.
+  python3 "$SCRIPT_DIR/verify-runtime-archive.py" "$bundle" "$sha" "$checksum" --tree "$release"
 fi
 [[ "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["source_sha"])' "$release/manifest.json")" = "$sha" ]]
 # Once Django runs from runtime/current, future release switches change the
