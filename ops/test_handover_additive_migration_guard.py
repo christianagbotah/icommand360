@@ -11,7 +11,8 @@ TARGETS = {
     "0036_handover_client_submission": "b55473addae1335506f05d347967bb66bf3a0918",
     "0037_equipment_custody": "72f2baf949d99fbb7b76651a831c5839ddd7df06",
     "0038_equipment_recovery": "97dd0be816cc25b257f5d038704a187d4bce89da",
-    "0039_offline_duty_receipt": "78f0c227dca40a54b5df0a6e2a05e039d48d4e19"
+    "0039_offline_duty_receipt": "78f0c227dca40a54b5df0a6e2a05e039d48d4e19",
+    "0040_shift_staffing_target": "35774cc828d931acf6c2db912c907f4aa0abed6a"
 }
 
 class AdditiveMigrationGuardTests(unittest.TestCase):

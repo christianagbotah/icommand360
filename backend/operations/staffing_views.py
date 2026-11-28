@@ -23,9 +23,9 @@ def reply(data,status=200):
 def scoped(user,roles):
     orgs,branches=management_scopes(user,roles)
     return Shift.objects.filter(Q(organisation_id__in=orgs)|Q(branch_id__in=branches),
-        site__organisation_id=F("organisation_id")).filter(
-        Q(branch__isnull=True,site__branch__isnull=True)|
-        Q(branch__organisation_id=F("organisation_id"),site__branch_id=F("branch_id")))
+        site__organisation_id=F("organisation_id"),site__client__organisation_id=F("organisation_id")).filter(
+        Q(branch__isnull=True,site__branch__isnull=True,site__client__branch__isnull=True)|
+        Q(branch__organisation_id=F("organisation_id"),site__branch_id=F("branch_id"),site__client__branch_id=F("branch_id")))
 
 
 def contracts(shift):
@@ -74,7 +74,7 @@ def row(shift,editable):
         "target_status":"contract_linked" if target_valid else "invalid_contract" if target else "not_configured",
         "contract":target.contract_id if target else None,"revision":target.revision if target else 0,
         "conflict_count":len(conflicts),"conflicts":conflicts[:50],
-        "can_edit":editable and shift.starts_at>timezone.now(),
+        "can_edit":editable and shift.starts_at>timezone.now() and (not shift.branch_id or shift.branch.status=="active"),
         "contract_options":[{"id":c.pk,"number":c.contract_number} for c in contracts(shift).order_by("contract_number")[:100]] if editable and shift.starts_at>timezone.now() else []}
 
 

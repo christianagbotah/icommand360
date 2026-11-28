@@ -55,6 +55,7 @@ export default function OfflineDutyQueue({kind,targets,operatingScope}:{kind:"du
   async function prepare(){await work(async()=>{
     if(!online||!target||current.current.length>=10)return;
     const selected=targets.find(x=>String(x.id)===target);if(!selected)return;
+    if(vault.current){const account=await api<{account:string}>("recovery-account/");if(vault.current.scope!==JSON.stringify([account.account,kind,operatingScope]))throw new Error("Account changed. Lock the saved queue.");}
     const ticket=await api<Ticket>("prepare/",{kind,target_id:selected.id,action});
     if(mounted.current)await change([...current.current,{ticket,label:selected.label,action,claimed_at:null,error:""}]);
   });}
@@ -85,7 +86,7 @@ export default function OfflineDutyQueue({kind,targets,operatingScope}:{kind:"du
   return <section className="handover-review-note" aria-label="Delayed duty reports">
     <h4>Delayed {kind==="duty"?"attendance":"patrol"} reports · {online?"Connected":"Offline"}</h4>
     <p>Prepare signed reports before losing connectivity and explicitly synchronize claimed times later. No checkpoint codes, location data or evidence are stored. By default reports remain in this open page only.</p>
-    <div className="handover-review-note"><strong>Optional encrypted browser recovery</strong><p>Use a separate passphrase on a private device. An encrypted copy can survive browser restart for up to 24 hours; reconnect to unlock. This does not protect against a compromised browser or device. No automatic upload.</p>
+    <div className="handover-review-note"><strong>Optional encrypted browser recovery</strong><p>Use a separate passphrase on a private device. An encrypted copy can survive browser restart; recovery expires after 24 hours. Expired ciphertext may remain until discarded. Reconnect to unlock. This does not protect against a compromised browser or device. No automatic upload.</p>
       {!unlocked&&<div className="handover-form-grid"><label>{stored?"Unlock saved reports":"Set recovery passphrase"}<input type="password" autoComplete="off" minLength={12} maxLength={128} disabled={!online||busy} value={pass} onChange={e=>setPass(e.target.value)}/></label><button type="button" className="secondary" disabled={!online||busy||pass.length<12} onClick={()=>void unlock()}>{stored?"Restore encrypted reports":"Enable encrypted recovery"}</button></div>}
       {unlocked&&<><p>Encrypted recovery unlocked · {entries.length} local reports</p><button type="button" className="secondary" disabled={busy} onClick={lockSaved}>Lock saved reports</button></>}
       {stored&&<button type="button" className="secondary" disabled={busy} onClick={()=>void discardSaved()}>Discard encrypted queue</button>}
