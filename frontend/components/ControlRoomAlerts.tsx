@@ -48,7 +48,7 @@ async function fetchInternal<T>(path:string, options:RequestInit={}):Promise<T>{
 }
 function localTime(v:string|null){
   if(!v)return "—";
-  return new Date(v).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"});
+  return new Date(v).toLocaleString("en-GH",{timeZone:"Africa/Accra",dateStyle:"medium",timeStyle:"short"});
 }
 function shortName(text:string){return text.replaceAll("_"," ")}
 function sectionIcon(kind:Alert["kind"]){return kind==="ack_overdue"?"Acknowledgment overdue":"Response start overdue"}

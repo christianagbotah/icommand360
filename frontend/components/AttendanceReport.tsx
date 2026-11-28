@@ -92,7 +92,7 @@ export default function AttendanceReport({organisation,branch}:{
       <label>Reporting window<select value={window} onChange={e=>{
         setWindow(e.target.value as Window);setOffset(0);
       }}><option value="7d">Past 7 days</option><option value="30d">Past 30 days</option></select></label>
-      <small>{report?"Last checked "+new Date(report.as_of).toLocaleString("en-GH"):"Read-only operational metrics"}</small>
+      <small>{report?"Last checked "+new Date(report.as_of).toLocaleString("en-GH",{timeZone:"Africa/Accra"}):"Read-only operational metrics"}</small>
     </div>
     <p className="attendance-corrections-disclaimer">
       These figures summarize <strong>recorded data, not verified physical presence</strong>.

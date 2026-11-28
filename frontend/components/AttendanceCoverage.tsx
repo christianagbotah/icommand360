@@ -23,7 +23,7 @@ const labels:Record<State,string>={
   overdue_check_out:"Check-out overdue"
 };
 const emptySummary=():Summary=>({all:0,unconfirmed_check_in:0,overdue_check_out:0});
-function time(v:string|null){return v?new Date(v).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"}):"—";}
+function time(v:string|null){return v?new Date(v).toLocaleString("en-GH",{timeZone:"Africa/Accra",dateStyle:"medium",timeStyle:"short"}):"—";}
 
 export default function AttendanceCoverage({organisation,branch}:{
   organisation:number|null;branch:number|null;

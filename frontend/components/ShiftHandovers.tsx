@@ -34,7 +34,7 @@ const labels:Record<Filter,string>={
 };
 const progress:Record<Handover["status"],number>={pending_receiver:1,pending_supervisor:2,approved:3,rejected:0};
 const blankEquipment=():Equipment=>({name:"",quantity:1,condition:"good",note:""});
-const timestamp=(value:string|null)=>value?new Date(value).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"}):"—";
+const timestamp=(value:string|null)=>value?new Date(value).toLocaleString("en-GH",{timeZone:"Africa/Accra",dateStyle:"medium",timeStyle:"short"}):"—";
 const csrf=()=>typeof document==="undefined"?"":decodeURIComponent(
   (document.cookie.match(/(?:^|; )csrftoken=([^;]*)/)||[])[1]||""
 );

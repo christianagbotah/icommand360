@@ -93,7 +93,7 @@ function actionFor(item:CommandCase):{action:Action;label:string}|null{
 }
 function date(value:string|null){
   if(!value)return "—";
-  return new Date(value).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"});
+  return new Date(value).toLocaleString("en-GH",{timeZone:"Africa/Accra",dateStyle:"medium",timeStyle:"short"});
 }
 
 export default function ControlRoomStudio({orgId,branchId}:{

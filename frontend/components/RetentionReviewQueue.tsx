@@ -23,7 +23,7 @@ const labels:Record<View,string>={
 
 function readableDay(value:string|null){
   if(!value)return "No review date assigned";
-  return new Date(value+"T12:00:00").toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"});
+  return new Date(value+"T00:00:00Z").toLocaleDateString("en-GH",{timeZone:"Africa/Accra",day:"numeric",month:"short",year:"numeric"});
 }
 
 export default function RetentionReviewQueue({orgId,branchId}:{
@@ -116,7 +116,7 @@ export default function RetentionReviewQueue({orgId,branchId}:{
               <strong>{item.title}</strong>
               <p>{item.reference} · {item.branch_name} · {item.kind.replaceAll("_"," ")}</p>
               <small>Next review {readableDay(item.review_on)} · {item.review_status.replaceAll("_"," ")}</small>
-              {item.last_reviewed_at&&<small>Previous custody review {new Date(item.last_reviewed_at).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"})}</small>}
+              {item.last_reviewed_at&&<small>Previous custody review {new Date(item.last_reviewed_at).toLocaleString("en-GH",{timeZone:"Africa/Accra",dateStyle:"medium",timeStyle:"short"})}</small>}
             </div>
             <div className="cr-retention-states">
               {item.legal_hold&&<span className="held"><FileLock2 size={13}/> Legal hold</span>}

@@ -112,7 +112,7 @@ export function EquipmentReconciliationPanel({handoverId}:{handoverId:number}){
 
 type Recovery={id:number;kind:string;state:string;note:string;expected_condition:string;resulting_condition:string;replacement_tag:string;replacement_id:number|null;requested_at:string;requested_by:string;reviewed_by:string|null;reviewed_at:string|null;review_note:string;can_review:boolean};
 type History={item:Item;page:number;page_size:number;transfer_total:number;recovery_total:number;baseline:{occurred_at:string;action:string;changes:{note?:string;previous_equipment_id?:number}}[];transfers:{id:number;handover:number;state:string;from_holder:string;to_holder:string;expected_condition:string;declared_condition:string;observed_condition:string;requested_at:string;request_note:string;receiver_note:string;review_note:string}[];recoveries:Recovery[]};
-const date=(s:string)=>new Date(s).toLocaleString("en-GH");
+const date=(s:string)=>new Date(s).toLocaleString("en-GH",{timeZone:"Africa/Accra"});
 function RecoveryPanel({itemId,onChanged}:{itemId:number;onChanged:()=>void}){
   const [history,setHistory]=useState<History|null>(null),[canRequest,setCanRequest]=useState(false),[pending,setPending]=useState<Recovery[]>([]),[error,setError]=useState(""),[busy,setBusy]=useState(false),[page,setPage]=useState(1);
   const [kind,setKind]=useState("repaired"),[condition,setCondition]=useState<"good"|"worn">("good"),[tag,setTag]=useState(""),[name,setName]=useState(""),[note,setNote]=useState(""),[selected,setSelected]=useState<number|null>(null);

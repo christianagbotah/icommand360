@@ -26,7 +26,7 @@ function csrfCookie(){
 }
 function formatDate(value:string|null){
   if(!value)return "—";
-  return new Date(value).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"});
+  return new Date(value).toLocaleString("en-GH",{timeZone:"Africa/Accra",dateStyle:"medium",timeStyle:"short"});
 }
 function title(kind:ExceptionItem["kind"]){
   return kind==="missed_round"?"Missed patrol":
