@@ -230,7 +230,7 @@ def corrections(request):
         # PostgreSQL to reject locking the nullable side of an OUTER JOIN.
         # Lock only required nonnullable relations and load branch lazily
         # for response metadata after validation.
-        assignment = (ShiftAssignment.objects.select_for_update()
+        assignment = (ShiftAssignment.objects.select_for_update(of=("self",))
                       .select_related("shift", "shift__site", "employee")
                       .filter(pk=request.data["assignment_id"], employee__user=request.user)
                       .first())
@@ -340,7 +340,7 @@ def decide_correction(request, correction_id):
             return Response({"detail": "A supervisor or manager must review this branch."}, status=403)
         if request.user.pk in (visible.requested_by_id, visible.assignment.employee.user_id):
             return Response({"detail": "You cannot review your own attendance correction."}, status=403)
-        assignment = (ShiftAssignment.objects.select_for_update()
+        assignment = (ShiftAssignment.objects.select_for_update(of=("self",))
                       .select_related("shift", "employee")
                       .get(pk=visible.assignment_id))
         record = AttendanceCorrection.objects.select_for_update().get(pk=visible.pk)

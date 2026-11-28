@@ -22,7 +22,7 @@ def self_service_attendance(request, assignment_id, action):
         return Response({"detail": "Unknown duty action."}, status=404)
 
     with transaction.atomic():
-        record = (ShiftAssignment.objects.select_for_update()
+        record = (ShiftAssignment.objects.select_for_update(of=("self",))
                   .select_related("employee", "shift", "shift__site")
                   .filter(pk=assignment_id, employee__user=request.user)
                   .first())
@@ -37,7 +37,7 @@ def self_service_attendance(request, assignment_id, action):
         if action == "check-in":
             if record.check_in:
                 return Response({"detail": "You have already checked in for this duty."}, status=409)
-            if now < shift.starts_at - timedelta(minutes=60) or now > shift.ends_at:
+            if now < shift.starts_at - timedelta(minutes=60) or now >= shift.ends_at:
                 return Response({"detail": "Check-in is permitted from 60 minutes before duty until its scheduled end."}, status=409)
             if record.attendance in (ShiftAssignment.Attendance.ABSENT,):
                 return Response({"detail": "Duty attendance has been marked absent. Contact your supervisor."}, status=409)

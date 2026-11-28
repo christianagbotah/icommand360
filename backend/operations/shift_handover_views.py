@@ -158,8 +158,9 @@ def _can_review(user, handover, scopes=None):
 
 def _prior_rejected_id(h):
     """An earlier rejected attempt for this outgoing assignment; source retained."""
-    return ShiftHandover.objects.filter(
-        outgoing_id=h.outgoing_id, status=ShiftHandover.Status.REJECTED,
+    return _structural_handovers().filter(
+        outgoing_id=h.outgoing_id, organisation_id=h.organisation_id, branch_id=h.branch_id, site_id=h.site_id,
+        status=ShiftHandover.Status.REJECTED,
     ).filter(
         Q(created_at__lt=h.created_at)
         | Q(created_at=h.created_at, pk__lt=h.pk)
@@ -205,6 +206,27 @@ def _row(h, user, scopes):
     }
 
 
+def _structural_handovers():
+    """Exclude malformed imported cross-tenant/site records from every projection.
+
+    Current employee branch or activity may change after a legitimate historical
+    handover. Managers retain company history; guard grants are checked separately.
+    """
+    return ShiftHandover.objects.filter(
+        branch__organisation_id=F("organisation_id"),
+        site__organisation_id=F("organisation_id"),
+        site__branch_id=F("branch_id"),
+        outgoing__shift__organisation_id=F("organisation_id"),
+        incoming__shift__organisation_id=F("organisation_id"),
+        outgoing__shift__branch_id=F("branch_id"),
+        incoming__shift__branch_id=F("branch_id"),
+        outgoing__shift__site_id=F("site_id"),
+        incoming__shift__site_id=F("site_id"),
+        outgoing__employee__organisation_id=F("organisation_id"),
+        incoming__employee__organisation_id=F("organisation_id"),
+    )
+
+
 def _visible(user):
     """Require LIVE grants to read confidential handover history.
 
@@ -247,7 +269,7 @@ def _visible(user):
             incoming__shift__organisation_id=F("organisation_id"),
         )
         guard_scope = current_record & (outgoing_guard | incoming_guard)
-    return ShiftHandover.objects.filter(
+    return _structural_handovers().filter(
         guard_scope | Q(organisation_id__in=orgs) | Q(branch_id__in=branches)
     ).select_related(
         "branch", "site", "incoming", "incoming__employee", "incoming__shift",
@@ -392,7 +414,7 @@ def handovers(request):
             raise ValidationError({"client_submission_id": "Provide a canonical random UUID v4."})
     with transaction.atomic():
         # Do not join nullable shift.branch with SELECT FOR UPDATE on PostgreSQL.
-        assignments = list(ShiftAssignment.objects.select_for_update()
+        assignments = list(ShiftAssignment.objects.select_for_update(of=("self",))
             .select_related("shift", "shift__site", "employee")
             .filter(pk__in=[outgoing_id, incoming_id]).order_by("pk"))
         by_id = {item.pk: item for item in assignments}
@@ -497,11 +519,21 @@ def handover_action(request, handover_id):
     if action not in ("acknowledge", "reject_receiver", "approve", "reject_supervisor"):
         raise ValidationError({"action": "Choose acknowledge, reject_receiver, approve, reject_supervisor."})
     with transaction.atomic():
-        h = ShiftHandover.objects.select_for_update().select_related(
+        # Establish visibility before acquiring locks. Lock the two assignment
+        # rows in PK order, then the handover row, without locking joined tables.
+        source = _visible(request.user).filter(pk=handover_id).values_list(
+            "outgoing_id", "incoming_id").first()
+        if source is None:
+            return Response({"detail": "Handover not found."}, status=404)
+        locked_ids = list(ShiftAssignment.objects.select_for_update(of=("self",))
+                          .filter(pk__in=source).order_by("pk").values_list("pk", flat=True))
+        if len(locked_ids) != 2:
+            return Response({"detail": "Handover not found."}, status=404)
+        h = _structural_handovers().select_for_update(of=("self",)).select_related(
             "incoming", "incoming__employee", "incoming__shift", "outgoing",
             "outgoing__employee", "outgoing__shift", "branch", "site"
-        ).filter(pk=handover_id).first()
-        if h is None:
+        ).filter(pk=handover_id, outgoing_id=source[0], incoming_id=source[1]).first()
+        if h is None or not _visible(request.user).filter(pk=h.pk).exists():
             return Response({"detail": "Handover not found."}, status=404)
         scopes = _manager_scopes(request.user)
         can_receive = (request.user.pk == h.incoming.employee.user_id
@@ -537,7 +569,10 @@ def handover_action(request, handover_id):
             h.reviewed_at = now
             h.status = (ShiftHandover.Status.APPROVED if action == "approve"
                         else ShiftHandover.Status.REJECTED)
-        h.full_clean()
+        try:
+            h.full_clean()
+        except DjangoValidationError:
+            return Response({"detail": "Duty or participant scope has changed; reconcile the historical record before review."}, status=409)
         h.save(update_fields=["receiver", "receiver_note", "received_at",
                               "reviewed_by", "supervisor_note", "reviewed_at", "status",
                               "supervisor_followup_due_at", "updated_at"])
@@ -629,7 +664,7 @@ def handover_export(request):
     days = _query_number(request.query_params, "days", 7)
     if days not in (7, 30):
         raise ValidationError({"days": "Choose the past 7 or 30 days."})
-    qs = ShiftHandover.objects.filter(
+    qs = _structural_handovers().filter(
         Q(organisation_id__in=orgs) | Q(branch_id__in=branches),
         created_at__gte=timezone.now()-timedelta(days=days),
     )

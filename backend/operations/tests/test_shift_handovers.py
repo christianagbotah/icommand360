@@ -1019,3 +1019,20 @@ class ShiftHandoverTests(TestCase):
         self.assertEqual(state.cursor,0)
         self.assertEqual(scan_handover_reminder_batch(now,limit=100)["created"],0)
         self.assertEqual(HandoverReminder.objects.count(),2)
+
+    def test_malformed_handover_scope_hidden_from_register_export_and_decisions(self):
+        import csv
+        import io
+        h=self.make()
+        # Simulate corrupt imported history rather than a supported API write.
+        ShiftHandover.objects.filter(pk=h.pk).update(incoming=self.sibling_assignment)
+        for user in (self.manager,self.hq,self.outgoing_user,self.incoming_user,self.bad_guard):
+            self.api.force_authenticate(user=user)
+            self.assertEqual(self.api.get("/api/v1/shift-handovers/").data["total"],0)
+            self.assertEqual(self.act(h.pk).status_code,404)
+        self.api.force_authenticate(user=self.hq)
+        response=self.api.get("/api/v1/shift-handovers/export/")
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(len(list(csv.reader(io.StringIO(response.content.decode())))),1)
+        h.refresh_from_db()
+        self.assertEqual(h.status,"pending_receiver")

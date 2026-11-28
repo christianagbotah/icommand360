@@ -202,3 +202,9 @@ class OwnDutyAttendanceTests(TestCase):
     @override_settings(IC_LOCAL_LOCATION_PREVIEW_ENABLED=False)
     def test_local_location_preview_disabled_by_default(self):
         self.assertFalse(self.api.get(f"/api/v1/location-policies/duty/{self.record.pk}/").data["enabled"])
+
+    def test_exact_shift_end_is_not_a_new_checkin_window(self):
+        with patch("operations.attendance_views.timezone.now",return_value=self.shift.ends_at):
+            self.assertEqual(self.action("check-in").status_code,409)
+        self.record.refresh_from_db()
+        self.assertIsNone(self.record.check_in)
