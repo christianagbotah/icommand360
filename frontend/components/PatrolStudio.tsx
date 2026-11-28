@@ -202,7 +202,7 @@ export default function PatrolStudio({orgId,branchId,canManage}:{
       {canManage&&<button className={view==="exceptions"?"selected":""} onClick={()=>setView("exceptions")}>Supervisor alerts</button>}
       <button className="patrol-refresh" onClick={()=>void load()} aria-label="Refresh patrols" disabled={loading}><RefreshCw size={16}/></button>
     </div>
-    {view==="my"&&<OfflineDutyQueue key={orgId+":"+String(branchId)} kind="patrol" targets={ownRounds.map(r=>({id:r.id,label:r.site_name+" · "+r.route_name+" · "+moment(r.scheduled_start)}))}/>}
+    {view==="my"&&<OfflineDutyQueue key={orgId+":"+String(branchId)} kind="patrol" operatingScope={orgId+":"+String(branchId)} targets={ownRounds.map(r=>({id:r.id,label:r.site_name+" · "+r.route_name+" · "+moment(r.scheduled_start)}))}/>}
     {error&&<div className="patrol-error"><AlertCircle size={16}/>{error}</div>}
     {notice&&<div className="patrol-notice"><Check size={16}/>{notice}</div>}
     {loading?<div className="patrol-empty"><RefreshCw size={22}/>Refreshing patrol records…</div>:

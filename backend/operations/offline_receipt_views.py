@@ -90,6 +90,16 @@ def _row(row):
             "review_note":row.review_note,"verification":"delayed_self_report_only"}
 
 
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def recovery_account(request):
+    if not request.user.is_active:
+        return reply({"detail":"Active account required."},403)
+    # Stable opaque account binding, never a credential or authorization token.
+    from django.utils.crypto import salted_hmac
+    return reply({"account":salted_hmac("icommand360.offline.recovery.account",str(request.user.pk),algorithm="sha256").hexdigest()})
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def prepare(request):

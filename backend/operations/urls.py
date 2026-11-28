@@ -73,6 +73,7 @@ urlpatterns = [
     path("patrol/rounds/<int:round_id>/checkpoints/<int:checkpoint_id>/verify/", patrol_views.verify_checkpoint),
     path("patrol/rounds/<int:round_id>/finish/", patrol_views.finish_round),
     path("my-shifts/<int:assignment_id>/<str:action>/", attendance_views.self_service_attendance),
+    path("offline-duty/recovery-account/", offline_receipt_views.recovery_account),
     path("offline-duty/prepare/", offline_receipt_views.prepare),
     path("offline-duty/sync/", offline_receipt_views.synchronize),
     path("offline-duty/review/", offline_receipt_views.review_queue),

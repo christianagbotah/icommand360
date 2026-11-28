@@ -149,7 +149,7 @@ export default function AttendanceCorrections({mode,organisation,branch}:{
     {notice&&<p role="status" className="attendance-corrections-success"><CheckCircle2 size={16}/>{notice}</p>}
     {mode==="mine"&&<div className="attendance-corrections-roster">
       <h4>Your duty roster</h4>
-      <OfflineDutyQueue key={String(organisation)+":"+String(branch)} kind="duty" targets={duties.map(d=>({id:d.id,label:d.site_name+" · "+format(d.starts_at)}))}/>
+      <OfflineDutyQueue key={String(organisation)+":"+String(branch)} kind="duty" operatingScope={String(organisation)+":"+String(branch)} targets={duties.map(d=>({id:d.id,label:d.site_name+" · "+format(d.starts_at)}))}/>
       <div className="attendance-corrections-duty-grid">
         {duties.slice(0,40).map(duty=><article className="attendance-corrections-duty" key={duty.id}>
           <strong>{duty.site_name}</strong><small>{format(duty.starts_at)} – {format(duty.ends_at)}</small>
