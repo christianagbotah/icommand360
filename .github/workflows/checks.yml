@@ -63,7 +63,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '22', cache: 'pnpm', cache-dependency-path: 'frontend/pnpm-lock.yaml' }
       - run: pnpm install --frozen-lockfile
-      - run: node --experimental-strip-types --test lib/offlineQueueVault.test.mjs
+      - run: node --experimental-strip-types --test lib/*.test.mjs
       - run: pnpm typecheck
       - run: pnpm build
   dependency-audit:

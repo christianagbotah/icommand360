@@ -1,4 +1,5 @@
 "use client";
+import {ghanaInputToUtc} from "../lib/ghanaFormat";
 import {useConfirmAction} from "./ConfirmationProvider";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -37,7 +38,7 @@ async function request<T>(path:string,init:RequestInit={}):Promise<T>{
 }
 function moment(value:string|null|undefined){
   if(!value)return "—";
-  return new Date(value).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"});
+  return new Date(value).toLocaleString("en-GH",{timeZone:"Africa/Accra",dateStyle:"medium",timeStyle:"short"});
 }
 function label(status:string){
   return status==="in_progress"?"In progress":status==="completed"?"Completed":"Scheduled";
@@ -152,12 +153,12 @@ export default function PatrolStudio({orgId,branchId,canManage}:{
   }
   async function assign(event:React.FormEvent){
     event.preventDefault();
-    const start=new Date(starts),end=new Date(ends);
-    if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime()))return;
+    const start=ghanaInputToUtc(starts),end=ghanaInputToUtc(ends);
+    if(!start||!end)return;
     await perform(async()=>{
       await post(base+"/rounds/",{
         route:Number(assignRoute),officer:Number(officerId),
-        scheduled_start:start.toISOString(),scheduled_end:end.toISOString()
+        scheduled_start:start,scheduled_end:end
       });
       setStarts("");setEnds("");setOfficerId("");
     },"Patrol assigned. The officer can find it under My patrols.");
@@ -257,8 +258,8 @@ export default function PatrolStudio({orgId,branchId,canManage}:{
             <option value="">Select deployed officer</option>{routeOfficers.map(o=><option key={o.id} value={o.id}>{o.full_name}</option>)}
           </select></label>
           <p className="patrol-subdued">Officers need an active deployment at this route’s security site.</p>
-          <label>Start date and time<input type="datetime-local" required value={starts} onChange={e=>setStarts(e.target.value)}/></label>
-          <label>End date and time<input type="datetime-local" required value={ends} onChange={e=>setEnds(e.target.value)}/></label>
+          <label>Start date and time (Ghana)<input type="datetime-local" required value={starts} onChange={e=>setStarts(e.target.value)}/></label>
+          <label>End date and time (Ghana)<input type="datetime-local" required value={ends} onChange={e=>setEnds(e.target.value)}/></label>
           <button type="submit" disabled={busy||!officerId} className="patrol-primary">Schedule patrol <ArrowRight size={16}/></button>
         </form>
         <div className="patrol-route-list">

@@ -1,4 +1,5 @@
 "use client";
+import {ghanaInputToUtc} from "../lib/ghanaFormat";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {AlertTriangle,CalendarClock,CheckCircle2,RefreshCw,ShieldCheck} from "lucide-react";
 import {useConfirmAction} from "./ConfirmationProvider";
@@ -22,7 +23,7 @@ type CorrectionList={results:Correction[];summary:ReviewSummary;total:number;
   limit:number;offset:number;has_more:boolean;next_offset:number|null};
 const emptySummary=():ReviewSummary=>({pending:0,approved:0,rejected:0,all:0});
 const pageSize=25;
-function format(value:string|null){return value?new Date(value).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"}):"—";}
+function format(value:string|null){return value?new Date(value).toLocaleString("en-GH",{timeZone:"Africa/Accra",dateStyle:"medium",timeStyle:"short"}):"—";}
 function csrf(){return typeof document!=="undefined"?
   decodeURIComponent((document.cookie.match(/(?:^|; )csrftoken=([^;]*)/)||[])[1]||""):"";}
 async function fetchJson<T>(url:string,init:RequestInit={}):Promise<T>{
@@ -34,7 +35,7 @@ async function fetchJson<T>(url:string,init:RequestInit={}):Promise<T>{
     Object.entries(body).map(([k,v])=>k+": "+String(v)).join("; ")||"Request failed.");
   return body as T;
 }
-function toISO(value:string){if(!value)return null;const time=new Date(value);return isNaN(time.getTime())?null:time.toISOString();}
+const toISO=ghanaInputToUtc;
 
 export default function AttendanceCorrections({mode,organisation,branch}:{
   mode:"mine"|"review";organisation:number|null;branch:number|null;
@@ -166,8 +167,8 @@ export default function AttendanceCorrections({mode,organisation,branch}:{
           <option value="present">Present</option><option value="late">Late</option><option value="absent">Absent</option>
         </select></label>
         {attendance!=="absent"&&<>
-          <label>Claimed check-in (local time)<input type="datetime-local" required value={checkIn} onChange={e=>setCheckIn(e.target.value)}/></label>
-          <label>Claimed checkout (optional)<input type="datetime-local" value={checkOut} onChange={e=>setCheckOut(e.target.value)}/></label>
+          <label>Claimed check-in (Ghana time)<input type="datetime-local" required value={checkIn} onChange={e=>setCheckIn(e.target.value)}/></label>
+          <label>Claimed checkout (Ghana time, optional)<input type="datetime-local" value={checkOut} onChange={e=>setCheckOut(e.target.value)}/></label>
         </>}
         <label>Reason<textarea required minLength={10} maxLength={700} rows={3} value={reason}
           onChange={e=>setReason(e.target.value)} placeholder="Explain why the original duty record is inaccurate…"/></label>

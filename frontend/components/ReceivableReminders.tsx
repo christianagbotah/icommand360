@@ -1,9 +1,10 @@
 "use client";
+import {formatMoney} from "../lib/ghanaFormat";
 import {useEffect,useRef,useState} from "react";
 import {useConfirmAction} from "./ConfirmationProvider";
 type Row={id:number;number:string;client:string;branch:string;currency:string;total:string;recorded_paid:string;outstanding:string;due_on:string;days_overdue:number;reviewed_today:boolean};
 type Data={results:Row[];summary:{overdue:number;upcoming:number};total:number;renewals:{id:number;number:string;client:string;branch:string;ends_on:string}[];renewal_total:number;notice:string};
-const currency=(value:string,code:string)=>(code==="GHS"?"₵":code+" ")+Number(value).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
+const currency=formatMoney;
 export default function ReceivableReminders({orgId,branchId}:{orgId:number;branchId:number|null}){
   const [open,setOpen]=useState(false),[status,setStatus]=useState("all"),[page,setPage]=useState(1),[data,setData]=useState<Data|null>(null),[selected,setSelected]=useState<Row|null>(null),[note,setNote]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0);
   const version=useRef(0),lock=useRef(false),confirm=useConfirmAction(),root="/api/v1/receivables/reminders/";

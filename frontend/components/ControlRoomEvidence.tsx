@@ -1,4 +1,5 @@
 "use client";
+import {ghanaInputToUtc} from "../lib/ghanaFormat";
 
 import {useCallback,useEffect,useRef,useState} from "react";
 import {
@@ -49,7 +50,7 @@ async function fetchEvidence<T>(url:string, init:RequestInit={}):Promise<T>{
 }
 function date(value:string|null){
   if(!value)return "—";
-  return new Date(value).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"});
+  return new Date(value).toLocaleString("en-GH",{timeZone:"Africa/Accra",dateStyle:"medium",timeStyle:"short"});
 }
 function kindLabel(kind:EvidenceKind){
   return kind==="photo"?"Photo":kind==="document"?"PDF document":"CCTV recorder reference";
@@ -130,12 +131,12 @@ export default function ControlRoomEvidence({caseId,orgId,onCustodyChanged}:{
       let body:FormData|string;
       if(kind==="cctv_reference"){
         if(!camera.trim()||!reference.trim()||!recordedAt)throw new Error("Enter the camera, recorder reference and time.");
-        const d=new Date(recordedAt);
-        if(Number.isNaN(d.getTime()))throw new Error("Choose a valid footage date and time.");
+        const d=ghanaInputToUtc(recordedAt);
+        if(!d)throw new Error("Choose a valid footage date and time.");
         body=JSON.stringify({
           kind,title:title.trim(),description:description.trim(),
           source_camera:camera.trim(),source_reference:reference.trim(),
-          recorded_at:d.toISOString(),
+          recorded_at:d,
         });
       }else{
         if(!file)throw new Error("Choose an image or PDF file.");
@@ -252,7 +253,7 @@ export default function ControlRoomEvidence({caseId,orgId,onCustodyChanged}:{
               placeholder="Clip number, recorder channel and time range"
               onChange={event=>setReference(event.target.value)}/>
           </label>
-          <label>Recording timestamp
+          <label>Recording timestamp (Ghana time)
             <input type="datetime-local" required value={recordedAt}
               onChange={event=>setRecordedAt(event.target.value)}/>
           </label>

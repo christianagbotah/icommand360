@@ -1,4 +1,5 @@
 "use client";
+import {formatMoney} from "../lib/ghanaFormat";
 import { Building2, ChevronRight, FileCheck2, HardHat, MapPin, ShieldCheck, Users, Wallet, X } from "lucide-react";
 export type Inspection = { kind: "region"|"client"; data: Record<string, unknown> };
 type Supervisor = { id:number; employee_number:string; name:string; phone:string; active_team_size:number;
@@ -7,7 +8,7 @@ type RegionData = {region:string;supervisor_count:number;supervisors:Supervisor[
 type ClientData = {client:{id:number;name:string;status:string}; currency:string; active_contracts:number;
   monthly_contracted_value:string;issued_invoices_total:string;payments_recorded:string;outstanding:string;
   sites:{id:number;name:string;region:string;required_headcount:number;active_deployments:number}[]};
-const currency=(value:string)=>"₵"+Number(value).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
+const currency=formatMoney;
 export default function InspectionDialog({inspection,onClose}:{inspection:Inspection|null;onClose:()=>void}) {
   if(!inspection)return null;
   const region=inspection.kind==="region"?inspection.data as unknown as RegionData:null;
@@ -33,10 +34,10 @@ export default function InspectionDialog({inspection,onClose}:{inspection:Inspec
       </div>:null}
       {account?<div className="inspection-content"><div className="detail-kpis client-kpis">
         <div><FileCheck2 size={20}/><strong>{account.active_contracts}</strong><span>Active contracts</span></div>
-        <div><Wallet size={20}/><strong>{currency(account.monthly_contracted_value)}</strong><span>Monthly contracted value</span></div>
-        <div><Wallet size={20}/><strong>{currency(account.outstanding)}</strong><span>Outstanding invoices</span></div></div>
-        <section className="client-finance"><div><span>Issued invoices</span><strong>{currency(account.issued_invoices_total)}</strong></div>
-          <div><span>Recorded payments</span><strong>{currency(account.payments_recorded)}</strong></div></section>
+        <div><Wallet size={20}/><strong>{currency(account.monthly_contracted_value,account.currency)}</strong><span>Monthly contracted value</span></div>
+        <div><Wallet size={20}/><strong>{currency(account.outstanding,account.currency)}</strong><span>Outstanding invoices</span></div></div>
+        <section className="client-finance"><div><span>Issued invoices</span><strong>{currency(account.issued_invoices_total,account.currency)}</strong></div>
+          <div><span>Recorded payments</span><strong>{currency(account.payments_recorded,account.currency)}</strong></div></section>
         <div className="inspection-section-title"><Building2 size={18}/> Managed sites <span>{account.sites.length}</span></div>
         {account.sites.length?<div className="inspection-table"><table><thead><tr><th>SITE</th><th>REGION</th><th>REQUIRED STAFF</th><th>ACTIVE DEPLOYMENTS</th></tr></thead>
           <tbody>{account.sites.map(site=><tr key={site.id}><td><strong>{site.name}</strong></td><td>{site.region}</td><td>{site.required_headcount}</td><td>{site.active_deployments}</td></tr>)}</tbody></table></div>

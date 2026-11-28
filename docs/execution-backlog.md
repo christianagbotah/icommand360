@@ -71,15 +71,15 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 
 - [ ] E01 Consistent accessible hierarchy of navigation groups, narrow theme scrollbar, 4 KPI columns on desktop, responsive mobile.
 - [ ] E02 Complete branch dashboards, role-specific activity feeds, data drill-down and independent filter UX.
-- [ ] E03 Standardized UTC server-side timestamps with Ghana display formatting across all workflows.
+- [~] E03 Standardized UTC server-side timestamps with Ghana display formatting across all workflows.
 - [ ] E04 Cancellable, retry-safe background jobs, durable idempotency keys and observability without secret leakage.
 - [~] E05 Browser acceptance suite for guard/supervisor/HQ/tenant isolation on authentic production-like PostgreSQL.
 - [~] E06 Concurrency and load tests for branches with thousands of shifts and patrol observations.
-- [ ] E07 GitHub-first small checksum releases, automated rollback rehearsal and removable superseded packages.
+- [~] E07 GitHub-first small checksum releases, automated rollback rehearsal and removable superseded packages.
 - [ ] E08 Shared VPS disk pressure reduction with explicit recoverability evidence; no deleting other projects.
 - [!] E09 Approved remote encrypted evidence backup and independently escrowed decryption recovery keys required.
 - [!] E10 Independent-machine disaster-recovery drill and legal client custody/retention approval required.
-- [ ] E11 Security scan, dependency/SBOM verification, OWASP API negative suite and CSP/reporting hardening.
+- [~] E11 Security scan, dependency/SBOM verification, OWASP API negative suite and CSP/reporting hardening.
 - [ ] E12 Go-live acceptance matrix and demo tenancy separation from sensitive production customer data.
 
 ## F. Commercial multi-tenant readiness
@@ -87,7 +87,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [ ] F01 Per-company design tokens, template gallery and consistent native/web presentation.
 - [ ] F02 Multi-branch configuration, head-office consolidation, and certified independent data boundaries.
 - [ ] F03 Self-service tenant trials, controlled activation, plan limits and audited invitations.
-- [ ] F04 Ghana cedi formatting (₵) across all legitimate billing UIs; localization without replacing API currency codes.
+- [~] F04 Ghana cedi formatting (₵) across all legitimate billing UIs; localization without replacing API currency codes.
 - [ ] F05 Scalable company billing/subscription support with external payments only after provider approval.
 - [ ] F06 Dedicated customer onboarding/contract setup checklist, documentation and role guides.
 
@@ -173,3 +173,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 
 - E07/E11 integration candidate: reusable full PostgreSQL/ops/frontend/crypto and Chromium checks gate tagged runtime packaging and publication; tag ancestry must belong to main, release build uses the same exact Python runtime lock, removes duplicate main-push runtime packaging, and adds fail-closed Python and high-severity production JS dependency audits with retained reports. Source assertions committed; no claim of successful dependency scan, package, rollback rehearsal, PR acceptance or deployment. Broader security review/CSP, recovery and independent backup remain outstanding.
 - Consolidation decision: preserve existing stacked PRs, reconcile the sole main-only browser pagination commit (pagination coverage retained and disposable database guard upgraded), then create one draft integration PR against main. Do not merge or tag while required checks cannot start; sequential migration 0033–0042 and rollback compatibility need real staged rehearsal. Main/production are unchanged.
+
+- E03/F04: shared Ghana-time input and exact two-decimal money display; generic edit forms convert timestamps, correct selected record branch, preserve API currency; attendance/patrol/evidence forms clarify Ghana time. Existing fixed-GHS finance modules and remaining timestamp views follow. Node regression source committed; CI required. Reconcile E07/E11 partial markers with prior release-gate commits.

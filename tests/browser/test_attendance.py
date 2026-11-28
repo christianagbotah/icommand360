@@ -68,7 +68,7 @@ def run():
                 expect(own.get_by_text(fixture["main_site"])).to_be_visible()
                 own.get_by_role("button", name="Request correction").first.click()
                 own.get_by_label("Claimed status").select_option("late")
-                own.get_by_label("Claimed check-in (local time)").fill(fixture["check_in_local"])
+                own.get_by_label("Claimed check-in (Ghana time)").fill(fixture["check_in_local"])
                 own.get_by_label("Reason", exact=True).fill(
                     "The shift terminal was offline and the check-in needs independent supervisor review."
                 )

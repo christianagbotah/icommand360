@@ -1,4 +1,5 @@
 "use client";
+import {formatMoney,ghanaInput,ghanaInputToUtc} from "../lib/ghanaFormat";
 import {useConfirmAction} from "../components/ConfirmationProvider";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -146,8 +147,8 @@ const structure: Record<string, { title: string; description: string; columns: {
     title: "Shift management", description: "Schedule operational coverage and assigned supervisors",
     columns:[{key:"branch_name",title:"Branch"},{key:"site_name",title:"Site"},{key:"starts_at",title:"Shift starts"},{key:"ends_at",title:"Shift ends"},{key:"supervisor",title:"Supervisor"}],
     fields:[{name:"site",label:"Security site",kind:"select",ref:"sites",required:true},
-      {name:"starts_at",label:"Shift begins",kind:"datetime-local",required:true},
-      {name:"ends_at",label:"Shift ends",kind:"datetime-local",required:true},
+      {name:"starts_at",label:"Shift begins (Ghana time)",kind:"datetime-local",required:true},
+      {name:"ends_at",label:"Shift ends (Ghana time)",kind:"datetime-local",required:true},
       {name:"supervisor",label:"Supervisor",kind:"select",ref:"employees"},{name:"notes",label:"Shift instructions",kind:"textarea"}],
   },
   incidents: {
@@ -155,13 +156,13 @@ const structure: Record<string, { title: string; description: string; columns: {
     columns:[{key:"reference",title:"Reference"},{key:"title",title:"Incident"},{key:"site_name",title:"Site"},{key:"severity",title:"Priority"},{key:"status",title:"Status"}],
     fields:[{name:"reference",label:"Incident reference",required:true},{name:"title",label:"Incident title",required:true},
       {name:"site",label:"Security site",kind:"select",ref:"sites",required:true},{name:"description",label:"What happened?",kind:"textarea",required:true},
-      {name:"occurred_at",label:"Occurred at",kind:"datetime-local",required:true},
+      {name:"occurred_at",label:"Occurred at (Ghana time)",kind:"datetime-local",required:true},
       {name:"severity",label:"Severity",kind:"select",choices:[{value:"low",label:"Low"},{value:"medium",label:"Medium"},{value:"high",label:"High"},{value:"critical",label:"Critical"}]},
       {name:"status",label:"Status",kind:"select",choices:[{value:"open",label:"Open"},{value:"investigating",label:"Investigating"},{value:"resolved",label:"Resolved"},{value:"closed",label:"Closed"}]}],
   },
   invoices: {
     title: "Billing & receivables", description: "View issued invoices, payment dates and receivables",
-    columns:[{key:"branch_name",title:"Branch"},{key:"number",title:"Invoice"},{key:"client_name",title:"Client"},{key:"issued_on",title:"Issued"},{key:"due_on",title:"Due"},{key:"total",title:"Amount (₵)"},{key:"status",title:"Status"}],
+    columns:[{key:"branch_name",title:"Branch"},{key:"number",title:"Invoice"},{key:"client_name",title:"Client"},{key:"issued_on",title:"Issued"},{key:"due_on",title:"Due"},{key:"total",title:"Amount"},{key:"status",title:"Status"}],
   },
   "payroll-runs": {
     title: "Payroll administration", description: "Track payroll approval and payment status",
@@ -195,13 +196,11 @@ function getCookie(name: string): string {
   const result = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
   return result ? decodeURIComponent(result[1]) : "";
 }
-function money(value: string | number) {
-  return "₵" + Number(value || 0).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
-}
-function formatCell(val: unknown, key: string) {
+const money=formatMoney;
+function formatCell(val: unknown, key: string, currency?:string) {
   if (val === undefined || val === null || val === "") return "—";
-  if (key === "monthly_value" || key === "total" || key === "net_pay" || key === "basic" || key === "allowances" || key === "deductions") return money(String(val));
-  if (["starts_at","ends_at","occurred_at","check_in","check_out"].includes(key) && typeof val === "string") return new Date(val).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"});
+  if (key === "monthly_value" || key === "total" || key === "net_pay" || key === "basic" || key === "allowances" || key === "deductions") return money(String(val),currency);
+  if (["starts_at","ends_at","occurred_at","check_in","check_out"].includes(key) && typeof val === "string") return new Date(val).toLocaleString("en-GH",{timeZone:"Africa/Accra",dateStyle:"medium",timeStyle:"short"});
   if (key === "is_head_office") return val ? "Head office" : "Branch";
   if (key === "status" || key === "severity" || key === "attendance") return String(val).replaceAll("_"," ").replace(/^./,c=>c.toUpperCase());
   return String(val);
@@ -305,7 +304,7 @@ function labelOf(record:Item,resource:string) {
 function Exports({rows,columns,title}:{rows:Item[];columns:{key:string;title:string}[];title:string}) {
   const download=()=>{
     const escape=(value:string)=>'"'+value.replaceAll('"','""')+'"';
-    const csv=[columns.map(c=>escape(c.title)).join(","),...rows.map(r=>columns.map(c=>escape(formatCell(r[c.key],c.key))).join(","))].join("\r\n");
+    const csv=[columns.map(c=>escape(c.title)).join(","),...rows.map(r=>columns.map(c=>escape(formatCell(r[c.key],c.key,typeof r.currency==="string"?r.currency:undefined))).join(","))].join("\r\n");
     const url=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));
     const a=document.createElement("a");a.href=url;a.download=`icommand360-${title.toLowerCase().replaceAll(" ","-")}.csv`;a.click();
     URL.revokeObjectURL(url);
@@ -440,11 +439,11 @@ export default function Home() {
     setError("");setEditing(record||null);setModal(record?"edit":"add");
     const fields=structure[section]?.fields||[];
     const defaults:Record<string,string>={};
-    for(const f of fields)defaults[f.name]=record&&record[f.name]!=null?String(record[f.name]):String(f.choices?.[0]?.value||"");
+    for(const f of fields)defaults[f.name]=record&&record[f.name]!=null?(f.kind==="datetime-local"?ghanaInput(String(record[f.name])):String(record[f.name])):String(f.choices?.[0]?.value||"");
     setValues(defaults);
     const resources=[...new Set(fields.map(f=>f.ref).filter(Boolean))] as string[];
     const results=await Promise.all(resources.map(async r=>{
-      try{const ownerBranch=editing?Number(editing.branch||branchId||0):branchId;
+      try{const ownerBranch=record?Number(record.branch||branchId||0):branchId;
         const result=await api<{results:Item[]}>(`/${r}/?organisation=${orgId}&page_size=100${ownerBranch&&r!=="regions"?"&branch="+ownerBranch:""}`);
         return [r,result.results] as const;}catch{return[r,[]] as const;}}));
     setRefs(Object.fromEntries(results));
@@ -462,7 +461,7 @@ export default function Home() {
       const raw=values[f.name]||"";
       if(!raw){if(editing)form[f.name]=(f.ref||f.kind==="date"||f.kind==="datetime-local")?null:"";continue;}
       if(f.ref||f.kind==="number")form[f.name]=Number(raw);
-      else if(f.kind==="datetime-local")form[f.name]=new Date(raw).toISOString();
+      else if(f.kind==="datetime-local"){const stamp=ghanaInputToUtc(raw);if(!stamp){setSaving(false);setError("Choose a valid Ghana date and time.");return;}form[f.name]=stamp;}
       else form[f.name]=raw;
     }
     try{
@@ -545,11 +544,11 @@ export default function Home() {
       <div className="workspace-pill"><div className="workspace-mark">{branding?.logo_url?.startsWith("https://")?
       <img src={branding.logo_url} alt="Organization logo" referrerPolicy="no-referrer"/>:
       (branding?.short_name||currentOrg?.name||"I").charAt(0).toUpperCase()}</div><div><strong>{branding?.display_name||currentOrg?.name||"iCommand360"}</strong><small>Enterprise workspace</small></div><ChevronDown size={15}/></div>
-      <nav aria-label="Primary navigation">{groups.map(group=>{
+      <nav aria-label="Primary navigation" id="primary-navigation">{groups.map(group=>{
         const children=ownNav.filter(n=>n.group===group);
         if(!children.length)return null;
         return <div className="nav-group" key={group}><div className="nav-label">{group}</div>
-          {children.map(({id,label,icon:Icon})=><button key={id} onClick={()=>{setSection(id);setMenuOpen(false)}} className={`nav-link ${section===id?"active":""}`}>
+          {children.map(({id,label,icon:Icon})=><button key={id} onClick={()=>{setSection(id);setMenuOpen(false)}} aria-current={section===id?"page":undefined} className={`nav-link ${section===id?"active":""}`}>
             <Icon size={19} strokeWidth={1.8}/><span>{label}</span>{section===id&&<span className="nav-active-dot"/>}
           </button>)}
         </div>;
@@ -649,7 +648,7 @@ export default function Home() {
           {loading&&!overview?<div className="panel loading-panel">Loading live business indicators…</div>:overview&&<>
             <div className="insight-strip"><div className="insight-icon"><Activity size={22}/></div>
               <div><strong>Operational intelligence</strong><span>These indicators come from the private operational database. No synthetic reporting figures.</span></div>
-              <div className="insight-date">AS OF {new Date(overview.as_of).toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"})}</div>
+              <div className="insight-date">AS OF {new Date(overview.as_of).toLocaleDateString("en-GH",{timeZone:"Africa/Accra",day:"numeric",month:"short",year:"numeric"})}</div>
             </div>
             <div className="scope-strip"><Building2 size={16}/>
               <strong>{overview.scope==="head_office_consolidated"?"Head office · Consolidated across branches":
@@ -665,7 +664,7 @@ export default function Home() {
               <MetricCard label="Managed sites" value={overview.metrics.sites.toLocaleString()} icon={MapPin} sub="Operational locations"/>
               <MetricCard label="Open incidents" value={overview.metrics.open_incidents.toLocaleString()} icon={Siren} sub="Requires response or follow-up"/>
               <MetricCard label="Active contracts" value={overview.metrics.active_contracts.toLocaleString()} icon={FileCheck2} sub="Signed and in force"/>
-              <MetricCard label="Receivables" value={money(overview.metrics.outstanding_receivables)} icon={Wallet} sub="Issued invoices less payments"/>
+              <MetricCard label="Receivables" value={money(overview.metrics.outstanding_receivables,overview.metrics.currency)} icon={Wallet} sub="Issued invoices less payments"/>
             </section>
             {overview.scope==="head_office_consolidated"&&<BranchNetwork branches={overview.branches}
               selected={branchId} onSelect={(id)=>setBranchId(id)}/>}
@@ -681,7 +680,7 @@ export default function Home() {
               <section className="panel renewals-panel"><div className="panel-head"><div><div className="panel-kicker">COMMERCIAL OVERSIGHT</div><h2>Contract renewals</h2></div><FileClock size={20}/></div>
                 {overview.renewals.length?<div className="renewals">{overview.renewals.map(c=><div className="renewal-row" key={c.id}>
                   <div className="renewal-icon"><FileText size={18}/></div><div><strong>{c.client}</strong><span>{c.title}</span></div>
-                  <div className="renewal-date">{new Date(c.ends_on+"T00:00:00").toLocaleDateString("en-GH",{day:"numeric",month:"short"})}</div></div>)}</div>
+                  <div className="renewal-date">{new Date(c.ends_on+"T00:00:00Z").toLocaleDateString("en-GH",{timeZone:"Africa/Accra",day:"numeric",month:"short"})}</div></div>)}</div>
                   :<div className="section-empty"><FileCheck2 size={25}/><strong>No renewals due in 60 days</strong><span>Contract expiry alerts are generated from registered dates.</span></div>}
                 <button className="panel-link" onClick={()=>setSection("contracts")}>View contracts <ArrowRight size={17}/></button>
               </section>
@@ -713,7 +712,7 @@ export default function Home() {
           </article>)}</div>}
           <div className="table-scroll"><table><thead><tr>{(config?.columns||[]).map(c=><th key={c.key}>{c.title}</th>)}{section==="my-shifts"&&<th>Duty action</th>}{canEdit&&config?.fields&&<th className="action-header">Action</th>}</tr></thead>
             <tbody>{!loading&&visible.map((record,index)=><tr key={String(record.id||index)}>{(config?.columns||[]).map(c=><td key={c.key}>
-              {c.key==="status"||c.key==="severity"||c.key==="attendance"?<StatusTag value={String(record[c.key]||"unknown")}/>:c.key==="name"||c.key==="full_name"||c.key==="title"?<strong>{formatCell(record[c.key],c.key)}</strong>:formatCell(record[c.key],c.key)}
+              {c.key==="status"||c.key==="severity"||c.key==="attendance"?<StatusTag value={String(record[c.key]||"unknown")}/>:c.key==="name"||c.key==="full_name"||c.key==="title"?<strong>{formatCell(record[c.key],c.key,typeof record.currency==="string"?record.currency:undefined)}</strong>:formatCell(record[c.key],c.key,typeof record.currency==="string"?record.currency:undefined)}
             </td>)}{section==="my-shifts"&&<td>{availableDutyAction(record)?<button className="duty-action-btn" type="button" disabled={attendanceBusy!==null} onClick={()=>selfDutyAction(record)}>{attendanceBusy===Number(record.id)?"Recording…":availableDutyAction(record)==="check-in"?"Check in":"Check out"}</button>:<span className="duty-muted">{record.check_out?"Completed":record.check_in?"Contact supervisor":"Outside window"}</span>}</td>}{canEdit&&config?.fields&&<td className="actions-cell">{section==="clients"&&<button className="table-action account-action" onClick={()=>inspect("client",Number(record.id))}>Account <ArrowRight size={14}/></button>}<button className="table-action" onClick={()=>openEditor(record)}>Edit <ArrowRight size={14}/></button></td>}</tr>)}</tbody></table></div>
           {loading?<div className="section-empty"><RefreshCw className="spin" size={25}/><strong>Retrieving records…</strong></div>:
           !visible.length?<div className="section-empty empty-table"><ClipboardList size={29}/><strong>{search?"No matching records":"No records yet"}</strong>
