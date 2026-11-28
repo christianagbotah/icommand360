@@ -49,7 +49,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [~] C01 Contracted site post matrix with target guard headcounts, shift requirements and vacancy warning.
 - [~] C02 Officer availability versus shift roster conflict detector and duty transfer safeguards.
 - [~] C03 GPS-free integrity-safe patrol scan audit with revoked codes, attempt throttling and late-round queue.
-- [ ] C04 Patrol exception-to-control-room escalation triage and scoped origin trace.
+- [~] C04 Patrol exception-to-control-room escalation triage and scoped origin trace.
 - [ ] C05 Responder reassignment capacity, on-duty candidate verification and explicit acceptance receipts.
 - [ ] C06 Client-specific escalation policies and approved dispatch channel adapters with verified delivery acknowledgments.
 - [ ] C07 Control-room operator daily log and branch shift event chronology with immutable audit.
@@ -150,3 +150,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - C02 write-side slice: generic assignment create locks scheduled shift and officer, checks live branch scope, active employee/site and overlap; adjacent nonoverlapping shifts permitted. Generic PATCH cannot move an assigned officer/shift or reschedule a shift bound to assignments/contract target. Separate reviewed duty transfer/reschedule process and PostgreSQL race verification remain open. Regression source added; no live deployment.
 
 - C03: retain code-knowledge-only semantics, add durable five-failed-attempt/15-minute per-round/checkpoint limit under row lock in addition to cache throttle, active deployment revalidation at checkpoint and finish, no-store one-time code responses, serialized route scheduling/rotation, overdue scanner skips existing sources and rechecks round under lock; synthetic regressions for cache reset, revoked deployment and bounded scan progress. No production timer/release change; functional/parallel PostgreSQL testing pending.
+
+- C04: scoped patrol exception escalation now creates incident plus queued control-room case atomically, with internal deadlines, opened event and source-reference audit; supports older linked unresolved incidents without a case. No external dispatch or assignment. Fixed PostgreSQL nullable-join lock target; exact totals/25-row pagination, scope-guarded UI refresh and case status. Synthetic regression source added; runtime/CI acceptance pending.
