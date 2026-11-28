@@ -180,3 +180,22 @@ class PatrolWorkflowsTests(TestCase):
         AccessGrant.objects.filter(user=self.guard).delete()
         self.assertEqual(self.api.get("/api/v1/patrol/my-rounds/").data["results"], [])
         self.assertEqual(self.api.post(f"/api/v1/patrol/rounds/{round_id}/start/",{},format="json").status_code,403)
+
+    def test_offline_patrol_claim_is_not_a_checkpoint_or_start_record(self):
+        from operations.models import OfflineDutyReceipt
+        route_id=self.route()
+        self.checkpoint(route_id,"North gate")
+        round_id=self.schedule(route_id)
+        self.api.force_authenticate(user=self.guard)
+        ticket=self.api.post("/api/v1/offline-duty/prepare/",{"kind":"patrol","target_id":round_id,"action":"start"},format="json")
+        self.assertEqual(ticket.status_code,201,ticket.data)
+        result=self.api.post("/api/v1/offline-duty/sync/",{"ticket":ticket.data["ticket"],"claimed_at":timezone.now().isoformat()},format="json")
+        self.assertEqual(result.status_code,201,result.data)
+        self.assertEqual(PatrolRound.objects.get(pk=round_id).status,"scheduled")
+        self.assertEqual(PatrolVisit.objects.count(),0)
+        self.assertEqual(OfflineDutyReceipt.objects.count(),1)
+        self.api.force_authenticate(user=self.other_manager)
+        self.assertEqual(self.api.get("/api/v1/offline-duty/review/").data["total"],0)
+        AccessGrant.objects.filter(user=self.guard).delete()
+        self.api.force_authenticate(user=self.guard)
+        self.assertEqual(self.api.get("/api/v1/patrol/my-rounds/").data["results"],[])

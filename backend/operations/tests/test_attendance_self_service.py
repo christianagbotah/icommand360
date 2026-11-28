@@ -116,3 +116,46 @@ class OwnDutyAttendanceTests(TestCase):
         self.branch.save(update_fields=["status"])
         self.assertEqual(self.api.get("/api/v1/my-shifts/").data, [])
         self.assertEqual(self.action("check-in").status_code, 403)
+
+    def test_signed_delayed_duty_receipt_is_idempotent_and_never_changes_attendance(self):
+        from operations.models import OfflineDutyReceipt
+        ticket = self.api.post("/api/v1/offline-duty/prepare/", {"kind":"duty","target_id":self.record.pk,"action":"check-in"}, format="json")
+        self.assertEqual(ticket.status_code,201,ticket.data)
+        body={"ticket":ticket.data["ticket"],"claimed_at":timezone.now().isoformat()}
+        self.api.force_authenticate(user=self.other)
+        self.assertEqual(self.api.post("/api/v1/offline-duty/sync/",body,format="json").status_code,404)
+        self.api.force_authenticate(user=self.user)
+        result=self.api.post("/api/v1/offline-duty/sync/",body,format="json")
+        self.assertEqual(result.status_code,201,result.data)
+        replay=self.api.post("/api/v1/offline-duty/sync/",body,format="json")
+        self.assertEqual(replay.status_code,200,replay.data)
+        self.assertTrue(replay.data["replayed"])
+        self.assertEqual(OfflineDutyReceipt.objects.count(),1)
+        self.record.refresh_from_db()
+        self.assertIsNone(self.record.check_in)
+        self.assertEqual(self.api.post("/api/v1/offline-duty/sync/",{**body,"ticket":body["ticket"]+"x"},format="json").status_code,400)
+        self.assertEqual(self.api.post("/api/v1/offline-duty/sync/",{**body,"claimed_at":timezone.now().isoformat()},format="json").status_code,409)
+        self.grant.delete()
+        self.assertEqual(self.api.post("/api/v1/offline-duty/sync/",body,format="json").status_code,409)
+
+    def test_delayed_conflict_review_does_not_rewrite_online_timestamp(self):
+        from operations.models import OfflineDutyReceipt
+        ticket=self.api.post("/api/v1/offline-duty/prepare/",{"kind":"duty","target_id":self.record.pk,"action":"check-in"},format="json")
+        self.assertEqual(ticket.status_code,201,ticket.data)
+        body={"ticket":ticket.data["ticket"],"claimed_at":timezone.now().isoformat()}
+        self.assertEqual(self.action("check-in").status_code,200)
+        self.record.refresh_from_db()
+        recorded=self.record.check_in
+        receipt=self.api.post("/api/v1/offline-duty/sync/",body,format="json")
+        self.assertEqual(receipt.status_code,201,receipt.data)
+        self.assertTrue(receipt.data["receipt"]["conflict"])
+        item=OfflineDutyReceipt.objects.get()
+        AccessGrant.objects.create(user=self.user,organisation=self.org,branch=self.branch,role="supervisor")
+        path=f"/api/v1/offline-duty/review/{item.pk}/"
+        data={"action":"acknowledge","note":"Independent review of delayed self-report."}
+        self.assertEqual(self.api.post(path,data,format="json").status_code,403)
+        AccessGrant.objects.create(user=self.other,organisation=self.org,branch=self.branch,role="supervisor")
+        self.api.force_authenticate(user=self.other)
+        self.assertEqual(self.api.post(path,data,format="json").status_code,200)
+        self.record.refresh_from_db()
+        self.assertEqual(self.record.check_in,recorded)
