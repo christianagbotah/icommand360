@@ -35,11 +35,9 @@ from operations.models import (
 from operations.handover_reminder_service import scan_handover_reminders
 from playwright.sync_api import expect, sync_playwright
 
-if connection.vendor != "sqlite" or settings.DATABASES["default"]["NAME"] == ":memory:":
-    raise SystemExit("Requires disposable SQLite.")
-db = Path(settings.DATABASES["default"]["NAME"]).resolve()
-if not db.is_relative_to(Path(os.environ["RUNNER_TEMP"]).resolve()):
-    raise SystemExit("Database must be in runner temp directory.")
+from isolated_db import assert_isolated_db
+assert_isolated_db()
+
 User = get_user_model()
 outgoing_user = User.objects.get(username=fixture["guard"])
 incoming_user = User.objects.get(username=fixture["incoming_guard"])

@@ -1,7 +1,7 @@
 """Chromium handover register pagination: synthetic data, scoped managers only.
 
 This test runs AFTER the standard officer/supervisor browser acceptance, on the
-same disposable GitHub-runner SQLite database. Never run against production.
+same disposable GitHub-runner database. Never run against production.
 """
 import json
 import os
@@ -29,12 +29,8 @@ from django.utils import timezone
 from operations.models import Employee, Shift, ShiftAssignment, ShiftHandover, Site
 from playwright.sync_api import expect, sync_playwright
 
-if connection.vendor != "sqlite" or settings.DATABASES["default"]["NAME"] == ":memory:":
-    raise SystemExit("Refusing non-disposable SQLite database.")
-database = Path(settings.DATABASES["default"]["NAME"]).resolve()
-temp = Path(os.environ["RUNNER_TEMP"]).resolve()
-if not str(database).startswith(str(temp) + "/"):
-    raise SystemExit("Refusing database outside GitHub runner temp directory.")
+from isolated_db import assert_isolated_db
+assert_isolated_db()
 
 User = get_user_model()
 guard = User.objects.get(username=fixture["guard"])

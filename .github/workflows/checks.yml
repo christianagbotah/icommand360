@@ -1,10 +1,35 @@
 name: Verify iCommand360
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: verify-icommand360-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: icommand_ci
+          POSTGRES_PASSWORD: synthetic-runner-only
+          POSTGRES_DB: icommand_ci
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U icommand_ci -d icommand_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DJANGO_TESTING: "1"
+      DATABASE_URL: postgresql://icommand_ci:synthetic-runner-only@127.0.0.1:55432/icommand_ci
+      IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS: "0"
     defaults:
       run:
         working-directory: backend

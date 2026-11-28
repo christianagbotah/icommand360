@@ -158,3 +158,23 @@ class AttendanceCoverageTests(TestCase):
         self.assertIsNone(hidden.data["quality"]["recorded_completeness_pct"])
         self.assertEqual(hidden.data["branch_quality"], [])
         self.assertEqual(AuditEvent.objects.count(), 0)
+
+    def test_thousand_ended_duties_exact_totals_and_bounded_page(self):
+        from django.test.utils import CaptureQueriesContext
+        from django.db import connection
+        starts=self.now-timedelta(days=4)
+        shifts=Shift.objects.bulk_create([Shift(organisation=self.org,branch=self.branch,site=self.site,
+            starts_at=starts+timedelta(minutes=n),ends_at=starts+timedelta(minutes=n+1))
+            for n in range(1000)],batch_size=200)
+        ShiftAssignment.objects.bulk_create([ShiftAssignment(shift=s,employee=self.employee) for s in shifts],batch_size=200)
+        with CaptureQueriesContext(connection) as captured:
+            first=self.read("?limit=25")
+        self.assertEqual(first.status_code,200,first.data)
+        self.assertEqual(first.data["total"],1000)
+        self.assertEqual(len(first.data["results"]),25)
+        self.assertEqual(first.data["quality"]["scheduled_duties"],1000)
+        self.assertLess(len(captured),30,"Coverage queries should not scale with page rows.")
+        second=self.read("?limit=25&offset=25")
+        self.assertFalse({x["assignment_id"] for x in first.data["results"]}&{x["assignment_id"] for x in second.data["results"]})
+        self.api.force_authenticate(user=self.outsider)
+        self.assertEqual(self.read().data["total"],0)

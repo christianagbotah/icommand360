@@ -73,8 +73,8 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [ ] E02 Complete branch dashboards, role-specific activity feeds, data drill-down and independent filter UX.
 - [ ] E03 Standardized UTC server-side timestamps with Ghana display formatting across all workflows.
 - [ ] E04 Cancellable, retry-safe background jobs, durable idempotency keys and observability without secret leakage.
-- [ ] E05 Browser acceptance suite for guard/supervisor/HQ/tenant isolation on authentic production-like PostgreSQL.
-- [ ] E06 Concurrency and load tests for branches with thousands of shifts and patrol observations.
+- [~] E05 Browser acceptance suite for guard/supervisor/HQ/tenant isolation on authentic production-like PostgreSQL.
+- [~] E06 Concurrency and load tests for branches with thousands of shifts and patrol observations.
 - [ ] E07 GitHub-first small checksum releases, automated rollback rehearsal and removable superseded packages.
 - [ ] E08 Shared VPS disk pressure reduction with explicit recoverability evidence; no deleting other projects.
 - [!] E09 Approved remote encrypted evidence backup and independently escrowed decryption recovery keys required.
@@ -166,3 +166,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - D05/D06 first slice: HR-only credential metadata, expiry/renewal watch and independent acknowledgment, and future leave planning with overlap veto and independent review. No uploaded IDs/licence scans, medical details, statutory entitlement certification, payroll or automatic roster change. 0042 additive. Recruitment/onboarding/exit, employee self-service, legally reviewed discipline and authoritative leave ledger remain open. Tests/guard follow.
 
 - D05/D06 regression and release guard: 0042 exact pinned schema, credential review/expiry/sibling scope, leave overlap/review, new assignment veto on acknowledged leave under existing officer lock, and transfer clearance for unresolved future leave. No authoritative statutory leave, medical records, pay or recruitment approval. Full PostgreSQL concurrency/browser checks pending.
+
+- E05/E06: GitHub backend and isolated Chromium suites now target disposable PostgreSQL 16 service (loopback 55432, fixed synthetic-only database identity, explicit guard before seeding); retain SQLite guard for isolated compatibility. CI concurrency cancellation and main/PR-only trigger reduce duplicate paid runs. Add real threaded transaction overlap race and 1,000-duty exact count/bounded-query regression. These tests have not run; CI budget still prevents jobs starting. Broader concurrency/load, browser correctness and release evidence outstanding.
