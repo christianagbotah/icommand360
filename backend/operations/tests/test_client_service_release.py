@@ -4,7 +4,7 @@ from django.test import TestCase,override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 from operations.models import (Organisation,Branch,Region,Client,Site,Contract,Incident,
-    AccessGrant,ClientServiceRelease,AuditEvent)
+    AccessGrant,ClientServiceRelease,AuditEvent,Employee,Shift,ShiftAssignment,ShiftHandover)
 from operations.control_room_reporting_views import GHANA
 
 
@@ -93,4 +93,33 @@ class ClientServiceReleaseTests(TestCase):
         self.assertEqual(self.api.get(self.portal).data["results"],[])
         self.contract.status="active";self.contract.save(update_fields=["status"])
         AccessGrant.objects.filter(user=self.client_user).delete()
+        self.assertEqual(self.api.get(self.portal).data["results"],[])
+
+    @override_settings(IC_CLIENT_SERVICE_RELEASE_ENABLED=True)
+    def test_ended_approved_handover_only_minimal_continuity(self):
+        now=timezone.now()
+        User=get_user_model()
+        outgoing_user=User.objects.create_user("synthetic-outgoing")
+        incoming_user=User.objects.create_user("synthetic-incoming")
+        supervisor=User.objects.create_user("synthetic-independent-supervisor")
+        officers=[Employee.objects.create(organisation=self.org,branch=self.branch,user=u,
+            employee_number=f"SYN-{i}",first_name="Private",last_name=f"Officer{i}")
+            for i,u in enumerate((outgoing_user,incoming_user))]
+        shifts=[Shift.objects.create(organisation=self.org,branch=self.branch,site=self.site,
+            starts_at=now-timedelta(hours=h),ends_at=now-timedelta(hours=h-8)) for h in (20,12)]
+        assignments=[ShiftAssignment.objects.create(shift=s,employee=e) for s,e in zip(shifts,officers)]
+        handover=ShiftHandover.objects.create(organisation=self.org,branch=self.branch,site=self.site,
+            outgoing=assignments[0],incoming=assignments[1],initiated_by=outgoing_user,
+            receiver=incoming_user,reviewed_by=supervisor,outgoing_summary="Private synthetic narrative",
+            received_at=now-timedelta(hours=11),reviewed_at=now-timedelta(hours=10),status="pending_supervisor")
+        self.body.update(kind="handover",source=handover.pk)
+        self.assertEqual(self.propose().status_code,409)
+        handover.status="approved";handover.save(update_fields=["status","updated_at"])
+        self.approve()
+        self.api.force_authenticate(user=self.client_user)
+        self.assertEqual(self.api.get(self.portal).data["results"],[{
+            "site":self.site.name,"day":timezone.localtime(handover.reviewed_at,GHANA).date().isoformat(),
+            "category":"handover_continuity","status":"internally_reviewed_handover"}])
+        self.assertNotIn("Private synthetic narrative",str(self.api.get(self.portal).data))
+        handover.status="rejected";handover.save(update_fields=["status","updated_at"])
         self.assertEqual(self.api.get(self.portal).data["results"],[])

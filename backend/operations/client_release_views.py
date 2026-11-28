@@ -233,9 +233,9 @@ def client_portal(request):
         reviewed_by__isnull=False,reviewed_at__isnull=False,expires_on__gt=today,
         contract__status="active",contract__signed_on__isnull=False,contract__signed_on__lte=today,
         contract__starts_on__lte=today,contract__ends_on__gte=today,
-        contract__starts_on__lte=F("service_day"),contract__ends_on__gte=F("service_day"),
         contract__organisation_id=F("site__organisation_id"),contract__branch_id=F("site__branch_id"),
         contract__client_id=F("site__client_id")
+    ).filter(contract__starts_on__lte=F("service_day"),contract__ends_on__gte=F("service_day")
     ).exclude(reviewed_by_id=F("requested_by_id")).filter(
         Q(handover__isnull=False,handover__status="approved",handover__updated_at=F("source_revision"),
           handover__site_id=F("site_id"),handover__organisation_id=F("site__organisation_id"),handover__branch_id=F("site__branch_id"),
