@@ -473,3 +473,5 @@ from .equipment_custody_models import SiteEquipment, EquipmentReconciliation, Eq
 from .offline_receipt_models import OfflineDutyReceipt  # noqa: E402
 
 from .staffing_models import ShiftStaffingTarget  # noqa: E402
+
+from .contract_response_models import ContractResponseTarget  # noqa: E402
