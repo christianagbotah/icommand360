@@ -202,7 +202,7 @@ class ControlRoomLifecycleTests(TestCase):
         malformed=Incident.objects.create(organisation=self.org,branch=self.branch,site=foreign_site,
             reference="MALFORMED",title="Malformed imported incident",description="Synthetic malformed test",
             occurred_at=timezone.now(),status="open",severity="high")
-        response=self.api.get("/api/v1/control-room/incident-candidates/")
+        response=self.api.get("/api/v1/control-room/candidates/")
         self.assertEqual(response.status_code,200,response.data)
         self.assertNotIn(malformed.pk,[r["id"] for r in response.data["results"]])
         self.assertEqual(self.api.post("/api/v1/control-room/cases/",{"incident":malformed.pk,

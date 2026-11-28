@@ -98,3 +98,41 @@ class StaffingPlannerTests(TestCase):
         result=self.api.post("/api/v1/shift-assignments/",{"shift":other.pk,"employee":self.officer.pk},format="json")
         self.assertEqual(result.status_code,201,result.data)
         self.assertEqual(ShiftAssignment.objects.count(),2)
+
+    def test_roster_cannot_fabricate_or_delete_attendance(self):
+        path=f"/api/v1/shift-assignments/{self.assignment.pk}/"
+        self.assertEqual(self.api.patch(path,{"attendance":"present","check_in":timezone.now().isoformat()},format="json").status_code,400)
+        self.assertEqual(self.api.delete(f"/api/v1/shifts/{self.shift.pk}/").status_code,400)
+        other=Shift.objects.create(organisation=self.org,branch=self.branch,site=self.other_site,
+            starts_at=self.shift.ends_at,ends_at=self.shift.ends_at+timedelta(hours=1))
+        body={"shift":other.pk,"employee":self.officer.pk,"attendance":"present","check_in":timezone.now().isoformat()}
+        self.assertEqual(self.api.post("/api/v1/shift-assignments/",body,format="json").status_code,400)
+        self.assignment.check_in=timezone.now();self.assignment.attendance="present"
+        self.assignment.save(update_fields=["check_in","attendance"])
+        self.assertEqual(self.api.delete(path).status_code,400)
+        self.assignment.refresh_from_db()
+        self.assertEqual(self.assignment.attendance,"present")
+        self.assertIsNotNone(self.assignment.check_in)
+        clean=self.api.post("/api/v1/shift-assignments/",{"shift":other.pk,"employee":self.officer.pk},format="json")
+        self.assertEqual(clean.status_code,201,clean.data)
+        self.assertEqual(self.api.delete(f"/api/v1/shift-assignments/{clean.data['id']}/").status_code,204)
+
+    def test_midnight_end_is_exclusive_and_matching_contract_required(self):
+        from datetime import datetime,time
+        from zoneinfo import ZoneInfo
+        ghana=ZoneInfo("Africa/Accra")
+        day=timezone.localdate()+timedelta(days=2)
+        midnight=datetime.combine(day+timedelta(days=1),time.min,tzinfo=ghana)
+        ShiftAssignment.objects.filter(pk=self.assignment.pk).delete()
+        self.shift.starts_at=midnight-timedelta(hours=4);self.shift.ends_at=midnight
+        self.shift.save()
+        self.contract.ends_on=day;self.contract.save(update_fields=["ends_on"])
+        self.assignment=ShiftAssignment.objects.create(shift=self.shift,employee=self.officer)
+        self.assertEqual(self.api.post(self.path,self.body,format="json").status_code,200)
+        self.assertEqual(self.planner().data["results"][0]["eligible_scheduled_guards"],1)
+        other=Contract.objects.create(organisation=self.org,branch=self.branch,client=self.site.client,
+            contract_number="TEST-OTHER",title="Other synthetic contract",starts_on=day,ends_on=day,status="active")
+        Deployment.objects.filter(employee=self.officer).update(contract=other)
+        row=self.planner().data["results"][0]
+        self.assertEqual(row["eligible_scheduled_guards"],0)
+        self.assertIn("no_matching_deployment",row["conflicts"][0]["reasons"])

@@ -76,6 +76,17 @@ class ArchiveGuardTests(unittest.TestCase):
                 checksum=self.archive(extra)
                 with self.assertRaises(ValueError):guard.verify(self.bundle,SHA,checksum)
 
+    def test_privileged_mode_rejected(self):
+        checksum=self.archive()
+        with tarfile.open(self.bundle) as source:
+            members=[(m,source.extractfile(m).read() if m.isfile() else None) for m in source]
+        with tarfile.open(self.bundle,"w:gz") as out:
+            for m,data in members:
+                if m.name=="frontend/server.js":m.mode=0o4755
+                out.addfile(m,io.BytesIO(data) if data is not None else None)
+        checksum=hashlib.sha256(self.bundle.read_bytes()).hexdigest()
+        with self.assertRaisesRegex(ValueError,"privileged"):guard.verify(self.bundle,SHA,checksum)
+
     def test_manifest_digest_and_full_runtime_required(self):
         checksum=self.archive()
         with self.assertRaisesRegex(ValueError,"SHA-256"):guard.verify(self.bundle,SHA,"0"*64)

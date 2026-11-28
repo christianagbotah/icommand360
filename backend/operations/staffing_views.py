@@ -31,7 +31,7 @@ def scoped(user,roles):
 def contracts(shift):
     return Contract.objects.filter(organisation_id=shift.organisation_id,branch_id=shift.branch_id,
         client_id=shift.site.client_id,status="active",
-        starts_on__lte=timezone.localtime(shift.starts_at).date(),ends_on__gte=timezone.localtime(shift.ends_at).date())
+        starts_on__lte=timezone.localtime(shift.starts_at).date(),ends_on__gte=timezone.localtime(shift.ends_at-timedelta(microseconds=1)).date())
 
 
 def positive(raw,field,maximum=2**63-1):
@@ -40,14 +40,15 @@ def positive(raw,field,maximum=2**63-1):
     return int(raw)
 
 
-def _assignments(shift):
+def _assignments(shift,contract_id=None):
     # Count only active guards deployed at this site for the full scheduled date range.
     start=timezone.localtime(shift.starts_at).date()
-    end=timezone.localtime(shift.ends_at).date()
+    end=timezone.localtime(shift.ends_at-timedelta(microseconds=1)).date()
     deploy=Deployment.objects.filter(employee_id=OuterRef("employee_id"),organisation_id=shift.organisation_id,
         branch_id=shift.branch_id,site_id=shift.site_id,status__in=("active","scheduled"),starts_on__lte=start).filter(
         Q(ends_on__isnull=True)|Q(ends_on__gte=end))
-    overlap=ShiftAssignment.objects.filter(employee_id=OuterRef("employee_id"),shift__organisation_id=shift.organisation_id,
+    if contract_id is not None:deploy=deploy.filter(contract_id=contract_id)
+    overlap=ShiftAssignment.objects.filter(employee_id=OuterRef("employee_id"),
         shift__starts_at__lt=shift.ends_at,shift__ends_at__gt=shift.starts_at).exclude(shift_id=shift.pk)
     return ShiftAssignment.objects.filter(shift=shift,employee__organisation_id=shift.organisation_id).select_related("employee").annotate(
         deployed=Exists(deploy),overlap=Exists(overlap))
@@ -58,7 +59,9 @@ def row(shift,editable):
     target_valid=target is not None and contracts(shift).filter(pk=target.contract_id).exists()
     required=target.required_guards if target_valid else None
     eligible=0;conflicts=[]
-    for a in _assignments(shift):
+    # Malformed cross-company imported rows must not expose officer names/IDs.
+    invalid_scope_count=ShiftAssignment.objects.filter(shift=shift).exclude(employee__organisation_id=shift.organisation_id).count()
+    for a in _assignments(shift,target.contract_id if target_valid else None):
         reasons=[]
         if a.employee.branch_id!=shift.branch_id: reasons.append("branch_mismatch")
         if a.employee.role!="guard": reasons.append("not_guard")
@@ -73,7 +76,7 @@ def row(shift,editable):
         "vacancies":max(required-eligible,0) if required is not None else None,
         "target_status":"contract_linked" if target_valid else "invalid_contract" if target else "not_configured",
         "contract":target.contract_id if target else None,"revision":target.revision if target else 0,
-        "conflict_count":len(conflicts),"conflicts":conflicts[:50],
+        "conflict_count":len(conflicts)+invalid_scope_count,"invalid_scope_count":invalid_scope_count,"conflicts":conflicts[:50],
         "can_edit":editable and shift.starts_at>timezone.now() and (not shift.branch_id or shift.branch.status=="active"),
         "contract_options":[{"id":c.pk,"number":c.contract_number} for c in contracts(shift).order_by("contract_number")[:100]] if editable and shift.starts_at>timezone.now() else []}
 

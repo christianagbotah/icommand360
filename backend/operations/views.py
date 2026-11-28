@@ -5,7 +5,8 @@ from decimal import Decimal
 from django.contrib.auth import authenticate, login, logout
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, F, Q, Sum
+from django.db.models.deletion import ProtectedError
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
@@ -316,6 +317,17 @@ class ShiftViewSet(ScopedViewSet):
         serializer.instance = current
         return super().perform_update(serializer)
 
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        current=models.Shift.objects.select_for_update().get(pk=instance.pk)
+        self.check_write_scope(current,{})
+        if current.starts_at<=timezone.now()+timedelta(hours=1) or current.assignments.exists() or models.ShiftStaffingTarget.objects.filter(shift=current).exists():
+            raise ValidationError({"detail":"Only unused future shifts outside the check-in window can be removed."})
+        try:
+            return super().perform_destroy(current)
+        except ProtectedError as exc:
+            raise ValidationError({"detail":"Preserve shifts referenced by historical workflow records."}) from exc
+
 
 class ShiftAssignmentViewSet(ScopedViewSet):
     model = models.ShiftAssignment
@@ -324,9 +336,19 @@ class ShiftAssignmentViewSet(ScopedViewSet):
     edit_roles = {"admin", "executive", "operations"}
     filterset_fields = ["attendance", "employee", "shift"]
 
+    def get_queryset(self):
+        return super().get_queryset().filter(
+            employee__organisation_id=F("shift__organisation_id"),
+            shift__site__organisation_id=F("shift__organisation_id")
+        ).filter(Q(shift__branch__isnull=True,employee__branch__isnull=True,shift__site__branch__isnull=True)
+                 | Q(shift__branch__organisation_id=F("shift__organisation_id"),employee__branch_id=F("shift__branch_id"),
+                     shift__site__branch_id=F("shift__branch_id")))
+
     @transaction.atomic
     def perform_create(self, serializer):
         data=serializer.validated_data
+        if data.get("attendance","scheduled")!="scheduled" or data.get("check_in") is not None or data.get("check_out") is not None:
+            raise ValidationError({"attendance":"Roster allocation cannot record attendance. Use self-service attendance and independently reviewed corrections."})
         shift=models.Shift.objects.select_for_update().get(pk=data["shift"].pk)
         employee=models.Employee.objects.select_for_update().get(pk=data["employee"].pk)
         # Authorize the selected shift before inspecting any conflicting duty.
@@ -358,8 +380,24 @@ class ShiftAssignmentViewSet(ScopedViewSet):
         if any(key in serializer.validated_data and serializer.validated_data[key]!=getattr(current,key)
                for key in ("employee","shift")):
             raise ValidationError({"detail":"Use an independently reviewed duty transfer; direct reassignment is disabled."})
+        if any(key in serializer.validated_data and serializer.validated_data[key]!=getattr(current,key)
+               for key in ("attendance","check_in","check_out")):
+            raise ValidationError({"attendance":"Recorded duty attendance can only change through self-service or independently reviewed corrections."})
         serializer.instance=current
         return super().perform_update(serializer)
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        # Same shift -> assignment lock order as allocation, no cascaded duty history deletion.
+        shift=models.Shift.objects.select_for_update().get(pk=instance.shift_id)
+        current=models.ShiftAssignment.objects.select_for_update().get(pk=instance.pk,shift=shift)
+        self.check_write_scope(current,{})
+        if shift.starts_at<=timezone.now()+timedelta(hours=1) or current.attendance!="scheduled" or current.check_in or current.check_out:
+            raise ValidationError({"detail":"Only unrecorded future allocations outside the check-in window can be removed."})
+        try:
+            return super().perform_destroy(current)
+        except ProtectedError as exc:
+            raise ValidationError({"detail":"Preserve allocations linked to historical workflow records."}) from exc
 
 
 class IncidentViewSet(ScopedViewSet):
