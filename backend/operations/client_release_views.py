@@ -116,11 +116,12 @@ def _client_row(item):
             "internally_closed_incident" if item.source_state=="closed" else "internally_resolved_incident"}
 
 
-def _audit(item,user,action):
+def _audit(item,user,action,note=None):
     AuditEvent.objects.create(organisation_id=item.site.organisation_id,actor=user,
         resource="ClientServiceRelease",resource_id=str(item.pk),action=action,
         changes={"site_id":item.site_id,"branch_id":item.site.branch_id,"kind":_kind(item),"state":item.state,
-            "source_id":_source_id(item),"contract_id":item.contract_id,"minimal_status_only":True})
+            "source_id":_source_id(item),"contract_id":item.contract_id,"minimal_status_only":True,
+            **({"decision_note":note} if note is not None else {})})
 
 
 @api_view(["GET","POST"])
@@ -214,7 +215,7 @@ def decide(request,release_id):
             item.state="approved" if d["action"]=="approve" else "rejected"
             item.reviewed_by=user;item.reviewed_at=timezone.now();item.review_note=note
             item.save(update_fields=["state","reviewed_by","reviewed_at","review_note"])
-        _audit(item,user,"client_release_decided")
+        _audit(item,user,"client_release_decided",note)
         return reply(_staff_row(item,user))
 
 

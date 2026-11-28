@@ -22,6 +22,7 @@ case "$TARGET" in
  0045_payroll_adjustment_proposal) PREVIOUS=0044_customer_credit_proposal; PINNED_BLOB=7fab49bdd2bebecbe0e87a75c7dd21405e8c7c31 ;;
  0046_tenant_plan_proposal) PREVIOUS=0045_payroll_adjustment_proposal; PINNED_BLOB=c668998518e492b0f166d61e062fb33e5a9c8534 ;;
  0047_post_proof) PREVIOUS=0046_tenant_plan_proposal; PINNED_BLOB=b4ee9d08248c48b81ef0e5e6649771603fb07e87 ;;
+ 0048_client_service_release) PREVIOUS=0047_post_proof; PINNED_BLOB=6d721b57c33ec27c22674631e1c63e56a7804f00 ;;
  *) echo "Unsupported reviewed migration target" >&2; exit 2 ;;
 esac
 [[ "$CMD" = --check || "$CMD" = --apply ]] || {
@@ -102,6 +103,7 @@ expected={
  "0045_payroll_adjustment_proposal": [("CreateModel","PayrollAdjustmentProposal")],
  "0046_tenant_plan_proposal": [("CreateModel","TenantPlanProposal")],
  "0047_post_proof": [("CreateModel","PostVerifierDevice"),("CreateModel","PostProofChallenge")],
+ "0048_client_service_release": [("CreateModel","ClientServiceRelease")],
 }
 actual=[]
 for op in operations:
