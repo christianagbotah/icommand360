@@ -27,7 +27,7 @@ def _recipient_ids(handover):
         return []
     employee = handover.incoming.employee
     if handover.status == HandoverReminder.Stage.RECEIVER:
-        if (not employee.user_id or employee.status != Employee.Status.ACTIVE
+        if (not employee.user_id or employee.status != Employee.Status.ACTIVE or employee.role != "guard"
                 or employee.organisation_id != handover.organisation_id
                 or employee.branch_id != handover.branch_id
                 or handover.incoming.shift.organisation_id != handover.organisation_id
@@ -103,6 +103,7 @@ def eligible_reminders(user):
         Q(stage=HandoverReminder.Stage.RECEIVER, receiver_access=True,
           handover__incoming__employee__user_id=user.pk,
           handover__incoming__employee__status=Employee.Status.ACTIVE,
+          handover__incoming__employee__role="guard",
           handover__incoming__employee__organisation_id=F("handover__organisation_id"),
           handover__incoming__employee__branch_id=F("handover__branch_id"),
           handover__incoming__shift__organisation_id=F("handover__organisation_id"),

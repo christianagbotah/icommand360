@@ -341,3 +341,16 @@ class AttendanceCorrectionTests(TestCase):
         audit = AuditEvent.objects.get(action="attendance_correction_approved")
         self.assertFalse(audit.changes["automatic_payroll_adjustment"])
         self.assertFalse(audit.changes["physical_presence_verified"])
+
+    def test_corrupt_cross_company_management_grant_fails_closed(self):
+        self.assertEqual(self.request().status_code, 201)
+        item = AttendanceCorrection.objects.get()
+        AccessGrant.objects.filter(user=self.sibling).delete()
+        # Simulate an imported invalid legacy grant; ORM create bypasses clean().
+        AccessGrant.objects.create(user=self.sibling, organisation=self.other_org,
+                                   branch=self.branch, role="supervisor")
+        self.api.force_authenticate(user=self.sibling)
+        response = self.api.get("/api/v1/attendance/corrections/?status=all")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["total"], 0)
+        self.assertEqual(self.decide(item).status_code, 404)
