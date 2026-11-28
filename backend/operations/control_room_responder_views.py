@@ -13,7 +13,7 @@ from rest_framework.response import Response
 from .control_room_assignment_service import escalate_assignment, is_valid_responder, responder_availability
 from .models import (
     AuditEvent, ControlRoomAssignmentEscalation, ControlRoomCase,
-    ControlRoomEvent,
+    ControlRoomEvent, Employee,
 )
 
 
@@ -76,8 +76,12 @@ def decide_assignment(request, case_id):
         case = get_object_or_404(
             ControlRoomCase.objects.select_for_update(), pk=case_id,
         )
-        if not case.assigned_to_id or case.assigned_to.user_id != request.user.pk:
+        if not case.assigned_to_id:
             return Response({"detail": "Assignment not found."}, status=404)
+        person=Employee.objects.select_for_update(of=("self",)).select_related("user").get(pk=case.assigned_to_id)
+        if person.user_id != request.user.pk:
+            return Response({"detail": "Assignment not found."}, status=404)
+        case.assigned_to=person
         if not _permitted(request.user, case):
             return Response({"detail": "This assignment is no longer authorized."}, status=403)
         if case.assignment_generation != generation:

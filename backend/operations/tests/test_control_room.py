@@ -178,3 +178,32 @@ class ControlRoomLifecycleTests(TestCase):
         self.assertEqual(r.status_code,200,r.data)
         self.assertEqual(r.data["case"]["state"],"queued")
         self.assertEqual([e["action"] for e in r.data["case"]["events"]],["opened","note"])
+
+    def test_capacity_conflict_preserves_second_case(self):
+        first=self.open().data["case"]["id"]
+        self.assertEqual(self.act(first,"acknowledge").status_code,200)
+        self.assertEqual(self.act(first,"assign",assigned_to=self.responder.pk).status_code,200)
+        another=Incident.objects.create(organisation=self.org,branch=self.branch,site=self.site,
+            reference="SYNTHETIC-CAPACITY",title="Synthetic capacity check",description="Synthetic test only",
+            occurred_at=timezone.now(),status="open",severity="high")
+        second=self.api.post("/api/v1/control-room/cases/",{"incident":another.pk,
+            "note":"Synthetic second response coordination record."},format="json").data["case"]["id"]
+        self.assertEqual(self.act(second,"acknowledge").status_code,200)
+        self.assertEqual(self.act(second,"assign",assigned_to=self.responder.pk).status_code,409)
+        self.assertEqual(ControlRoomCase.objects.get(pk=second).state,"acknowledged")
+        self.assertIsNone(ControlRoomCase.objects.get(pk=second).assigned_to_id)
+
+    def test_malformed_incident_scope_hidden_from_candidates(self):
+        foreign_region=Region.objects.create(organisation=self.other_org,code="OUT",name="Other region")
+        foreign_branch=Branch.objects.create(organisation=self.other_org,code="OUT",name="Other branch")
+        foreign_client=Client.objects.create(organisation=self.other_org,branch=foreign_branch,name="Other synthetic client")
+        foreign_site=Site.objects.create(organisation=self.other_org,branch=foreign_branch,region=foreign_region,
+            client=foreign_client,code="OUT",name="Other synthetic site")
+        malformed=Incident.objects.create(organisation=self.org,branch=self.branch,site=foreign_site,
+            reference="MALFORMED",title="Malformed imported incident",description="Synthetic malformed test",
+            occurred_at=timezone.now(),status="open",severity="high")
+        response=self.api.get("/api/v1/control-room/incident-candidates/")
+        self.assertEqual(response.status_code,200,response.data)
+        self.assertNotIn(malformed.pk,[r["id"] for r in response.data["results"]])
+        self.assertEqual(self.api.post("/api/v1/control-room/cases/",{"incident":malformed.pk,
+            "note":"Synthetic forbidden malformed incident."},format="json").status_code,403)

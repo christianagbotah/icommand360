@@ -35,6 +35,13 @@ def is_valid_responder(person, case, user=None):
         return False
     if not Branch.objects.filter(pk=person.branch_id,organisation_id=person.organisation_id,status="active").exists():
         return False
+    # A real case must retain its exact active incident/site/branch identity.
+    # Advisory candidate lists use a scope namespace without a site.
+    if hasattr(case.incident,"site_id"):
+        site=case.incident.site
+        if (site.organisation_id!=case.incident.organisation_id or site.branch_id!=case.incident.branch_id
+                or site.status!="active"):
+            return False
     linked_user = person.user
     if not linked_user.is_active or (user is not None and person.user_id != user.pk):
         return False

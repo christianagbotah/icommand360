@@ -44,6 +44,8 @@ def inspect(archive,source):
             raise ValueError("Unsafe, duplicate or reserved archive member.")
         if len(entries)>=MAX_MEMBERS:
             raise ValueError("Archive member limit exceeded.")
+        if member.mode & 0o7000:
+            raise ValueError("Unexpected privileged archive mode.")
         if member.isfile():
             total+=member.size
             if member.size<0 or total>MAX_BYTES:

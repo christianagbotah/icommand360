@@ -72,7 +72,7 @@ if [[ "$CMD" = plan-chain && ! -d "$release" ]]; then
 fi
 if [[ ! -e "$release" && ! -L "$release" ]]; then
   mkdir "$stage/payload"
-  tar --extract --gzip --no-same-owner --file "$bundle" --directory "$stage/payload"
+  tar --extract --gzip --no-same-owner --no-same-permissions --file "$bundle" --directory "$stage/payload"
   python3 "$SCRIPT_DIR/verify-runtime-archive.py" "$bundle" "$sha" "$checksum" --tree "$stage/payload"
   chown -R lightworld:lightworld "$stage/payload"
   chmod -R go-w "$stage/payload"
