@@ -71,20 +71,26 @@ def inspect(archive,source):
         resolved=[]
         hops=0
         while parts:
-            resolved.append(parts.pop(0))
-            key="/".join(resolved)
+            part=parts.pop(0)
+            if part in ("","."):continue
+            if part=="..":
+                if not resolved:raise ValueError("Archive symlink escapes.")
+                resolved.pop()
+                continue
+            key="/".join([*resolved,part])
             if key not in entries:
                 raise ValueError("Dangling archive symlink.")
             kind,m=entries[key]
             if kind=="link":
                 hops+=1
                 if hops>40:raise ValueError("Archive symlink cycle.")
-                target=posixpath.normpath(posixpath.join(posixpath.dirname(key),m.linkname))
-                if not name_ok(target):raise ValueError("Archive symlink escapes.")
-                parts=list(PurePosixPath(target).parts)+parts
-                resolved=[]
-            elif parts and kind!="dir":
-                raise ValueError("Archive symlink traverses a file.")
+                # Keep the containing directory, and process .. AFTER resolving
+                # each target component. Lexical normpath alone is insufficient.
+                parts=m.linkname.split("/")+parts
+            else:
+                if parts and kind!="dir":raise ValueError("Archive symlink traverses a file.")
+                resolved.append(part)
+        if not resolved:raise ValueError("Archive symlink points at runtime root.")
         return "/".join(resolved)
     for name,(kind,_) in entries.items():
         if kind=="link":resolve(name)
@@ -127,14 +133,17 @@ def compare(archive,entries,root):
             else:
                 if not stat.S_ISREG(st.st_mode) or st.st_size!=member.size:
                     raise ValueError("Extracted file type/size mismatch: "+name)
-                with path.open("rb") as actual,archive.extractfile(member) as expected:
-                    if digest(actual)!=digest(expected):
-                        raise ValueError("Extracted content mismatch: "+name)
                 if bool(st.st_mode & 0o111)!=bool(member.mode & 0o111):
                     raise ValueError("Extracted executable mode mismatch: "+name)
             seen.add(name)
     if seen!=set(entries):
         raise ValueError("Extracted runtime incomplete.")
+    # Compare in archive order, avoiding repeated backwards gzip seeks.
+    for name,(kind,member) in entries.items():
+        if kind!="file":continue
+        with (root/name).open("rb") as actual,archive.extractfile(member) as expected:
+            if digest(actual)!=digest(expected):
+                raise ValueError("Extracted content mismatch: "+name)
 
 
 def verify(bundle,source,checksum,root=None):
