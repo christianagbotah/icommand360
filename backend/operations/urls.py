@@ -11,6 +11,7 @@ from . import attendance_report_views
 from . import patrol_views
 from . import patrol_exception_views
 from . import control_room_views
+from . import control_room_reporting_views
 from . import control_room_alert_views
 from . import control_room_responder_views
 from . import control_room_backup_views
@@ -58,6 +59,8 @@ urlpatterns = [
     path("control-room/alerts/<int:alert_id>/acknowledge/", control_room_alert_views.acknowledge_alert),
     path("control-room/my-messages/", control_room_alert_views.my_messages),
     path("control-room/my-messages/<int:message_id>/read/", control_room_alert_views.mark_read),
+    path("control-room/operator-log/", control_room_reporting_views.operator_log),
+    path("control-room/response-report/", control_room_reporting_views.response_report),
     path("control-room/cases/", control_room_views.cases),
     path("control-room/candidates/", control_room_views.incident_candidates),
     path("control-room/responders/", control_room_views.available_responders),

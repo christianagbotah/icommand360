@@ -52,8 +52,8 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [~] C04 Patrol exception-to-control-room escalation triage and scoped origin trace.
 - [~] C05 Responder reassignment capacity, on-duty candidate verification and explicit acceptance receipts.
 - [ ] C06 Client-specific escalation policies and approved dispatch channel adapters with verified delivery acknowledgments.
-- [ ] C07 Control-room operator daily log and branch shift event chronology with immutable audit.
-- [ ] C08 Control-room case retrospective reporting on median acknowledgment and response latency, never certify physical arrival.
+- [~] C07 Control-room operator daily log and branch shift event chronology with immutable audit.
+- [~] C08 Control-room case retrospective reporting on median acknowledgment and response latency, never certify physical arrival.
 - [ ] C09 Incident severity and escalation duty drills with synthetic demo-only exercises.
 
 ## D. Client service, billing and business management
@@ -154,3 +154,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - C04: scoped patrol exception escalation now creates incident plus queued control-room case atomically, with internal deadlines, opened event and source-reference audit; supports older linked unresolved incidents without a case. No external dispatch or assignment. Fixed PostgreSQL nullable-join lock target; exact totals/25-row pagination, scope-guarded UI refresh and case status. Synthetic regression source added; runtime/CI acceptance pending.
 
 - C05: scoped roster evidence and concurrent response capacity per candidate, one active pending/accepted/responding case per responder on new assign/reassign under employee lock, acceptance capacity check and explicit generation/event receipt; audit snapshots, busy options disabled. Unrostered candidates remain visible as not rostered (manual coordination, no physical availability claim). Mandatory on-duty-only policy/override and PostgreSQL concurrency verification remain pending. Regression source committed.
+
+- C07/C08: append-only authenticated branch operator log backed by AuditEvent, UUID replay and branch locking, Ghana-day operator/case chronology pagination; scoped retrospective median acknowledgment/recorded response start, missing/invalid counts and recorded target adherence, severity breakdown, max 10,000 case bound; portal and synthetic regressions. No external dispatch or physical arrival claims. Full CI and operator shift-specific permissions/append-only database protections remain outstanding.
