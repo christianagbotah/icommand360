@@ -111,3 +111,6 @@ IC_POST_PROOF_ENABLED = os.getenv("IC_POST_PROOF_ENABLED", "0") == "1"
 
 # Explicit approval required before any client status release; evidence is never included.
 IC_CLIENT_SERVICE_RELEASE_ENABLED = os.getenv("IC_CLIENT_SERVICE_RELEASE_ENABLED", "0") == "1"
+
+# Browser-only optional location preview; no device positions are transmitted.
+IC_LOCAL_LOCATION_PREVIEW_ENABLED = os.getenv("IC_LOCAL_LOCATION_PREVIEW_ENABLED", "0") == "1"

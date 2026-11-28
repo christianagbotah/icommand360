@@ -38,7 +38,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [~] B01 Tie shift handover visibility to fresh guard-grant authorization and active assignment context.
 - [~] B02 Supervisor-approved exception closure, evidence references and mandatory rationale without automatic payroll postings.
 - [~] B03 Branch coverage quality score separating scheduled, recorded attendance and independently verified presence.
-- [ ] B04 Approved geofence capture and location retention policy, opt-in mobile permission and anti-spoof risk disclaimers.
+- [~] B04 Approved geofence capture and location retention policy, opt-in mobile permission and anti-spoof risk disclaimers.
 - [~] B05 Time-limited QR/NFC post proof with replay protection, site device pairing and independently authenticated verifier.
 - [~] B06 Offline-first officer duty/patrol queue with signed client event IDs and server conflict-resolution audit.
 - [~] B07 Attendance to payroll reviewed adjustment ledger, legal Ghana labour rules assessment and separate dual approval.
@@ -220,3 +220,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - A14/D01 first slice: default-disabled, independently reviewed minimal client status release per ended approved handover or resolved/closed incident and current signed contract. Opaque verified consent/retention reference, exclusive 1–30-day expiry, exact site/client-only named-account grants, live authorization, source revision revalidation and revocation. Client response allowlist only site, day, category and internal status; no source ID, officers, narrative, attachments, raw evidence or physical proof. Additive 0048; UI/tests/pins follow. Actual consent, client account provisioning, evidence custody and operational activation remain unapproved.
 
 - A14/D01 review portal and dedicated client-only workspace navigation, default-off status, no raw evidence or internal source data in client response, tests for exact allowlist, sibling/general client denial, separate review, stale source/contract/grant revocation. 0048 pinned 6d721b57c33ec27c22674631e1c63e56a7804f00. B05 pure cryptographic unit tests 2/2 passed in isolated container against exact Git blobs 898ac70a and 37093262; Django and browser tests remain unexecuted. Real sharing remains disabled and requires independent policy/recovery approvals.
+
+- B04 first slice: default-off independently reviewed per-site location policy, approved center/radius/accuracy/validity and external consent/retention reference; current guard assignment window, live site and grant scope, no-store short-lived policy retrieval. There is intentionally no location submission or assessment endpoint, no officer position retention and no attendance mutation. Additive 0049, local-only browser calculation and UI/tests/pins follow. Independent policy/legal and device acceptance remain open.

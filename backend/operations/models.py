@@ -487,3 +487,5 @@ from .tenant_plan_models import TenantPlanProposal  # noqa: E402
 from .post_proof_models import PostVerifierDevice, PostProofChallenge  # noqa: E402
 
 from .client_release_models import ClientServiceRelease  # noqa: E402
+
+from .location_policy_models import SiteLocationPolicy  # noqa: E402
