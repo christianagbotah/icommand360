@@ -80,7 +80,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [!] E09 Approved remote encrypted evidence backup and independently escrowed decryption recovery keys required.
 - [!] E10 Independent-machine disaster-recovery drill and legal client custody/retention approval required.
 - [~] E11 Security scan, dependency/SBOM verification, OWASP API negative suite and CSP/reporting hardening.
-- [ ] E12 Go-live acceptance matrix and demo tenancy separation from sensitive production customer data.
+- [~] E12 Go-live acceptance matrix and demo tenancy separation from sensitive production customer data.
 
 ## F. Commercial multi-tenant readiness
 
@@ -89,7 +89,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [ ] F03 Self-service tenant trials, controlled activation, plan limits and audited invitations.
 - [~] F04 Ghana cedi formatting (₵) across all legitimate billing UIs; localization without replacing API currency codes.
 - [ ] F05 Scalable company billing/subscription support with external payments only after provider approval.
-- [ ] F06 Dedicated customer onboarding/contract setup checklist, documentation and role guides.
+- [~] F06 Dedicated customer onboarding/contract setup checklist, documentation and role guides.
 
 ## Batch records
 
@@ -189,3 +189,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - D04 first slice: linked customer credit proposal with exact invoice/payment snapshot, subtotal/tax/unpaid capacity, independent HQ finance review, idempotent submission and concurrent invoice lock. No credit document issuance, accounting reversal, bank reconciliation, refund or balance mutation. Those require verified original AR journal link, posting period, tax/account mapping and independent approval. Additive 0044; UI/tests/guard follow.
 
 - D04 credit proposal portal and exact-decimal unit regressions added; migration 0044 pinned to 9e95779d4821c2a32465ca9dc3c689457868b64a. All monetary records remain unchanged; full Django/API/browser acceptance and actual accounting link/posting design remain required.
+
+- D04: exact source/test Git blob hashes verified, isolated decimal unit tests 3/3 passed. Added API scope, replay, independent HQ review, reservation limit, stale payment and no-posting regressions; Django execution still blocked. E11: reject malformed/oversize login requests without server error and prevent demo login with malformed foreign-branch or inactive-branch grant; regression source pending CI. F06/E12: committed customer onboarding/role guide and go-live acceptance matrix. Guides are draft operational controls, not customer approval or complete tenant activation.

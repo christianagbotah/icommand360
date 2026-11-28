@@ -7,6 +7,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.http import JsonResponse
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 from django.utils import timezone
@@ -36,14 +37,19 @@ def csrf_cookie(request):
 
 @require_POST
 @csrf_protect
+@never_cache
 def login_view(request):
     try:
+        if len(request.body)>16384:
+            return JsonResponse({"detail": "Invalid request."}, status=400)
         data = json.loads(request.body)
     except (json.JSONDecodeError, UnicodeDecodeError):
         return JsonResponse({"detail": "Invalid request."}, status=400)
+    if not isinstance(data,dict):
+        return JsonResponse({"detail": "Invalid request."}, status=400)
     username = data.get("username", "")
     password = data.get("password", "")
-    if not isinstance(username, str) or not isinstance(password, str):
+    if not isinstance(username, str) or not isinstance(password, str) or len(username)>150 or len(password)>4096:
         return JsonResponse({"detail": "Invalid credentials."}, status=400)
     user = authenticate(request, username=username, password=password)
     if user is None or not user.is_active:
