@@ -1,7 +1,7 @@
 """Pinned additive upgrade plan from the deployed 0032 schema.
 
-This module has no database or Django dependency. Production execution is not
-authorized by this plan; the isolated rehearsal command is the only caller.
+This module has no database or Django dependency. Used by the isolated rehearsal
+and read-only staged preflight; it does not authorize production migration.
 """
 from hashlib import sha1
 from pathlib import Path
@@ -43,6 +43,9 @@ def verify_pinned_files(directory):
 def approved_suffix(applied,leaves,plan):
     """Return only the exact missing forward suffix, or fail closed."""
     applied=set(applied)
+    unexpected={node for node in applied if node[0]=="operations" and node[1]>BASELINE[1] and node not in CHAIN}
+    if unexpected:
+        raise ValueError("Unreviewed operations migrations already applied.")
     if BASELINE not in applied:
         raise ValueError("Baseline 0032 is not applied.")
     if set(leaves)!={TARGET}:

@@ -18,6 +18,8 @@ class RuntimeUpgradePlanTests(TestCase):
         cases=[
             (set(),[TARGET],plan),
             ({BASELINE,CHAIN[1]},[TARGET],plan),
+            ({BASELINE,("operations","0051_unreviewed")},[TARGET],plan),
+            ({BASELINE,("operations","0034_unreviewed")},[TARGET],plan),
             ({BASELINE},[("operations","9999_unreviewed")],plan),
             ({BASELINE},[TARGET],plan+[("auth","unreviewed",False)]),
             ({BASELINE},[TARGET],[(*CHAIN[0],True),*plan[1:]]),

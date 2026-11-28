@@ -66,11 +66,14 @@ jobs:
           python ops/package-runtime.py --root . --output dist/runtime --sha "$GITHUB_SHA"
           cd dist/runtime
           sha256sum -c SHA256SUMS
+          cd ../..
+          python ops/verify-runtime-archive.py "dist/runtime/icommand360-runtime-$GITHUB_SHA.tar.gz" "$GITHUB_SHA" "$(cut -d ' ' -f1 dist/runtime/SHA256SUMS)"
       - name: Smoke-test extracted standalone runtime (not just compilation)
         run: |
           set -Eeuo pipefail
           mkdir -p "$RUNNER_TEMP/icommand-smoke"
           tar -xzf "dist/runtime/icommand360-runtime-$GITHUB_SHA.tar.gz" -C "$RUNNER_TEMP/icommand-smoke"
+          python ops/verify-runtime-archive.py "dist/runtime/icommand360-runtime-$GITHUB_SHA.tar.gz" "$GITHUB_SHA" "$(cut -d ' ' -f1 dist/runtime/SHA256SUMS)" --tree "$RUNNER_TEMP/icommand-smoke"
           cd "$RUNNER_TEMP/icommand-smoke/frontend"
           HOSTNAME=127.0.0.1 PORT=3159 NODE_ENV=production node server.js > "$RUNNER_TEMP/icommand-smoke.log" 2>&1 &
           pid=$!

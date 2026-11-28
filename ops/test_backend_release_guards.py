@@ -30,6 +30,21 @@ class BackendReleaseGuardTests(unittest.TestCase):
         self.assertLess(script.index('MIGRATION_PACKAGE_PREPARED'),
                         script.index('> "$release/.github-verified"'))
 
+    def test_integrated_plan_is_read_only_and_before_live_switch(self):
+        script=(ROOT/"ops/deploy-github-runtime.sh").read_text()
+        block=script[script.index('if [[ "$CMD" = plan-chain ]]; then'):script.index("# Once Django runs from runtime/current")]
+        self.assertIn("verify",script[:script.index('if [[ "$CMD" = plan-chain ]]; then')])
+        self.assertIn(".migration-stage-only",block)
+        self.assertIn("manage.py plan_runtime_upgrade",block)
+        self.assertIn("exit 0",block)
+        self.assertNotIn("manage.py migrate ",block)
+        self.assertNotIn("systemctl restart",block)
+        command=(ROOT/"backend/operations/management/commands/plan_runtime_upgrade.py").read_text()
+        for token in ("READ ONLY","SHOW transaction_read_only","transaction.set_rollback(True)",
+                      "verify_pinned_files","approved_suffix","check_consistent_history","IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS"):
+            self.assertIn(token,command)
+        self.assertNotIn("executor.migrate(",command)
+
     def test_legacy_backup_is_not_implicitly_rewired(self):
         script=(ROOT/"ops/deploy-github-runtime.sh").read_text()
         self.assertNotIn("systemctl restart icommand360-evidence-backup.service",script)

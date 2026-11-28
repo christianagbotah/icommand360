@@ -8,8 +8,8 @@ REPO=christianagbotah/icommand360
 RUNTIME="$ROOT/runtime"
 CMD="${1:-}"
 TAG="${2:-}"
-if [[ "$CMD" != rehearse && "$CMD" != activate && "$CMD" != prepare ]]; then
-  echo "Usage: $0 prepare|rehearse|activate icommand360-vMAJOR.MINOR.PATCH" >&2; exit 2
+if [[ "$CMD" != rehearse && "$CMD" != activate && "$CMD" != prepare && "$CMD" != plan-chain ]]; then
+  echo "Usage: $0 prepare|plan-chain|rehearse|activate icommand360-vMAJOR.MINOR.PATCH" >&2; exit 2
 fi
 if [[ ! "$TAG" =~ ^icommand360-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "Invalid iCommand360 release tag" >&2; exit 2
@@ -67,6 +67,9 @@ asset_digest="$(gh api "repos/$REPO/releases/tags/$TAG" | python3 -c 'import jso
 [[ "$asset_digest" = "sha256:$checksum" ]] || { echo "GitHub asset digest does not match receipt"; exit 1; }
 python3 "$SCRIPT_DIR/verify-runtime-archive.py" "$bundle" "$sha" "$checksum"
 release="$RUNTIME/releases/$sha"
+if [[ "$CMD" = plan-chain && ! -d "$release" ]]; then
+  echo "Prepare the verified candidate first"; exit 1
+fi
 if [[ ! -e "$release" && ! -L "$release" ]]; then
   mkdir "$stage/payload"
   tar --extract --gzip --no-same-owner --file "$bundle" --directory "$stage/payload"
@@ -79,6 +82,27 @@ else
   python3 "$SCRIPT_DIR/verify-runtime-archive.py" "$bundle" "$sha" "$checksum" --tree "$release"
 fi
 [[ "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["source_sha"])' "$release/manifest.json")" = "$sha" ]]
+if [[ "$CMD" = plan-chain ]]; then
+  [[ -f "$release/.migration-stage-only" && ! -L "$release/.migration-stage-only" ]] || {
+    echo "Prepare the verified candidate first"; exit 1; }
+  [[ "$(cat "$release/.migration-stage-only")" = "$TAG" ]] || exit 1
+  [[ "$(readlink -f "$RUNTIME/current")" != "$release" && "$(readlink -f "$RUNTIME/rollback")" != "$release" ]] || {
+    echo "Refusing active or rollback runtime for integrated preflight"; exit 1; }
+  [[ "$(systemctl show cedar-command360-api.service -p WorkingDirectory --value)" = "$ROOT/runtime/current/backend" ]] || exit 1
+  runuser -u lightworld -- env ICOMMAND_NEXT_RELEASE="$release" /bin/bash -c '
+    set -Eeuo pipefail
+    cd "$ICOMMAND_NEXT_RELEASE/backend"
+    set -a
+    source /home/lightworld/webapps/cedar-command360/backend/.env
+    set +a
+    export PYTHONPATH="$ICOMMAND_NEXT_RELEASE/python-deps"
+    export IC_EVIDENCE_ROOT=/home/lightworld/webapps/cedar-command360/backend/private-evidence
+    export PYTHONDONTWRITEBYTECODE=1
+    /usr/bin/python3.11 manage.py plan_runtime_upgrade
+  '
+  echo "INTEGRATED_PREFLIGHT_ONLY tag=$TAG sha=$sha"
+  exit 0
+fi
 # Once Django runs from runtime/current, future release switches change the
 # backend source as well. Rehearse exact GitHub-packaged Python dependencies,
 # production database compatibility and canonical evidence vault BEFORE moving
