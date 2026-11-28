@@ -39,7 +39,7 @@ def sites(user):
 
 
 def live_verifier(user,site):
-    if not enabled(user) or site.status!="active" or site.branch.status!="active" or site.organisation.slug==DEMO:
+    if not enabled(user) or site.branch_id is None or site.status!="active" or site.branch.status!="active" or site.organisation.slug==DEMO:
         return False
     if site.branch.organisation_id!=site.organisation_id or site.client.organisation_id!=site.organisation_id or site.client.branch_id!=site.branch_id:
         return False
@@ -166,6 +166,9 @@ def proofs(request):
     now=timezone.now()
     if request.method=="GET":
         visits=own_visits(user).filter(recorded_at__gte=now-timedelta(minutes=15)).select_related("round__route__site","round__officer","officer","checkpoint")
+        for field in ("organisation","branch"):
+            raw=request.query_params.get(field)
+            if raw is not None:visits=visits.filter(**{"round__route__"+field+"_id":positive(raw,field)})
         rows=[]
         for visit in visits.order_by("-recorded_at")[:25]:
             if not _eligible_visit(user,visit,now):continue

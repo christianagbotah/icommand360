@@ -5,6 +5,7 @@ import {useConfirmAction} from "./ConfirmationProvider";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import PatrolExceptions from "./PatrolExceptions";
 import OfflineDutyQueue from "./OfflineDutyQueue";
+import PostProofStudio from "./PostProofStudio";
 import { AlertCircle, ArrowRight, Check, CheckCircle2, ClipboardCheck, Clock3,
   Copy, Flag, MapPin, Plus, RefreshCw, Route as RouteIcon, ShieldCheck } from "lucide-react";
 
@@ -194,7 +195,7 @@ export default function PatrolStudio({orgId,branchId,canManage}:{
     </div>
     <div className="patrol-disclaimer"><ShieldCheck size={17}/>
       A checkpoint code confirms knowledge of a posted label, not GPS location or physical presence.
-      No automatic CCTV, QR camera scan, biometrics or offline verification is included in this phase.
+      Optional paired-device signatures are separate confirmations, not physical proof. No automatic CCTV, QR camera scan or biometrics.
     </div>
     <div className="patrol-tabs">
       <button className={view==="my"?"selected":""} onClick={()=>setView("my")}>My patrols <span>{ownRounds.length}</span></button>
@@ -203,6 +204,7 @@ export default function PatrolStudio({orgId,branchId,canManage}:{
       {canManage&&<button className={view==="exceptions"?"selected":""} onClick={()=>setView("exceptions")}>Supervisor alerts</button>}
       <button className="patrol-refresh" onClick={()=>void load()} aria-label="Refresh patrols" disabled={loading}><RefreshCw size={16}/></button>
     </div>
+    {(view==="my"||view==="routes")&&<PostProofStudio key={orgId+":"+String(branchId)+":"+view} orgId={orgId} branchId={branchId} manager={view==="routes"&&canManage}/>}
     {view==="my"&&<OfflineDutyQueue key={orgId+":"+String(branchId)} kind="patrol" operatingScope={orgId+":"+String(branchId)} targets={ownRounds.map(r=>({id:r.id,label:r.site_name+" · "+r.route_name+" · "+moment(r.scheduled_start)}))}/>}
     {error&&<div className="patrol-error"><AlertCircle size={16}/>{error}</div>}
     {notice&&<div className="patrol-notice"><Check size={16}/>{notice}</div>}

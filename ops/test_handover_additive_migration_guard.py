@@ -18,7 +18,8 @@ TARGETS = {
     "0043_scan_checkpoint": "828d0c4491c9d3654193f8e6ac953166e652ebe9",
     "0044_customer_credit_proposal": "9e95779d4821c2a32465ca9dc3c689457868b64a",
     "0045_payroll_adjustment_proposal": "7fab49bdd2bebecbe0e87a75c7dd21405e8c7c31",
-    "0046_tenant_plan_proposal": "c668998518e492b0f166d61e062fb33e5a9c8534"
+    "0046_tenant_plan_proposal": "c668998518e492b0f166d61e062fb33e5a9c8534",
+    "0047_post_proof": "b4ee9d08248c48b81ef0e5e6649771603fb07e87"
 }
 
 class AdditiveMigrationGuardTests(unittest.TestCase):
