@@ -454,7 +454,7 @@ class AttendanceCorrectionTests(TestCase):
         first=self.api.post(root,{**payload,"direction":"decrease","amount":"800.00"},format="json")
         self.assertEqual(first.status_code,201,first.data)
         shift=Shift.objects.create(organisation=self.org,branch=self.branch,site=self.shift.site,
-            starts_at=self.shift.starts_at-timedelta(minutes=30),ends_at=self.shift.ends_at-timedelta(minutes=30))
+            starts_at=self.shift.ends_at+timedelta(hours=1),ends_at=self.shift.ends_at+timedelta(hours=4))
         assignment=ShiftAssignment.objects.create(shift=shift,employee=self.officer,attendance="late",
             check_in=shift.starts_at+timedelta(minutes=25),check_out=shift.ends_at)
         # Synthetic independently reviewed correction fixture; no live payroll values.
