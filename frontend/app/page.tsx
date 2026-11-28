@@ -2,7 +2,7 @@
 import {formatMoney,ghanaInput,ghanaInputToUtc} from "../lib/ghanaFormat";
 import {useConfirmAction} from "../components/ConfirmationProvider";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import InspectionDialog, { type Inspection } from "../components/InspectionDialog";
 import AppearanceStudio from "../components/AppearanceStudio";
 import BranchNetwork, { type BranchSummary } from "../components/BranchNetwork";
@@ -316,16 +316,19 @@ export default function Home() {
   const [booting,setBooting]=useState(true);
   const [person,setPerson]=useState<Person|null>(null);
   const [organisations,setOrganisations]=useState<Organisation[]>([]);
-  const [branches,setBranches]=useState<Branch[]>([]);
+  const [branchData,setBranches]=useState<Branch[]>([]);
+  const [branchesKey,setBranchesKey]=useState("");
   const [branchId,setBranchId]=useState<number|null>(null);
-  const [branding,setBranding]=useState<Branding|null>(null);
+  const [brandingData,setBranding]=useState<Branding|null>(null);
+  const [brandingKey,setBrandingKey]=useState("");
   const [orgId,setOrgId]=useState<number|null>(null);
   const [section,setSection]=useState("overview");
   const [menuOpen,setMenuOpen]=useState(false);
-  const [overview,setOverview]=useState<Overview|null>(null);
-  const [items,setItems]=useState<Item[]>([]);
+  const [overviewData,setOverview]=useState<Overview|null>(null);
+  const [itemData,setItems]=useState<Item[]>([]);
   const [page,setPage]=useState(1);
-  const [total,setTotal]=useState(0);
+  const [itemTotal,setTotal]=useState(0);
+  const [loadedKey,setLoadedKey]=useState("");
   const [search,setSearch]=useState("");
   const [loading,setLoading]=useState(false);
   const [attendanceBusy,setAttendanceBusy]=useState<number|null>(null);
@@ -337,6 +340,42 @@ export default function Home() {
   const [refs,setRefs]=useState<Record<string,Item[]>>({});
   const [saving,setSaving]=useState(false);
   const [inspection,setInspection]=useState<Inspection|null>(null);
+  const companyKey=JSON.stringify([person?.username??null,orgId]);
+  const scopeKey=JSON.stringify([companyKey,branchId,section]);
+  const recordKey=JSON.stringify([scopeKey,page]);
+  const companyRef=useRef(companyKey),scopeRef=useRef(scopeKey),recordRef=useRef(recordKey);
+  companyRef.current=companyKey;scopeRef.current=scopeKey;recordRef.current=recordKey;
+  const brandVersion=useRef(0),branchVersion=useRef(0),recordVersion=useRef(0),editorVersion=useRef(0),inspectionVersion=useRef(0);
+  const [editorScope,setEditorScope]=useState(""),[inspectionScope,setInspectionScope]=useState("");
+  const branches=branchesKey===companyKey?branchData:[];
+  const branding=brandingKey===companyKey?brandingData:null;
+  const overview=loadedKey===recordKey?overviewData:null;
+  const items=loadedKey===recordKey?itemData:[];
+  const total=loadedKey===recordKey?itemTotal:0;
+  const sidebarRef=useRef<HTMLElement|null>(null),menuButton=useRef<HTMLButtonElement|null>(null),closeButton=useRef<HTMLButtonElement|null>(null);
+  useEffect(()=>{
+    if(!menuOpen)return;
+    const media=window.matchMedia("(max-width:1024px)");
+    if(!media.matches){setMenuOpen(false);return;}
+    closeButton.current?.focus();
+    const keydown=(e:KeyboardEvent)=>{
+      if(e.key==="Escape"){e.preventDefault();setMenuOpen(false);return;}
+      if(e.key!=="Tab")return;
+      const controls=Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>("button:not([disabled]),a[href],input:not([disabled]),select:not([disabled])")??[]).filter(el=>el.getClientRects().length>0);
+      if(!controls.length)return;
+      const first=controls[0],last=controls[controls.length-1];
+      if(e.shiftKey&&(document.activeElement===first||!sidebarRef.current?.contains(document.activeElement))){e.preventDefault();last.focus();}
+      else if(!e.shiftKey&&(document.activeElement===last||!sidebarRef.current?.contains(document.activeElement))){e.preventDefault();first.focus();}
+    };
+    const resize=()=>{if(!media.matches)setMenuOpen(false);};
+    document.addEventListener("keydown",keydown);media.addEventListener("change",resize);
+    return()=>{document.removeEventListener("keydown",keydown);media.removeEventListener("change",resize);if(media.matches)menuButton.current?.focus();};
+  },[menuOpen]);
+  useEffect(()=>{
+    editorVersion.current++;inspectionVersion.current++;
+    setModal(null);setEditing(null);setInspection(null);setRefs({});setError("");setAttendanceNotice("");
+  },[scopeKey]);
+
 
   const bootstrap=useCallback(async()=>{
     try{
@@ -355,50 +394,56 @@ export default function Home() {
   useEffect(()=>{bootstrap()},[bootstrap]);
 
   const refreshBrand=useCallback(async()=>{
-    if(!person || !orgId){setBranding(null);return;}
-    try{setBranding(await api<Branding>(`/branding/?organisation_id=${orgId}`));}
-    catch{setBranding(null);}
-  },[person,orgId]);
-  useEffect(()=>{refreshBrand()},[refreshBrand]);
+    const version=++brandVersion.current;
+    if(!person||!orgId){setBranding(null);setBrandingKey("");return;}
+    try{const result=await api<Branding>(`/branding/?organisation_id=${orgId}`);
+      if(version===brandVersion.current&&companyRef.current===companyKey){setBranding(result);setBrandingKey(companyKey);}}
+    catch{if(version===brandVersion.current&&companyRef.current===companyKey){setBranding(null);setBrandingKey("");}}
+  },[person,orgId,companyKey]);
+  useEffect(()=>{void refreshBrand();return()=>{brandVersion.current++;}},[refreshBrand]);
 
   const refreshBranches=useCallback(async()=>{
-    if(!person||!orgId){setBranches([]);setBranchId(null);return;}
+    const version=++branchVersion.current;
+    if(!person||!orgId){setBranches([]);setBranchesKey("");setBranchId(null);return;}
     try{
-      const result=await api<{results:Branch[] }>(`/branches/?organisation=${orgId}`);
+      const result=await api<{results:Branch[]}>(`/branches/?organisation=${orgId}`);
+      if(version!==branchVersion.current||companyRef.current!==companyKey)return;
       const permitted=result.results;
-      setBranches(permitted);
+      setBranches(permitted);setBranchesKey(companyKey);
       const headOfficePermission=person.is_superuser||person.grants.some(g=>
         g.organisation_id===orgId && ["admin","executive","operations","hr","finance"].includes(g.role)
         && !g.branch_id && !g.region_id && !g.site_id && !g.client_id);
-      setBranchId(previous=>{
-        if(previous && permitted.some(b=>b.id===previous))return previous;
-        return headOfficePermission?null:permitted[0]?.id??null;
-      });
-    }catch{setBranches([]);setBranchId(null);}
-  },[person,orgId]);
-  useEffect(()=>{refreshBranches()},[refreshBranches]);
-
+      setBranchId(previous=>previous&&permitted.some(b=>b.id===previous)?previous:headOfficePermission?null:permitted[0]?.id??null);
+    }catch{if(version===branchVersion.current&&companyRef.current===companyKey){setBranches([]);setBranchesKey("");setBranchId(null);}}
+  },[person,orgId,companyKey]);
+  useEffect(()=>{void refreshBranches();return()=>{branchVersion.current++;}},[refreshBranches]);
 
   const load=useCallback(async()=>{
-    if(["appearance","workflows","finances","access","ledger","procurement","patrol","control-room","my-response-alerts","resilience","attendance-reviews","shift-handovers"].includes(section))return;
-    if(!orgId && section!=="my-shifts" && section!=="my-payslips")return;
+    const version=++recordVersion.current;
+    if(["appearance","workflows","finances","access","ledger","procurement","patrol","control-room","my-response-alerts","resilience","attendance-reviews","shift-handovers"].includes(section)){setLoading(false);return;}
+    if(!orgId&&section!=="my-shifts"&&section!=="my-payslips")return;
+    const current=()=>version===recordVersion.current&&recordRef.current===recordKey;
     setLoading(true);setError("");
     try{
       if(section==="overview"){
         const response=await api<Overview>(`/overview/?organisation_id=${orgId}${branchId?"&branch_id="+branchId:""}`);
-        setOverview(response);
-      } else {
+        if(!current())return;
+        setOverview(response);setItems([]);setTotal(0);
+      }else{
         const own=section.startsWith("my-");
         const result=await api<{results:Item[];count:number}|Item[]>(own?`/${section}/`:`/${section}/?organisation=${orgId}&page=${page}${branchId&&!["branches","regions"].includes(section)?"&branch="+branchId:""}`);
-        setItems(Array.isArray(result)?result:result.results);
-        setTotal(Array.isArray(result)?result.length:result.count);
+        if(!current())return;
+        setItems(Array.isArray(result)?result:result.results);setTotal(Array.isArray(result)?result.length:result.count);setOverview(null);
       }
-    }catch(e){setError(e instanceof Error?e.message:"Unable to retrieve records");}finally{setLoading(false);}
-  },[orgId,branchId,section,page]);
-  useEffect(()=>{if(person)load()},[person,load]);
-  useEffect(()=>{setPage(1);setSearch("");setItems([]);setOverview(null)},[section,orgId,branchId]);
+      setLoadedKey(recordKey);
+    }catch(e){if(current()){setError(e instanceof Error?e.message:"Unable to retrieve records");setLoadedKey("");}}
+    finally{if(current())setLoading(false);}
+  },[orgId,branchId,section,page,recordKey]);
+  useEffect(()=>{if(person)void load();return()=>{recordVersion.current++;}},[person,load]);
+  useEffect(()=>{setPage(1);setSearch("");},[section,orgId,branchId]);
 
   const selfDutyAction=async(record:Item)=>{
+    const capturedScope=scopeKey;
     const action=availableDutyAction(record);
     const id=Number(record.id);
     if(!action||!Number.isInteger(id)||attendanceBusy!==null)return;
@@ -409,12 +454,14 @@ export default function Home() {
       confirmLabel:action==="check-in"?"Record check-in":"Record check-out",
       tone:"standard",
     })))return;
+    if(scopeRef.current!==capturedScope)return;
     setAttendanceBusy(id);setAttendanceNotice("");setError("");
     try{
       await api(`/my-shifts/${id}/${action}/`,{method:"POST",body:"{}"});
+      if(scopeRef.current!==capturedScope)return;
       setAttendanceNotice(`Duty ${action==="check-in"?"check-in":"check-out"} recorded. Your supervisor can review the timestamp.`);
       await load();
-    }catch(e){setError(e instanceof Error?e.message:"Unable to record attendance");}
+    }catch(e){if(scopeRef.current===capturedScope)setError(e instanceof Error?e.message:"Unable to record attendance");}
     finally{setAttendanceBusy(null);}
   };
 
@@ -436,7 +483,8 @@ export default function Home() {
   },[person,orgId,branchId,section]);
 
   const openEditor=async(record?:Item)=>{
-    setError("");setEditing(record||null);setModal(record?"edit":"add");
+    const version=++editorVersion.current;
+    setEditorScope(scopeKey);setRefs({});setError("");setEditing(record||null);setModal(record?"edit":"add");
     const fields=structure[section]?.fields||[];
     const defaults:Record<string,string>={};
     for(const f of fields)defaults[f.name]=record&&record[f.name]!=null?(f.kind==="datetime-local"?ghanaInput(String(record[f.name])):String(record[f.name])):String(f.choices?.[0]?.value||"");
@@ -446,10 +494,11 @@ export default function Home() {
       try{const ownerBranch=record?Number(record.branch||branchId||0):branchId;
         const result=await api<{results:Item[]}>(`/${r}/?organisation=${orgId}&page_size=100${ownerBranch&&r!=="regions"?"&branch="+ownerBranch:""}`);
         return [r,result.results] as const;}catch{return[r,[]] as const;}}));
-    setRefs(Object.fromEntries(results));
+    if(version===editorVersion.current&&scopeRef.current===scopeKey)setRefs(Object.fromEntries(results));
   };
   const saveRecord=async(e:React.FormEvent)=>{
-    e.preventDefault();if(!orgId)return;
+    e.preventDefault();if(!orgId||scopeRef.current!==editorScope||saving)return;
+    const capturedScope=scopeKey;
     setSaving(true);setError("");
     const form:Record<string,unknown>={organisation:orgId};
     if(!["branches","regions"].includes(section)){
@@ -468,19 +517,19 @@ export default function Home() {
       await api(`/${section}/${editing?`${editing.id}/`:""}`,{
         method:editing?"PATCH":"POST",body:JSON.stringify(form)
       });
-      setModal(null);setEditing(null);await load();
-    }catch(e){setError(e instanceof Error?e.message:"Save was unsuccessful");}
+      if(scopeRef.current===capturedScope){setModal(null);setEditing(null);await load();}
+    }catch(e){if(scopeRef.current===capturedScope)setError(e instanceof Error?e.message:"Save was unsuccessful");}
     finally{setSaving(false);}
   };
   const inspect=async(kind:"region"|"client",id:number)=>{
-    setError("");
-    try {const data=await api<Item>(kind==="region"?`/region-supervision/?region_id=${id}&organisation_id=${orgId}${branchId?"&branch_id="+branchId:""}`:`/client-account/?client_id=${id}`);setInspection({kind,data});}
-    catch(e){setError(e instanceof Error?e.message:"Unable to load details");}
+    const version=++inspectionVersion.current;setInspection(null);setError("");
+    try {const data=await api<Item>(kind==="region"?`/region-supervision/?region_id=${id}&organisation_id=${orgId}${branchId?"&branch_id="+branchId:""}`:`/client-account/?client_id=${id}`);if(version===inspectionVersion.current&&scopeRef.current===scopeKey){setInspection({kind,data});setInspectionScope(scopeKey);}}
+    catch(e){if(version===inspectionVersion.current&&scopeRef.current===scopeKey)setError(e instanceof Error?e.message:"Unable to load details");}
   };
   const canAppearanceEdit=Boolean(person?.is_superuser || person?.grants.some(g=>g.organisation_id===orgId
     && (g.role==="admin"||g.role==="executive") && !g.branch_id && !g.region_id && !g.site_id && !g.client_id));
   const logout=async()=>{
-    try{await api("/auth/logout/",{method:"POST",body:"{}"});}finally{setPerson(null);setOrganisations([]);setBranches([]);setBranchId(null);setOrgId(null);setBranding(null);setSection("overview");}
+    try{await api("/auth/logout/",{method:"POST",body:"{}"});}finally{brandVersion.current++;branchVersion.current++;recordVersion.current++;editorVersion.current++;inspectionVersion.current++;setLoadedKey("");setBranchesKey("");setBrandingKey("");setPerson(null);setOrganisations([]);setBranches([]);setBranchId(null);setOrgId(null);setBranding(null);setSection("overview");}
   };
 
   if(booting)return <div className="loading-screen"><Brand/><span className="loading-pulse"/><p>Connecting to secure workspace…</p></div>;
@@ -538,8 +587,9 @@ export default function Home() {
     "--brand-gold":branding.portal_highlight
   } as CSSProperties:undefined;
   return <div className="app-shell" style={themeStyle}>
-    <aside className={`sidebar ${menuOpen?"sidebar-open":""}`}>
-      <div className="sidebar-top"><Brand small/><button className="sidebar-close icon-button" aria-label="Close menu" onClick={()=>setMenuOpen(false)}><X size={20}/></button></div>
+    <a className="skip-to-content" href="#workspace-main">Skip to workspace</a>
+    <aside ref={sidebarRef} id="workspace-sidebar" className={`sidebar ${menuOpen?"sidebar-open":""}`}>
+      <div className="sidebar-top"><Brand small/><button ref={closeButton} className="sidebar-close icon-button" aria-label="Close menu" onClick={()=>setMenuOpen(false)}><X size={20}/></button></div>
       <div className="workspace-label">YOUR WORKSPACE</div>
       <div className="workspace-pill"><div className="workspace-mark">{branding?.logo_url?.startsWith("https://")?
       <img src={branding.logo_url} alt="Organization logo" referrerPolicy="no-referrer"/>:
@@ -547,7 +597,7 @@ export default function Home() {
       <nav aria-label="Primary navigation" id="primary-navigation">{groups.map(group=>{
         const children=ownNav.filter(n=>n.group===group);
         if(!children.length)return null;
-        return <div className="nav-group" key={group}><div className="nav-label">{group}</div>
+        return <div className="nav-group" key={group} role="group" aria-label={group}><div className="nav-label" aria-hidden="true">{group}</div>
           {children.map(({id,label,icon:Icon})=><button key={id} onClick={()=>{setSection(id);setMenuOpen(false)}} aria-current={section===id?"page":undefined} className={`nav-link ${section===id?"active":""}`}>
             <Icon size={19} strokeWidth={1.8}/><span>{label}</span>{section===id&&<span className="nav-active-dot"/>}
           </button>)}
@@ -556,20 +606,20 @@ export default function Home() {
       <div className="sidebar-bottom"><div className="secure-notice"><ShieldCheck size={19}/><div><strong>Protected environment</strong><span>Role-controlled access</span></div></div>
         <div className="sidebar-foot"><span>COMMAND360</span><span>FOUNDATION v0.2</span></div></div>
     </aside>
-    {menuOpen&&<div className="sidebar-overlay" onClick={()=>setMenuOpen(false)}/>}
-    <div className="main-shell">
-      <header className="topbar"><div className="topbar-left"><button className="mobile-toggle icon-button" aria-label="Open menu" onClick={()=>setMenuOpen(true)}><Menu size={22}/></button>
+    {menuOpen&&<div className="sidebar-overlay" aria-hidden="true" onClick={()=>setMenuOpen(false)}/>}
+    <div className="main-shell" inert={menuOpen}>
+      <header className="topbar"><div className="topbar-left"><button ref={menuButton} className="mobile-toggle icon-button" aria-label="Open menu" aria-expanded={menuOpen} aria-controls="workspace-sidebar" onClick={()=>setMenuOpen(true)}><Menu size={22}/></button>
         <div className="topbar-crumb">WORKSPACE <ChevronRight size={14}/> <strong>{title}</strong></div></div>
         <div className="topbar-right"><span className="env-chip"><span/> SECURE WORKSPACE</span><span className="topbar-divider"/>
           <button className="topbar-refresh icon-button" title="Refresh records" onClick={()=>load()}><RefreshCw size={18}/></button>
           <div className="topbar-user"><span className="avatar">{person.username.slice(0,2).toUpperCase()}</span><div><strong>{person.username}</strong><small>{person.is_superuser?"System administrator":person.grants[0]?.role||"Employee"}</small></div></div>
           <button className="icon-button" title="Sign out" onClick={logout}><LogOut size={19}/></button></div>
       </header>
-      <main className="content">
+      <main id="workspace-main" tabIndex={-1} className="content">
         <section className="page-header"><div><div className="page-kicker"><span className="live-dot"/> iCOMMAND360 ENTERPRISE OPERATIONS</div>
           <h1>{title}</h1><p>{desc}</p></div>
           <div className="header-actions">
-            {organisations.length>1&&<select className="org-select" aria-label="Choose organization" value={orgId||""} onChange={e=>setOrgId(Number(e.target.value))}>
+            {organisations.length>1&&<select className="org-select" aria-label="Choose organization" value={orgId||""} onChange={e=>{setBranchId(null);setOrgId(Number(e.target.value));}}>
               {organisations.map(org=><option key={org.id} value={org.id}>{org.name}</option>)}</select>}
             {branches.length>0&&<select className="org-select branch-select" aria-label="Select operating branch" value={branchId??"all"}
               onChange={e=>setBranchId(e.target.value==="all"?null:Number(e.target.value))}>
@@ -583,6 +633,7 @@ export default function Home() {
             {canCreate&&<button className="primary" onClick={()=>openEditor()}><Plus size={17}/> New record</button>}
           </div>
         </section>
+        <div key={scopeKey} className="workspace-content">
         {!orgId&&section!=="resilience"&&section!=="attendance-reviews"&&section!=="shift-handovers"&&!section.startsWith("my-")?<section className="empty-state welcome-empty"><Building2 size={35}/><h3>Set up your first organization</h3>
           <p>Ask the system administrator to create the organization and assign you an access grant. No company data is loaded by default.</p></section>:
         section==="resilience" && person.is_superuser?
@@ -722,10 +773,11 @@ export default function Home() {
             <div><button disabled={page===1} onClick={()=>setPage(p=>p-1)}><ChevronLeft size={17}/></button><button disabled={page*30>=total} onClick={()=>setPage(p=>p+1)}><ChevronRight size={17}/></button></div></div>}
         </section>
         <div className="footer-note"><LockKeyhole size={15}/> Access is controlled by your company administrators. Record changes are audited.</div></>}
+        </div>
       </main>
     </div>
-    <InspectionDialog inspection={inspection} onClose={()=>setInspection(null)}/>
-    {modal&&config?.fields&&<Dialog title={editing?`Edit ${config.title.toLowerCase()}`:`Add ${config.title.toLowerCase()}`} onClose={()=>{setModal(null);setError("")}}>
+    <InspectionDialog inspection={inspectionScope===scopeKey?inspection:null} onClose={()=>{inspectionVersion.current++;setInspection(null);}}/>
+    {modal&&editorScope===scopeKey&&config?.fields&&<Dialog title={editing?`Edit ${config.title.toLowerCase()}`:`Add ${config.title.toLowerCase()}`} onClose={()=>{editorVersion.current++;setModal(null);setError("")}}>
       <form className="record-form" onSubmit={saveRecord}><p className="form-intro">Fields are validated on the server. Cross-company records cannot be linked.</p>
         <div className="form-grid">{config.fields.map(field=><label className={field.kind==="textarea"?"span-two":""} key={field.name}>
           {field.label}{field.required&&<span className="required">*</span>}

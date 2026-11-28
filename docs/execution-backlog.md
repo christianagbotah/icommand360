@@ -69,8 +69,8 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 
 ## E. Platform quality, reliability and operations
 
-- [ ] E01 Consistent accessible hierarchy of navigation groups, narrow theme scrollbar, 4 KPI columns on desktop, responsive mobile.
-- [ ] E02 Complete branch dashboards, role-specific activity feeds, data drill-down and independent filter UX.
+- [~] E01 Consistent accessible hierarchy of navigation groups, narrow theme scrollbar, 4 KPI columns on desktop, responsive mobile.
+- [~] E02 Complete branch dashboards, role-specific activity feeds, data drill-down and independent filter UX.
 - [~] E03 Standardized UTC server-side timestamps with Ghana display formatting across all workflows.
 - [ ] E04 Cancellable, retry-safe background jobs, durable idempotency keys and observability without secret leakage.
 - [~] E05 Browser acceptance suite for guard/supervisor/HQ/tenant isolation on authentic production-like PostgreSQL.
@@ -85,7 +85,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 ## F. Commercial multi-tenant readiness
 
 - [ ] F01 Per-company design tokens, template gallery and consistent native/web presentation.
-- [ ] F02 Multi-branch configuration, head-office consolidation, and certified independent data boundaries.
+- [~] F02 Multi-branch configuration, head-office consolidation, and certified independent data boundaries.
 - [ ] F03 Self-service tenant trials, controlled activation, plan limits and audited invitations.
 - [~] F04 Ghana cedi formatting (₵) across all legitimate billing UIs; localization without replacing API currency codes.
 - [ ] F05 Scalable company billing/subscription support with external payments only after provider approval.
@@ -177,3 +177,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - E03/F04: shared Ghana-time input and exact two-decimal money display; generic edit forms convert timestamps, correct selected record branch, preserve API currency; attendance/patrol/evidence forms clarify Ghana time. Existing fixed-GHS finance modules and remaining timestamp views follow. Node regression source committed; CI required. Reconcile E07/E11 partial markers with prior release-gate commits.
 
 - A11/A13 race and recovery hardening: explicit pre-POST encrypted retry-ID write supersedes queued/in-flight autosaves, blocks new autosaves until complete and rejects invalidated explicit writes instead of silently continuing. Strict recovered draft and envelope validation, synchronous unlock guard, submission lock released through finally even if confirmation errors; clear list on refresh error. A13 refresh persisted deadline before comparison. Pure write-gate and recovered-data regressions added. Full browser acceptance pending. E03/F04 exact helper and tests hash verified; three tests passed in each of America/Los_Angeles and Asia/Tokyo plus strict helper typecheck. Ghana display and shared cedi formatter propagated to operational and financial components; full portal typecheck/visual review pending.
+
+- E01/E02/F02: protect main workspace record/branding/branch/inspection/editor reads with scope and monotonic request identity; hide stale data, remount workflow subtrees on company/branch/section change, reset forms and close old-scope dialogs. Navigation current-page semantics, labelled groups, skip link, mobile drawer focus containment/Escape and background inertness; theme scrollbars, responsive controls and four KPI columns. Requires browser and full portal typecheck; no certification of complete tenant isolation or visual acceptance. A11 draft gate and shape tests 3/3 passed in isolated Node and strict helper typecheck, exact Git blob hashes matched.

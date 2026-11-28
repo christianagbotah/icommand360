@@ -819,3 +819,21 @@
 .handover-policy-form .handover-policy-reason{grid-column:1/-1}
 .handover-policy-form button{justify-self:start}
 @media(max-width:660px){.handover-policy-form{grid-template-columns:1fr}}
+
+/* E01: accessible, responsive workspace navigation and controls. */
+.skip-to-content{position:fixed;top:8px;left:8px;z-index:200;transform:translateY(-160%);background:#fff;color:#183c51;border:2px solid var(--teal);padding:12px 18px;border-radius:8px;font-weight:700}
+.skip-to-content:focus{transform:translateY(0)}
+.workspace-content{min-width:0;display:flow-root}
+.app-shell :is(button,a,select,input,textarea):focus-visible{outline:3px solid var(--brand-accent,var(--teal));outline-offset:3px}
+.sidebar :is(button,a):focus-visible{outline:2px solid #fff;outline-offset:-3px}
+.sidebar{scrollbar-color:var(--brand-accent,#419b94) transparent;background:var(--brand-sidebar,#15263a)}
+.sidebar::-webkit-scrollbar-track{background:transparent}
+.sidebar::-webkit-scrollbar-thumb{background:var(--brand-accent,#419b94)}
+.nav-label{font-size:10px;letter-spacing:1.2px;color:#a3b5c6}
+.nav-link{min-height:44px}
+.handover-form-grid>*{min-width:0}
+.handover-form-grid :is(input,select,textarea){max-width:100%;min-width:0;width:100%}
+@media(min-width:1100px){.metrics-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:1024px){.sidebar:not(.sidebar-open){visibility:hidden;pointer-events:none}.sidebar.sidebar-open{visibility:visible}.sidebar{width:min(304px,calc(100vw - 32px))}}
+@media(max-width:660px){.header-actions{flex-wrap:wrap;align-items:stretch}.header-actions>*{min-width:0;max-width:100%}.header-actions .org-select{flex:1 1 150px}.header-actions :is(button,select){min-height:44px}.handover-form-grid :is(button,input,select){min-height:44px}.workspace-content .handover-review-note :is(button,select){max-width:100%;white-space:normal}}
+@media(prefers-reduced-motion:reduce){.sidebar{transition:none}.spin{animation:none}}
