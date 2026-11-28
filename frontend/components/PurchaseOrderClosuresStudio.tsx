@@ -1,4 +1,5 @@
 "use client";
+import {formatMoney} from "../lib/ghanaFormat";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Archive, ArrowRight, BadgeCheck, Check, CheckCircle2,
@@ -32,7 +33,7 @@ type Closure={
   }
 };
 type Props={organisationId:number;branchId:number|null;username:string;canHQ:boolean;canBuy:boolean;onChanged:()=>void};
-const money=(amount:string|number)=>"₵"+Number(amount||0).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
+const money=formatMoney;
 function cookie(){const m=typeof document==="undefined"?null:document.cookie.match(/(?:^|; )csrftoken=([^;]*)/);return m?decodeURIComponent(m[1]):""}
 async function api<T>(url:string,options?:RequestInit):Promise<T>{
   const res=await fetch("/api/v1"+url,{credentials:"same-origin",cache:"no-store",...options,

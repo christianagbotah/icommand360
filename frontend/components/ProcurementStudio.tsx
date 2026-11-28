@@ -1,4 +1,5 @@
 "use client";
+import {formatMoney} from "../lib/ghanaFormat";
 import {useConfirmAction} from "./ConfirmationProvider";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import SupplierCreditsStudio from "./SupplierCreditsStudio";
@@ -29,7 +30,7 @@ type Props={organisationId:number;branchId:number|null;branches:Branch[];usernam
 type Decision={kind:"po";id:number;action:"approve"|"reject"|"cancel";label:string}|{kind:"receipt";id:number;action:"verify"|"reject";label:string}|{kind:"invoice";id:number;action:"approve"|"reject";label:string};
 
 const today=()=>new Date().toISOString().slice(0,10);
-const money=(value:string|number)=>"₵"+Number(value||0).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
+const money=formatMoney;
 const emptyItem=()=>({description:"",unit:"unit",quantity:"",unit_price:"",debit_account:""});
 function cookie(){const m=typeof document==="undefined"?null:document.cookie.match(/(?:^|; )csrftoken=([^;]*)/);return m?decodeURIComponent(m[1]):""}
 async function api<T>(path:string,init?:RequestInit):Promise<T>{

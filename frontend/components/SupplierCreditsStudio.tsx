@@ -1,4 +1,5 @@
 "use client";
+import {formatMoney} from "../lib/ghanaFormat";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight, BadgeCheck, BookOpen, Check, CheckCircle2, CircleAlert, Clock3,
@@ -25,7 +26,7 @@ type Aging={organisation:number;as_of:string;basis:string;currency:string;invoic
   supplier_count:number};
 type Props={organisationId:number;branchId:number|null;view:"credits"|"aging";canHQ:boolean;username:string;onChanged:()=>void};
 const today=()=>new Date().toISOString().slice(0,10);
-const cash=(v:string|number)=>"₵"+Number(v||0).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
+const cash=formatMoney;
 function csrf(){const m=typeof document==="undefined"?null:document.cookie.match(/(?:^|; )csrftoken=([^;]*)/);return m?decodeURIComponent(m[1]):""}
 async function api<T>(path:string, options?:RequestInit):Promise<T>{
   const response=await fetch("/api/v1"+path,{

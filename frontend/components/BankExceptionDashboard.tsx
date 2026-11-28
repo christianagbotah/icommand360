@@ -1,4 +1,5 @@
 "use client";
+import {formatMoney} from "../lib/ghanaFormat";
 import {useCallback,useEffect,useMemo,useState} from "react";
 import {AlertTriangle,BadgeCheck,Banknote,ChevronLeft,ChevronRight,Download,Filter,RefreshCw,ShieldCheck} from "lucide-react";
 
@@ -9,7 +10,7 @@ type CoverageRow={id:number;statement:number;source_label:string;source_sha256:s
 type Report={organisation:number;branch:number|null;date_from:string;date_to:string;snapshot_at:string;source_basis:string;coverage_basis:string;warning:string;summary:Summary;accounts:Account[];status:Status;matched_rows:number;page:number;page_size:number;has_next:boolean;rows:CoverageRow[]};
 type LedgerAccount={id:number;code:string;name:string;type:string;active:boolean;posting_allowed:boolean};
 type Props={organisationId:number;branchId:number|null;bankAccounts:LedgerAccount[]};
-const cash=(v:string|number)=>"₵"+Number(v||0).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
+const cash=formatMoney;
 const isoDay=(d:Date)=>d.toISOString().slice(0,10);
 const defaultFrom=()=>{const d=new Date();d.setUTCDate(d.getUTCDate()-89);return isoDay(d)};
 const nice:Record<Status,string>={all:"All imported",posted:"GL posted",pending:"Awaiting review",unclassified:"Unclassified",aged_unclassified:"Unclassified · 7+ days",integrity_alert:"Integrity alert",claim_conflict:"Competing claims"};

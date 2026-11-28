@@ -1,4 +1,5 @@
 "use client";
+import {formatMoney} from "../lib/ghanaFormat";
 import {useCallback,useEffect,useMemo,useState} from "react";
 import {BadgeCheck,CheckCircle2,FileCheck2,LockKeyhole,RefreshCw,RotateCcw,ShieldCheck,TriangleAlert,X} from "lucide-react";
 
@@ -7,7 +8,7 @@ type Payment={return_allocations:SourceAllocation[];returned_total:string;id:num
 type Entry={id:number;branch:number;bank_account:number;transaction_ref:string;direction:string;amount:string;posted_on:string;description:string;matched:boolean};
 type Return={allocations:Array<{allocation:number;invoice:number;invoice_number:string;amount:string}>;id:number;organisation:number;branch:number;reconciliation:number;plan:number;plan_reference:string;supplier_name:string;original_journal:number;original_bank_debit:string;bank_return_credit:string;bank_account:number;bank_account_name:string;bank_posted_on:string;amount:string;statement_label:string;evidence_sha256:string;evidence_imported_by:string;reason:string;status:"pending"|"confirmed"|"rejected";submitted_by:string;decided_by:string|null;decided_at:string|null;decision_note:string;journal:number|null;posting_date:string|null;evidence_basis:string};
 type Props={organisationId:number;branchId:number|null;canHQ:boolean;username:string;onChanged:()=>void};
-const cash=(v:number|string)=>"₵"+Number(v||0).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
+const cash=formatMoney;
 const now=()=>new Date().toISOString().slice(0,10);
 const csrf=()=>{const match=typeof document==="undefined"?null:document.cookie.match(/(?:^|; )csrftoken=([^;]*)/);return match?decodeURIComponent(match[1]):""};
 async function api<T>(path:string,options?:RequestInit):Promise<T>{
