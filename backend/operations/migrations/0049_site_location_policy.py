@@ -26,7 +26,7 @@ class Migration(migrations.Migration):
         ("revoked_at",models.DateTimeField(null=True,blank=True)),
     ],options={"constraints":[
         models.CheckConstraint(condition=models.Q(latitude__gte=-90,latitude__lte=90,longitude__gte=-180,longitude__lte=180),name="location_policy_coordinate_range"),
-        models.CheckConstraint(condition=models.Q(radius_m__gte=25,radius_m__lte=5000,max_accuracy_m__gte=1,max_accuracy_m__lte=1000,max_accuracy_m__lte=models.F("radius_m")),name="location_policy_radius_range"),
+        models.CheckConstraint(condition=models.Q(radius_m__gte=25,radius_m__lte=5000,max_accuracy_m__gte=1,max_accuracy_m__lte=1000) & models.Q(max_accuracy_m__lte=models.F("radius_m")),name="location_policy_radius_range"),
         models.CheckConstraint(condition=models.Q(expires_on__gt=models.F("effective_on")),name="location_policy_valid_period"),
         models.UniqueConstraint(fields=["site"],condition=models.Q(state="pending"),name="one_pending_location_policy"),
         models.UniqueConstraint(fields=["site"],condition=models.Q(state="approved"),name="one_approved_location_policy"),

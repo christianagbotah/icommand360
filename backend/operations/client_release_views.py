@@ -92,7 +92,7 @@ def _valid(item,today):
     if item.expires_on<=today or not valid_sites().filter(pk=item.site_id).exists():
         return False
     contract=contract_for(item.site,today).filter(pk=item.contract_id,starts_on__lte=item.service_day,
-        ends_on__gte=item.service_day,ends_on__gte=today).first()
+        ends_on__gte=item.service_day).first()
     if contract is None or item.expires_on>contract.ends_on+timedelta(days=1):
         return False
     return _source_qs(item.site,_kind(item)).filter(pk=_source_id(item),updated_at=item.source_revision,

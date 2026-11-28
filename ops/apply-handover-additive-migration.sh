@@ -23,7 +23,7 @@ case "$TARGET" in
  0046_tenant_plan_proposal) PREVIOUS=0045_payroll_adjustment_proposal; PINNED_BLOB=c668998518e492b0f166d61e062fb33e5a9c8534 ;;
  0047_post_proof) PREVIOUS=0046_tenant_plan_proposal; PINNED_BLOB=b4ee9d08248c48b81ef0e5e6649771603fb07e87 ;;
  0048_client_service_release) PREVIOUS=0047_post_proof; PINNED_BLOB=6d721b57c33ec27c22674631e1c63e56a7804f00 ;;
- 0049_site_location_policy) PREVIOUS=0048_client_service_release; PINNED_BLOB=190900a2e3db7eb108b68f095dd64aa933261cd0 ;;
+ 0049_site_location_policy) PREVIOUS=0048_client_service_release; PINNED_BLOB=056e064fdcbb84791bbe71f4cf4c6e7c80f806c8 ;;
  0050_payroll_release_review) PREVIOUS=0049_site_location_policy; PINNED_BLOB=e562d958e5e61fc3aada2c3ebe8b8cb421e941c3 ;;
  *) echo "Unsupported reviewed migration target" >&2; exit 2 ;;
 esac
