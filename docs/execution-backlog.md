@@ -86,9 +86,9 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 
 - [~] F01 Per-company design tokens, template gallery and consistent native/web presentation.
 - [~] F02 Multi-branch configuration, head-office consolidation, and certified independent data boundaries.
-- [ ] F03 Self-service tenant trials, controlled activation, plan limits and audited invitations.
+- [~] F03 Self-service tenant trials, controlled activation, plan limits and audited invitations.
 - [~] F04 Ghana cedi formatting (₵) across all legitimate billing UIs; localization without replacing API currency codes.
-- [ ] F05 Scalable company billing/subscription support with external payments only after provider approval.
+- [~] F05 Scalable company billing/subscription support with external payments only after provider approval.
 - [~] F06 Dedicated customer onboarding/contract setup checklist, documentation and role guides.
 
 ## Batch records
@@ -202,3 +202,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - B07 fixture review corrected calendar-boundary test data to remain inside the existing 14-day correction window. Restricted review API exposes the frozen source attendance and draft net pay for independent assessment; never a payroll posting instruction.
 
 - E07 integrated release preparation: pinned baseline and all 13 migrations 0033–0045 in pure ordered-forward-suffix verifier, negative regression tests, disposable PostgreSQL CI-only upgrade command from empty baseline 0032 with synthetic legacy handover and old-model insert/update checks after migration. Existing single-leaf live migration helper cannot execute an integrated tag; do not bypass it. CI workflow now requires rehearsal; actual production operator helper and independent restore/rollback certification remain outstanding. No migration or release was run.
+
+- F03/F05 first slice: platform-only independently reviewed company trial/subscription terms, exact prior-plan revision, UUID replay, free trial validation, manually entered GHS subscription terms, advisory usage counters for active branches/staff/accounts, expiry status, no automatic charge or access restriction and no commercial terms for the demo tenant. HQ administrators see approved terms only. Additive 0046; portal, initial administrator activation, tests and migration pins follow. Public self-service verified signup, enforced entitlements and payment provider approval remain outstanding.

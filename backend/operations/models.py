@@ -481,3 +481,5 @@ from .workforce_review_models import StaffCredential, StaffLeaveReview  # noqa: 
 from .customer_credit_models import CustomerCreditProposal  # noqa: E402
 
 from .payroll_adjustment_models import PayrollAdjustmentProposal  # noqa: E402
+
+from .tenant_plan_models import TenantPlanProposal  # noqa: E402

@@ -17,6 +17,7 @@ from . import receivable_reminder_views
 from . import customer_credit_views
 from . import workforce_review_views
 from . import payroll_adjustment_views
+from . import tenant_plan_views
 from . import control_room_alert_views
 from . import control_room_responder_views
 from . import control_room_backup_views
@@ -45,6 +46,8 @@ for prefix, viewset in [
     router.register(prefix, viewset, basename=prefix)
 
 urlpatterns = [
+    path("tenant-plans/", tenant_plan_views.plans),
+    path("tenant-plans/<int:proposal_id>/decision/", tenant_plan_views.decide),
     path("system/resilience/", resilience_views.resilience),
     path("control-room/cases/<int:case_id>/evidence/", control_room_evidence_views.case_evidence),
     path("control-room/evidence/<int:evidence_id>/review/", control_room_evidence_views.review_evidence),
