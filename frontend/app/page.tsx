@@ -1,4 +1,5 @@
 "use client";
+import {themeTokens} from "../lib/brandTheme";
 import {formatMoney,ghanaInput,ghanaInputToUtc} from "../lib/ghanaFormat";
 import {useConfirmAction} from "../components/ConfirmationProvider";
 
@@ -584,10 +585,7 @@ export default function Home() {
     return false;
   });
 
-  const themeStyle=branding?{
-    "--brand-accent":branding.portal_accent, "--brand-sidebar":branding.portal_sidebar,
-    "--brand-gold":branding.portal_highlight
-  } as CSSProperties:undefined;
+  const themeStyle=themeTokens(branding) as CSSProperties;
   return <div className="app-shell" style={themeStyle}>
     <a className="skip-to-content" href="#workspace-main">Skip to workspace</a>
     <aside ref={sidebarRef} id="workspace-sidebar" className={`sidebar ${menuOpen?"sidebar-open":""}`}>

@@ -837,3 +837,12 @@
 @media(max-width:1024px){.sidebar:not(.sidebar-open){visibility:hidden;pointer-events:none}.sidebar.sidebar-open{visibility:visible}.sidebar{width:min(304px,calc(100vw - 32px))}}
 @media(max-width:660px){.header-actions{flex-wrap:wrap;align-items:stretch}.header-actions>*{min-width:0;max-width:100%}.header-actions .org-select{flex:1 1 150px}.header-actions :is(button,select){min-height:44px}.handover-form-grid :is(button,input,select){min-height:44px}.workspace-content .handover-review-note :is(button,select){max-width:100%;white-space:normal}}
 @media(prefers-reduced-motion:reduce){.sidebar{transition:none}.spin{animation:none}}
+
+/* F01: the saved theme and live preview share validated, contrast-aware tokens. */
+.app-shell .sidebar,.app-shell .sidebar .nav-link,.app-shell .sidebar .nav-label,.app-shell .sidebar .workspace-label,.app-shell .sidebar .workspace-pill strong,.app-shell .sidebar .workspace-pill small,.app-shell .sidebar .sidebar-close{color:var(--brand-sidebar-foreground,#fff)}
+.app-shell .sidebar .nav-link.active,.app-shell .sidebar .nav-link:hover{background:var(--brand-accent);color:var(--brand-accent-foreground,#fff)}
+.app-shell .sidebar :is(button,a):focus-visible{outline-color:var(--brand-sidebar-foreground,#fff)}
+.app-shell :is(.primary,.patrol-primary,.command-room-primary,.ic-confirm-approve){background:var(--brand-accent);border-color:var(--brand-accent);color:var(--brand-accent-foreground,#fff)}
+.portal-preview-canvas aside,.portal-preview-canvas .mock-link,.portal-preview-canvas .mock-subtitle{color:var(--brand-sidebar-foreground,#fff)}
+.portal-preview-canvas .mock-active{background:var(--brand-accent);color:var(--brand-accent-foreground,#fff)}
+.palette-preset[aria-pressed=true]{outline:2px solid var(--brand-accent,var(--teal));outline-offset:2px}

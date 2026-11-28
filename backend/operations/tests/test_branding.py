@@ -55,7 +55,7 @@ class TenantBrandingTests(TestCase):
         ]:
             result=self.api.patch(url,payload,format="json")
             self.assertEqual(result.status_code,400, (payload,result.data))
-        self.assertFalse(OrganisationBranding.objects.get(organisation=self.cedar).website_published)
+        self.assertFalse(OrganisationBranding.objects.filter(organisation=self.cedar).exists())
 
     def test_services_are_company_specific_validated_and_published_only_when_opted_in(self):
         self.api.force_authenticate(self.ceo)
@@ -103,6 +103,44 @@ class TenantBrandingTests(TestCase):
         url=f"/api/v1/branding/?organisation_id={self.cedar.pk}"
         self.assertEqual(self.api.get(url).status_code,200)
         self.assertEqual(self.api.patch(url,{"display_name":"Wrong"},format="json").status_code,403)
+
+    def test_read_and_denied_update_do_not_provision_branding(self):
+        url=f"/api/v1/branding/?organisation_id={self.cedar.pk}"
+        self.api.force_authenticate(self.guard)
+        result=self.api.get(url)
+        self.assertEqual(result.status_code,200,result.data)
+        self.assertIsNone(result.data["updated_at"])
+        self.assertIn("no-store",result["Cache-Control"])
+        self.assertEqual(self.api.patch(url,{"display_name":"Denied"},format="json").status_code,403)
+        self.assertFalse(OrganisationBranding.objects.filter(organisation=self.cedar).exists())
+        self.assertFalse(AuditEvent.objects.filter(resource="OrganisationBranding").exists())
+
+    def test_revision_prevents_stale_publication_and_lost_updates(self):
+        url=f"/api/v1/branding/?organisation_id={self.cedar.pk}"
+        self.api.force_authenticate(self.ceo)
+        first=self.api.patch(url,{"display_name":"Initial","expected_updated_at":None},format="json")
+        self.assertEqual(first.status_code,200,first.data)
+        revision=first.data["updated_at"]
+        second=self.api.patch(url,{"display_name":"Newer","expected_updated_at":revision},format="json")
+        self.assertEqual(second.status_code,200,second.data)
+        stale=self.api.patch(url,{"website_published":True,"expected_updated_at":revision},format="json")
+        self.assertEqual(stale.status_code,409,stale.data)
+        brand=OrganisationBranding.objects.get(organisation=self.cedar)
+        self.assertEqual(brand.display_name,"Newer")
+        self.assertFalse(brand.website_published)
+        self.assertEqual(AuditEvent.objects.filter(resource="OrganisationBranding").count(),2)
+
+    def test_inactive_or_malformed_scope_cannot_read_branding(self):
+        from operations.models import Branch
+        foreign=Branch.objects.create(organisation=self.other,code="X",name="Other branch")
+        AccessGrant.objects.filter(user=self.guard).update(branch=foreign)
+        self.api.force_authenticate(self.guard)
+        url=f"/api/v1/branding/?organisation_id={self.cedar.pk}"
+        self.assertEqual(self.api.get(url).status_code,403)
+        self.ceo.is_active=False
+        self.ceo.save(update_fields=["is_active"])
+        self.api.force_authenticate(self.ceo)
+        self.assertEqual(self.api.get(url).status_code,403)
 
 
 class ProvisioningTests(TestCase):

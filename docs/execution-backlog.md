@@ -84,7 +84,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 
 ## F. Commercial multi-tenant readiness
 
-- [ ] F01 Per-company design tokens, template gallery and consistent native/web presentation.
+- [~] F01 Per-company design tokens, template gallery and consistent native/web presentation.
 - [~] F02 Multi-branch configuration, head-office consolidation, and certified independent data boundaries.
 - [ ] F03 Self-service tenant trials, controlled activation, plan limits and audited invitations.
 - [~] F04 Ghana cedi formatting (₵) across all legitimate billing UIs; localization without replacing API currency codes.
@@ -191,3 +191,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - D04 credit proposal portal and exact-decimal unit regressions added; migration 0044 pinned to 9e95779d4821c2a32465ca9dc3c689457868b64a. All monetary records remain unchanged; full Django/API/browser acceptance and actual accounting link/posting design remain required.
 
 - D04: exact source/test Git blob hashes verified, isolated decimal unit tests 3/3 passed. Added API scope, replay, independent HQ review, reservation limit, stale payment and no-posting regressions; Django execution still blocked. E11: reject malformed/oversize login requests without server error and prevent demo login with malformed foreign-branch or inactive-branch grant; regression source pending CI. F06/E12: committed customer onboarding/role guide and go-live acceptance matrix. Guides are draft operational controls, not customer approval or complete tenant activation.
+
+- F01: tenant appearance reads no longer create rows; live valid grant and no-store scope, serialized parent-row update, optimistic revision checked by current studio (legacy PATCH clients may omit), explicit publication confirmation, saved/preview shared validated contrast tokens, accessible template/palette selection. Four existing templates retained. Added source regressions for stale edits, denied reads/no-write and theme contrast; native presentation and full visual/API acceptance remain open.

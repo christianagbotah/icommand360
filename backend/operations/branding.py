@@ -49,8 +49,12 @@ class OrganisationBranding(models.Model):
     def clean(self):
         super().clean()
         if self.logo_url:
-            url = urlsplit(self.logo_url)
-            if url.scheme != "https" or not url.hostname or url.username or url.password:
+            try:
+                url = urlsplit(self.logo_url)
+                port = url.port
+            except ValueError:
+                raise ValidationError({"logo_url":"Invalid HTTPS image URL."})
+            if port not in (None,443) or url.scheme != "https" or not url.hostname or url.username or url.password:
                 raise ValidationError({"logo_url": "A public HTTPS image URL is required; embedded credentials are not allowed."})
         if self.short_name and len(self.short_name.strip()) < 2:
             raise ValidationError({"short_name": "Short name must contain at least two characters."})
