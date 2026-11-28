@@ -380,8 +380,8 @@ class AttendanceCorrectionTests(TestCase):
     def _payroll_proposal_fixture(self):
         from zoneinfo import ZoneInfo
         now=timezone.now()
-        # Ended duty entirely within a past Ghana calendar month.
-        end=now.astimezone(ZoneInfo("Africa/Accra")).replace(day=1,hour=12,minute=0,second=0,microsecond=0)-timedelta(days=2)
+        # Ended duty in one Ghana calendar month, always inside the 14-day correction window.
+        end=(now.astimezone(ZoneInfo("Africa/Accra"))-timedelta(days=1)).replace(hour=12,minute=0,second=0,microsecond=0)
         self.shift.starts_at=end-timedelta(hours=8);self.shift.ends_at=end
         self.shift.save(update_fields=["starts_at","ends_at"])
         result=self.request(check_in=(self.shift.starts_at+timedelta(minutes=25)).isoformat(),

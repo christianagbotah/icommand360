@@ -118,6 +118,8 @@ def _row(item,user,hr_orgs,hr_branches,finance_orgs):
         "branch":item.branch.name,"period":item.snapshot["period"],"direction":item.direction,
         "amount":format(item.amount,".2f"),"currency":"GHS","reason":item.reason,"state":item.state,
         "hr_note":item.hr_note,"finance_note":item.finance_note,
+        "source_attendance":{"original":item.snapshot.get("original"),"corrected":item.snapshot.get("corrected")},
+        "source_payroll":{"run":item.snapshot.get("payroll_run"),"payslip":item.snapshot.get("payslip"),"net_pay":item.snapshot.get("net_pay")},
         "requested_at":_iso(item.requested_at),"hr_at":_iso(item.hr_at),"finance_at":_iso(item.finance_at),
         "can_review":independent and (
             (item.state=="pending_hr" and (item.organisation_id in hr_orgs or item.branch_id in hr_branches))
