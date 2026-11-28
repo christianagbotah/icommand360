@@ -448,3 +448,25 @@ class AttendanceCorrectionTests(TestCase):
         self.assertEqual(PayrollAdjustmentProposal.objects.get().state,"rejected")
         slip.refresh_from_db()
         self.assertEqual(slip.net_pay,Decimal("1051.00"))
+
+    def test_payroll_amount_cap_includes_other_duties_on_same_payslip(self):
+        root,payload,slip,reviewer,finance=self._payroll_proposal_fixture()
+        first=self.api.post(root,{**payload,"direction":"decrease","amount":"800.00"},format="json")
+        self.assertEqual(first.status_code,201,first.data)
+        shift=Shift.objects.create(organisation=self.org,branch=self.branch,site=self.shift.site,
+            starts_at=self.shift.starts_at-timedelta(minutes=30),ends_at=self.shift.ends_at-timedelta(minutes=30))
+        assignment=ShiftAssignment.objects.create(shift=shift,employee=self.officer,attendance="late",
+            check_in=shift.starts_at+timedelta(minutes=25),check_out=shift.ends_at)
+        # Synthetic independently reviewed correction fixture; no live payroll values.
+        correction=AttendanceCorrection.objects.create(assignment=assignment,requested_by=self.guard,
+            reason="Synthetic second duty correction.",proposed_attendance="late",
+            proposed_check_in=assignment.check_in,proposed_check_out=assignment.check_out,
+            original_attendance="scheduled",status="approved",reviewed_by=self.manager,
+            reviewed_at=timezone.now(),review_note="Synthetic independent attendance review.")
+        second={**payload,"correction":correction.pk,"submission_id":str(uuid.uuid4()),
+            "direction":"decrease","amount":"250.01"}
+        self.assertEqual(self.api.post(root,second,format="json").status_code,409)
+        self.assertEqual(PayrollAdjustmentProposal.objects.count(),1)
+        self.assertEqual(self.api.post(root,{**second,"amount":"250.00"},format="json").status_code,201)
+        slip.refresh_from_db()
+        self.assertEqual(slip.net_pay,Decimal("1050.00"))

@@ -7,7 +7,7 @@ from django.core.management.base import CommandError
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
-from operations.models import AccessGrant,AuditEvent,Branch,Employee,Organisation,TenantPlanProposal,Invoice,Payment
+from operations.models import AccessGrant,AuditEvent,Branch,Client,Employee,Organisation,TenantPlanProposal,Invoice,Payment
 from operations.control_room_reporting_views import GHANA
 
 
@@ -112,3 +112,19 @@ class TenantPlanTests(TestCase):
         self.api.force_authenticate(user=self.admin)
         self.assertEqual(self.api.get(self.root,{"organisation":self.org.pk}).data["term_status"],"expired")
         self.assertTrue(AccessGrant.objects.filter(user=self.admin,organisation=self.org).exists())
+
+    def test_initial_activation_refuses_existing_operational_records(self):
+        User=get_user_model()
+        new=Organisation.objects.create(name="Existing imported company",slug="synthetic-imported")
+        branch=Branch.objects.create(organisation=new,name="Imported branch",code="IMP")
+        Client.objects.create(organisation=new,branch=branch,name="Synthetic historical customer")
+        target=User.objects.create_user("imported-activation-target",password="synthetic-test-password")
+        proposal=self.propose(organisation=new.pk)
+        self.assertEqual(proposal.status_code,201,proposal.data)
+        self.api.force_authenticate(user=self.reviewer)
+        self.assertEqual(self.decide(proposal.data["id"]).status_code,200)
+        with self.assertRaises(CommandError):
+            call_command("activate_tenant_admin",organisation=new.slug,user=target.username,
+                operator=self.operator.username,reviewer=self.reviewer.username,
+                approval_reference="CHANGE-TEST-002",apply=True,verbosity=0)
+        self.assertFalse(AccessGrant.objects.filter(user=target).exists())

@@ -25,6 +25,8 @@ def current_plan(org):
 
 
 def _org(user,pk,write=False):
+    if user.is_superuser and not platform(user):
+        raise PermissionDenied("Platform authorization changed.")
     if write and not platform(user):
         raise PermissionDenied("Platform administrator required.")
     if not platform(user) and pk not in corporate_orgs(user,{"admin","executive"}):

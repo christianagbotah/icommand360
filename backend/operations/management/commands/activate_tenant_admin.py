@@ -4,13 +4,33 @@ The command does not create accounts or passwords, send mail or enable charges.
 The operator must hold and independently verify the external approval record.
 """
 import re
+from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand,CommandError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from operations.control_room_reporting_views import GHANA
-from operations.models import AccessGrant,AuditEvent,Employee,Organisation
+from operations.models import AccessGrant,AuditEvent,Branch,Employee,Organisation
 from operations.tenant_plan_views import current_plan
+
+
+def _empty_tenant(org):
+    # Only configuration and plan history may exist before initial access.
+    allowed={"Organisation","OrganisationBranding","Region","Branch","TenantPlanProposal","AuditEvent","AccessGrant"}
+    for model in apps.get_app_config("operations").get_models():
+        if model.__name__ in allowed:continue
+        fields={field.name:field for field in model._meta.get_fields() if field.concrete and field.is_relation}
+        scope=None
+        if "organisation" in fields and fields["organisation"].related_model is Organisation:
+            scope=Q(organisation=org)
+        if "branch" in fields and fields["branch"].related_model is Branch:
+            branch_scope=Q(branch__organisation=org)
+            scope=branch_scope if scope is None else scope|branch_scope
+        if scope is not None and model._base_manager.filter(scope).exists():
+            return False
+    return not AuditEvent.objects.filter(organisation=org).exclude(resource__in=(
+        "Organisation","OrganisationBranding","Region","Branch","TenantPlanProposal")).exists()
 
 
 class Command(BaseCommand):
@@ -56,6 +76,8 @@ class Command(BaseCommand):
             return
         if grants.exists() or AccessGrant.objects.filter(organisation=org).exists():
             raise CommandError("Initial activation is only for an account without grants and an unassigned tenant.")
+        if not _empty_tenant(org):
+            raise CommandError("Existing operational records require a separate reviewed access migration.")
         plan=current_plan(org)
         today=timezone.localdate(timezone=GHANA)
         if plan is None or not plan.effective_on<=today<plan.expires_on:

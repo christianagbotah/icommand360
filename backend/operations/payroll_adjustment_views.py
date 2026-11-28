@@ -7,7 +7,7 @@ from datetime import timedelta
 from decimal import Decimal
 import uuid
 from django.db import transaction
-from django.db.models import F,Q,Exists,OuterRef
+from django.db.models import F,Q,Exists,OuterRef,Sum
 from django.utils import timezone
 from rest_framework.decorators import api_view,permission_classes
 from rest_framework.permissions import IsAuthenticated
@@ -15,13 +15,13 @@ from rest_framework.exceptions import ValidationError
 from .branch_access import management_scopes,corporate_orgs
 from .control_room_reporting_views import GHANA,positive,reply
 from .customer_credit_math import parse_money
+from .payroll_adjustment_math import validate_adjustment
 from .ledger_views import text_field
 from .models import (AttendanceCorrection,ShiftAssignment,PayrollRun,Payslip,
     PayrollAdjustmentProposal,AuditEvent)
 
 HR={"hr","admin","executive"}
 FINANCE={"finance","admin","executive"}
-MAX=Decimal("99999999999.99")
 
 
 def corrections(user,roles=HR|FINANCE):
@@ -103,12 +103,15 @@ def _snapshot(assignment,correction,expected_slip=None):
     return slip,snapshot
 
 
-def _amount_check(direction,amount,net):
-    if amount>MAX or (direction=="no_change" and amount!=0) or (direction!="no_change" and amount<=0):
-        raise ValueError("Enter a valid amount matching the selected direction.")
-    if direction=="decrease" and amount>net or direction=="increase" and net+amount>MAX:
-        raise ValueError("Proposed adjustment is outside the draft payslip range.")
-
+def _amount_check(direction,amount,slip,exclude=None):
+    # _snapshot holds the draft payslip lock before this aggregate. Include
+    # every non-rejected proposal for the payslip, not just this correction.
+    qs=PayrollAdjustmentProposal.objects.filter(payslip=slip).exclude(state="rejected")
+    if exclude is not None:qs=qs.exclude(pk=exclude)
+    totals=qs.aggregate(increases=Sum("amount",filter=Q(direction="increase")),
+        decreases=Sum("amount",filter=Q(direction="decrease")))
+    validate_adjustment(direction,amount,slip.net_pay,
+        totals["increases"] or Decimal("0.00"),totals["decreases"] or Decimal("0.00"))
 
 def _row(item,user,hr_orgs,hr_branches,finance_orgs):
     correction=item.correction
@@ -190,7 +193,7 @@ def adjustment_proposals(request):
             return reply({"detail":"A non-rejected proposal already exists for this duty. Resolve it before proposing another."},409)
         try:
             slip,snapshot=_snapshot(assignment,correction)
-            _amount_check(direction,amount,slip.net_pay)
+            _amount_check(direction,amount,slip)
         except ValueError as exc:return reply({"detail":str(exc)},409)
         item=PayrollAdjustmentProposal.objects.create(correction=correction,payslip=slip,
             organisation_id=assignment.shift.organisation_id,branch_id=assignment.shift.branch_id,
@@ -225,7 +228,7 @@ def decide(request,proposal_id):
             try:
                 slip,snapshot=_snapshot(assignment,correction,item.payslip_id)
                 if snapshot!=item.snapshot:raise ValueError("Source changed; reject and prepare a new proposal.")
-                _amount_check(item.direction,item.amount,slip.net_pay)
+                _amount_check(item.direction,item.amount,slip,exclude=item.pk)
             except ValueError as exc:return reply({"detail":str(exc)},409)
         item.state="rejected" if d["action"]=="reject" else "pending_finance" if hr else "reviewed"
         stage="hr" if hr else "finance"
