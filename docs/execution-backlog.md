@@ -46,8 +46,8 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 
 ## C. Field deployment, patrol and control-room
 
-- [ ] C01 Contracted site post matrix with target guard headcounts, shift requirements and vacancy warning.
-- [ ] C02 Officer availability versus shift roster conflict detector and duty transfer safeguards.
+- [~] C01 Contracted site post matrix with target guard headcounts, shift requirements and vacancy warning.
+- [~] C02 Officer availability versus shift roster conflict detector and duty transfer safeguards.
 - [ ] C03 GPS-free integrity-safe patrol scan audit with revoked codes, attempt throttling and late-round queue.
 - [ ] C04 Patrol exception-to-control-room escalation triage and scoped origin trace.
 - [ ] C05 Responder reassignment capacity, on-duty candidate verification and explicit acceptance receipts.
@@ -142,3 +142,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - B06 release safety: pinned additive migration 0039 in guarded helper, action-specific capture windows, inactive-user fail-closed and distinct frontend scope keys. No live migration. Full persistent encrypted queue and authenticated checkpoint proof remain separate requirements.
 
 - B06 continuation: explicit opt-in AES-GCM/PBKDF2 encrypted browser queue across reload/restart, authenticated opaque account and operating-view binding, 24h absolute expiry, per-ticket expiry, bounded storage, Web Locks compare-before-write against cross-tab overwrite, manual sync/retry and lock/discard. Unsupported browsers remain memory-only; unlock requires online identity verification; checkpoint capture/native background sync still excluded. Full functional/browser tests pending.
+
+- C01/C02 first slice: explicit future-shift staffing target linked to active matching contract and full shift dates, revision guard and audit; scoped staffing planner shows vacancies based on eligible active deployed guards and flags overlapping shifts, employment/role, branch and deployment conflicts. Site default headcount remains planning-only; no automatic reassignment or proof of physical presence. 0040 additive; tests and migration guard pending; per-post sublocations and conflict prevention on roster writes remain outstanding.
