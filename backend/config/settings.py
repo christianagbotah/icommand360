@@ -105,3 +105,6 @@ IC_EVIDENCE_SIGNATURE_MAX_AGE_HOURS = 72
 IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS = (
     os.getenv("IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS", "0") == "1"
 )
+
+# Explicit opt-in only after approved site policy and independent device/key custody review.
+IC_POST_PROOF_ENABLED = os.getenv("IC_POST_PROOF_ENABLED", "0") == "1"

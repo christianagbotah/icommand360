@@ -9,6 +9,7 @@ from . import shift_handover_views, handover_reminder_views, handover_escalation
 from . import attendance_coverage_views
 from . import attendance_report_views
 from . import patrol_views
+from . import post_proof_views
 from . import patrol_exception_views
 from . import control_room_views
 from . import control_room_reporting_views
@@ -87,6 +88,10 @@ urlpatterns = [
     path("patrol/exceptions/", patrol_exception_views.exceptions),
     path("patrol/exceptions/<int:exception_id>/review/", patrol_exception_views.review_exception),
     path("patrol/exceptions/<int:exception_id>/escalate/", patrol_exception_views.escalate_exception),
+    path("patrol/post-verifiers/", post_proof_views.devices),
+    path("patrol/post-verifiers/<int:device_id>/decision/", post_proof_views.device_decision),
+    path("patrol/post-proofs/", post_proof_views.proofs),
+    path("patrol/post-proofs/<uuid:challenge_id>/confirm/", post_proof_views.confirm_proof),
     path("patrol/routes/", patrol_views.routes),
     path("patrol/routes/<int:route_id>/checkpoints/", patrol_views.create_checkpoint),
     path("patrol/routes/<int:route_id>/checkpoints/<int:checkpoint_id>/rotate/", patrol_views.rotate_checkpoint),
