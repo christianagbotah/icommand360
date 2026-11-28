@@ -489,3 +489,5 @@ from .post_proof_models import PostVerifierDevice, PostProofChallenge  # noqa: E
 from .client_release_models import ClientServiceRelease  # noqa: E402
 
 from .location_policy_models import SiteLocationPolicy  # noqa: E402
+
+from .payroll_release_models import PayrollReleaseReview  # noqa: E402

@@ -20,6 +20,7 @@ from . import receivable_reminder_views
 from . import customer_credit_views
 from . import workforce_review_views
 from . import payroll_adjustment_views
+from . import payroll_release_views
 from . import tenant_plan_views
 from . import control_room_alert_views
 from . import control_room_responder_views
@@ -70,6 +71,9 @@ urlpatterns = [
     path("control-room/alerts/<int:alert_id>/acknowledge/", control_room_alert_views.acknowledge_alert),
     path("control-room/my-messages/", control_room_alert_views.my_messages),
     path("control-room/my-messages/<int:message_id>/read/", control_room_alert_views.mark_read),
+    path("payroll/release-reviews/", payroll_release_views.reviews),
+    path("payroll/release-reviews/<int:review_id>/decision/", payroll_release_views.decide),
+    path("payroll/release-reviews/<int:review_id>/summary/", payroll_release_views.readiness_summary),
     path("payroll/adjustment-proposals/", payroll_adjustment_views.adjustment_proposals),
     path("payroll/adjustment-proposals/<int:proposal_id>/decision/", payroll_adjustment_views.decide),
     path("workforce/credentials/", workforce_review_views.credentials),

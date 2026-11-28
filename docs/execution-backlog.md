@@ -64,8 +64,8 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [~] D04 Invoicing revision/credit note chain with payment reconciliation and accounting reversals.
 - [~] D05 Guard training, licensing and credential expiry register with document privacy restrictions.
 - [~] D06 Recruitment, onboarding, leave, disciplinary case management (legal review), transfers and exit handover.
-- [ ] D07 Payroll bank and MoMo payouts only after provider approval, disbursement controls and reconciliation.
-- [ ] D08 Ghana labour and tax statutory reporting policy/UAT, verified by authorized advisor.
+- [~] D07 Payroll bank and MoMo payouts only after provider approval, disbursement controls and reconciliation.
+- [~] D08 Ghana labour and tax statutory reporting policy/UAT, verified by authorized advisor.
 
 ## E. Platform quality, reliability and operations
 
@@ -224,3 +224,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - B04 first slice: default-off independently reviewed per-site location policy, approved center/radius/accuracy/validity and external consent/retention reference; current guard assignment window, live site and grant scope, no-store short-lived policy retrieval. There is intentionally no location submission or assessment endpoint, no officer position retention and no attendance mutation. Additive 0049, local-only browser calculation and UI/tests/pins follow. Independent policy/legal and device acceptance remain open.
 
 - B04 manager policy workspace and one-time officer local preview with explicit consent, fresh authorized policy recheck, 15-second permission timeout, browser accuracy envelope, uncertain classification for stale/poor/boundary data, one-minute result display and no coordinate/result state beyond transient calculation. No POST endpoint, no tracking or attendance impact. Added synthetic API and pure math tests. 0049 pinned 190900a2e3db7eb108b68f095dd64aa933261cd0. Production flag remains off; actual device permission/browser acceptance and independent policy approval still required.
+
+- B04 pure local geofence tests 3/3 and strict helper TypeScript check passed in isolated container (Git blobs 33424b7 and 2243263). D07/D08 first slice: internal HQ finance readiness reviews for recorded approved payroll (bank/MoMo/mixed proposal) or statutory review (approved/paid source), exact cent-balanced aggregate and source-row hash, idempotent submission, independent review and stale source veto, unresolved/unposted adjustments block readiness, external provider/advisor reference and policy version. No recipient details, payout adapter call, payroll status change, automatic tax calculations or statutory filing. Additive 0050; UI/tests/pins follow. Actual provider approval, destination validation, payment execution/reconciliation and advisor-approved Ghana statutory implementation remain outstanding.
