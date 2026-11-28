@@ -43,6 +43,8 @@ jobs:
       - run: DJANGO_TESTING=1 python manage.py check
       - run: DJANGO_TESTING=1 python manage.py test operations.tests
       - run: DJANGO_TESTING=1 python manage.py makemigrations --check --dry-run
+      - name: Rehearse live-baseline additive upgrade on the empty CI PostgreSQL service
+        run: DJANGO_TESTING=1 python manage.py rehearse_runtime_upgrade
   ops:
     runs-on: ubuntu-latest
     steps:

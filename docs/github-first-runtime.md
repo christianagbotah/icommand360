@@ -3,8 +3,7 @@
 ## Ownership and immutable source
 
 Only `christianagbotah/icommand360` (private) builds this application.
-Commit and merge source in GitHub. A **main** commit runs runtime packaging on
-GitHub Actions and retains the exact-SHA bundle for 30 days. A Git tag
+Commit and merge source in GitHub. Main/PR checks verify source; runtime packaging is reserved for reviewed tags or explicit dispatch. A Git tag
 `icommand360-vMAJOR.MINOR.PATCH` triggers the full suite and publishes a
 checksum-verifiable server-only archive and `SHA256SUMS` in GitHub Releases.
 
@@ -212,3 +211,7 @@ The installed weekly timer remains on ordinary `--apply`, which retains its
 **age >29 days** gate and removes no more than one eligible GitHub-recoverable
 release per run. Only the explicit operator `--apply-superseded` mode can
 retire an obsolete frontend-only bundle earlier.
+
+## Integrated candidate migration rehearsal (0032 to 0045)
+
+PR #19 contains multiple additive migrations. The old single-leaf production helpers intentionally reject an integrated tag with later migrations; do not bypass their guards or claim this chain has already been deployed. The new CI-only `rehearse_runtime_upgrade` command runs against the empty disposable PostgreSQL service on 127.0.0.1:55432, verifies all exact migration Git blob pins, creates a synthetic baseline 0032 handover, verifies the ordered full forward suffix, applies it, and checks old-model read/INSERT/UPDATE compatibility. The command refuses any existing tables and any non-CI database. It does not perform a backward schema migration. Before production, require real successful CI, separately approved independent recovery, a staged checksum-verified candidate, an operator-reviewed integrated migration execution helper with the existing locks/backup gates, and production-like rehearsal. The live helper remains unchanged; never use this CI command on the VPS.
