@@ -49,6 +49,8 @@ export default function AttendanceCorrections({mode,organisation,branch}:{
   const [summary,setSummary]=useState<ReviewSummary>(emptySummary);
   const [total,setTotal]=useState(0),[hasMore,setHasMore]=useState(false);
   const newestLoad=useRef(0);
+  const actionLock=useRef(false),mounted=useRef(false);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
   const [error,setError]=useState(""),[notice,setNotice]=useState("");
   const [assignment,setAssignment]=useState<number|null>(null);
@@ -71,7 +73,7 @@ export default function AttendanceCorrections({mode,organisation,branch}:{
   },[review]);
   const reload=useCallback(async()=>{
     const generation=++newestLoad.current;
-    setLoading(true);setError("");setItems([]);
+    setLoading(true);setError("");setItems([]);setDuties([]);
     try{
       const params=new URLSearchParams({
         status:mode==="mine"?"all":filter,limit:String(pageSize),offset:String(offset)
@@ -85,7 +87,10 @@ export default function AttendanceCorrections({mode,organisation,branch}:{
       if(offset>=res.total&&offset>0){setOffset(Math.max(0,offset-pageSize));return}
       setItems(res.results);setSummary(res.summary);setTotal(res.total);setHasMore(res.has_more);
       if(mode==="mine"){
-        const roster=await fetchJson<{results:Duty[]}|Duty[]>("/api/v1/my-shifts/");
+        const rosterParams=new URLSearchParams();
+        if(organisation)rosterParams.set("organisation",String(organisation));
+        if(branch!==null)rosterParams.set("branch",String(branch));
+        const roster=await fetchJson<{results:Duty[]}|Duty[]>("/api/v1/my-shifts/?"+rosterParams);
         if(generation!==newestLoad.current)return;
         setDuties(Array.isArray(roster)?roster:roster.results);
       }
@@ -101,40 +106,41 @@ export default function AttendanceCorrections({mode,organisation,branch}:{
 
   async function sendRequest(e:React.FormEvent){
     e.preventDefault();
-    if(assignment===null||busy||reason.trim().length<10)return;
-    if(!(await confirm({title:"Submit attendance correction",
-      description:"The original record remains unchanged until an independent supervisor reviews this claim. This does not prove your physical location or adjust payroll.",
-      confirmLabel:"Request review",tone:"caution"})))return;
-    setBusy(true);setError("");setNotice("");
+    if(assignment===null||actionLock.current||loading||reason.trim().length<10||!duties.some(d=>d.id===assignment))return;
+    const generation=newestLoad.current;
+    const payload={assignment_id:assignment,reason:reason.trim(),attendance,
+      check_in:attendance==="absent"?null:toISO(checkIn),
+      check_out:attendance==="absent"?null:toISO(checkOut)};
+    actionLock.current=true;setBusy(true);setError("");setNotice("");
     try{
-      await fetchJson("/api/v1/attendance/corrections/",{method:"POST",body:JSON.stringify({
-        assignment_id:assignment,reason:reason.trim(),attendance,
-        check_in:attendance==="absent"?null:toISO(checkIn),
-        check_out:attendance==="absent"?null:toISO(checkOut),
-      })});
+      if(!(await confirm({title:"Submit attendance correction",
+        description:"The original record remains unchanged until an independent supervisor reviews this claim. This does not prove your physical location or adjust payroll.",
+        confirmLabel:"Request review",tone:"caution"}))||!mounted.current||generation!==newestLoad.current)return;
+      await fetchJson("/api/v1/attendance/corrections/",{method:"POST",body:JSON.stringify(payload)});
+      if(!mounted.current||generation!==newestLoad.current)return;
       setAssignment(null);setReason("");setCheckIn("");setCheckOut("");
       setNotice("Request sent. Original attendance unchanged until independent review.");
       await reload();
-    }catch(e){setError(e instanceof Error?e.message:"Could not submit request.");}
-    finally{setBusy(false)}
+    }catch(e){if(mounted.current&&generation===newestLoad.current)setError(e instanceof Error?e.message:"Could not submit request.");}
+    finally{actionLock.current=false;if(mounted.current)setBusy(false)}
   }
   async function sendDecision(e:React.FormEvent){
     e.preventDefault();
-    if(!review||busy||evidenceBusy||note.trim().length<10)return;
-    const generation=evidenceVersion.current;
-    if(!(await confirm({title:review.action==="approve"?"Approve correction":"Reject correction",
-      description:"Record a supervisor decision. Approval updates the duty record with a before/after audit entry; no physical presence verification or payroll adjustment is implied.",
-      confirmLabel:"Record decision",tone:"caution"})))return;
-    if(generation!==evidenceVersion.current)return;
-    setBusy(true);setError("");setNotice("");
+    if(!review||actionLock.current||loading||evidenceBusy||note.trim().length<10)return;
+    const generation=evidenceVersion.current,loadGeneration=newestLoad.current;
+    const id=review.id,payload={action:review.action,note:note.trim(),evidence_event_ids:[...selectedEvidence]};
+    actionLock.current=true;setBusy(true);setError("");setNotice("");
     try{
-      await fetchJson("/api/v1/attendance/corrections/"+review.id+"/decision/",{
-        method:"POST",body:JSON.stringify({action:review.action,note:note.trim(),evidence_event_ids:selectedEvidence})});
+      if(!(await confirm({title:review.action==="approve"?"Approve correction":"Reject correction",
+        description:"Record a supervisor decision. Approval updates the duty record with a before/after audit entry; no physical presence verification or payroll adjustment is implied.",
+        confirmLabel:"Record decision",tone:"caution"}))||!mounted.current||generation!==evidenceVersion.current||loadGeneration!==newestLoad.current)return;
+      await fetchJson("/api/v1/attendance/corrections/"+id+"/decision/",{method:"POST",body:JSON.stringify(payload)});
+      if(!mounted.current||loadGeneration!==newestLoad.current)return;
       setReview(null);setNote("");
       setNotice("Reviewer decision saved. Payroll must be reconciled independently.");
       await reload();
-    }catch(e){setError(e instanceof Error?e.message:"Could not save reviewer decision.");}
-    finally{setBusy(false)}
+    }catch(e){if(mounted.current&&loadGeneration===newestLoad.current)setError(e instanceof Error?e.message:"Could not save reviewer decision.");}
+    finally{actionLock.current=false;if(mounted.current)setBusy(false)}
   }
   const pending=new Set(items.filter(item=>item.status==="pending").map(item=>item.assignment_id));
   return <section className="attendance-corrections" aria-label="Attendance corrections">

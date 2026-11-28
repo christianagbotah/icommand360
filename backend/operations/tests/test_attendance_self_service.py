@@ -208,3 +208,14 @@ class OwnDutyAttendanceTests(TestCase):
             self.assertEqual(self.action("check-in").status_code,409)
         self.record.refresh_from_db()
         self.assertIsNone(self.record.check_in)
+
+    def test_own_duties_apply_selected_scope_without_expanding_access(self):
+        sibling=Branch.objects.create(organisation=self.org,code="OTHER",name="Synthetic sibling")
+        for query,count in (({"organisation":self.org.pk,"branch":self.branch.pk},1),
+                            ({"organisation":self.org.pk,"branch":sibling.pk},0),
+                            ({"organisation":self.org.pk+99999},0)):
+            response=self.api.get("/api/v1/my-shifts/",query)
+            self.assertEqual(response.status_code,200,response.data)
+            self.assertEqual(len(response.data),count)
+        for bad in ("0","-1","1.1","９","9223372036854775808"):
+            self.assertEqual(self.api.get("/api/v1/my-shifts/",{"branch":bad}).status_code,400)

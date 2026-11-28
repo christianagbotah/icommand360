@@ -441,8 +441,15 @@ def me(request):
 @api_view(["GET"])
 def my_shifts(request):
     from .duty_access import current_guard_assignments
-    qs = current_guard_assignments(request.user).select_related(
-        "shift", "shift__site", "employee").order_by("-shift__starts_at", "-pk")[:80]
+    qs = current_guard_assignments(request.user)
+    # Scope is optional for legacy callers, but always intersects live grants.
+    for field in ("organisation","branch"):
+        value=request.query_params.get(field)
+        if value is not None:
+            if not value.isascii() or not value.isdecimal() or len(value)>19 or not 1<=int(value)<2**63:
+                raise ValidationError({field:"Choose a valid positive identifier."})
+            qs=qs.filter(**{"shift__"+field+"_id":int(value)})
+    qs=qs.select_related("shift","shift__site","employee").order_by("-shift__starts_at","-pk")[:80]
     response = Response(serializers.ShiftAssignmentSerializer(qs, many=True).data)
     response["Cache-Control"] = "private, no-store"
     return response

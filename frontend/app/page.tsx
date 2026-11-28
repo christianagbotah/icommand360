@@ -225,7 +225,7 @@ function availableDutyAction(record:Item):"check-in"|"check-out"|null {
   if(record.check_out)return null;
   if(record.check_in)return now<=end+12*60*60*1000?"check-out":null;
   if(String(record.attendance)==="absent")return null;
-  return now>=start-60*60*1000&&now<=end?"check-in":null;
+  return now>=start-60*60*1000&&now<end?"check-in":null;
 }
 function Brand({small=false}:{small?:boolean}) {
   return <div className="brand"><div className="brand-symbol"><ShieldHalf size={small?21:26} strokeWidth={1.8}/></div>
@@ -443,7 +443,8 @@ export default function Home() {
         setOverview(response);setItems([]);setTotal(0);
       }else{
         const own=section.startsWith("my-");
-        const result=await api<{results:Item[];count:number}|Item[]>(own?`/${section}/`:`/${section}/?organisation=${orgId}&page=${page}${branchId&&!["branches","regions"].includes(section)?"&branch="+branchId:""}`);
+        const dutyQuery=new URLSearchParams();if(orgId)dutyQuery.set("organisation",String(orgId));if(branchId!==null)dutyQuery.set("branch",String(branchId));
+        const result=await api<{results:Item[];count:number}|Item[]>(own?`/${section}/${section==="my-shifts"?"?"+dutyQuery.toString():""}`:`/${section}/?organisation=${orgId}&page=${page}${branchId&&!["branches","regions"].includes(section)?"&branch="+branchId:""}`);
         if(!current())return;
         setItems(Array.isArray(result)?result:result.results);setTotal(Array.isArray(result)?result.length:result.count);setOverview(null);
       }
