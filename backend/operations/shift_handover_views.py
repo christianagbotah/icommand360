@@ -19,6 +19,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .branch_access import management_scopes
+from .duty_access import can_attest
 from .models import (
     AccessGrant, AuditEvent, Branch, Employee, Incident, ShiftAssignment, ShiftHandover,
     ShiftHandoverFollowupPolicy,
@@ -125,20 +126,7 @@ def _manager_scopes(user):
 
 
 def _guard_grant(user, assignment):
-    shift = assignment.shift
-    if not user.is_active or not assignment.employee.user_id == user.pk:
-        return False
-    if assignment.employee.status != Employee.Status.ACTIVE:
-        return False
-    if (not shift.branch_id or shift.branch.status != "active"
-            or shift.site.status != "active"
-            or assignment.employee.organisation_id != shift.organisation_id
-            or assignment.employee.branch_id != shift.branch_id):
-        return False
-    return AccessGrant.objects.filter(
-        user=user, organisation_id=shift.organisation_id, branch_id=shift.branch_id,
-        role="guard", region__isnull=True, site__isnull=True, client__isnull=True,
-    ).exists()
+    return bool(assignment.shift.branch_id) and can_attest(user, assignment)
 
 
 def _valid_pair(outgoing, incoming):
@@ -237,10 +225,12 @@ def _visible(user):
         current_record = Q(pk__in=[])
         for branch_id, organisation_id in current_guard_grants:
             current_record |= Q(branch_id=branch_id, organisation_id=organisation_id)
-        current_record &= Q(branch__status="active", site__status="active")
+        current_record &= Q(branch__status="active", site__status="active",
+                            branch__organisation_id=F("organisation_id"),
+                            site__organisation_id=F("organisation_id"), site__branch_id=F("branch_id"))
         outgoing_guard = Q(
             initiated_by=user, outgoing__employee__user=user,
-            outgoing__employee__status=Employee.Status.ACTIVE,
+            outgoing__employee__status=Employee.Status.ACTIVE, outgoing__employee__role="guard",
             outgoing__employee__branch_id=F("branch_id"),
             outgoing__employee__organisation_id=F("organisation_id"),
             outgoing__shift__site_id=F("site_id"),
@@ -249,7 +239,7 @@ def _visible(user):
         )
         incoming_guard = Q(
             incoming__employee__user=user,
-            incoming__employee__status=Employee.Status.ACTIVE,
+            incoming__employee__status=Employee.Status.ACTIVE, incoming__employee__role="guard",
             incoming__employee__branch_id=F("branch_id"),
             incoming__employee__organisation_id=F("organisation_id"),
             incoming__shift__site_id=F("site_id"),

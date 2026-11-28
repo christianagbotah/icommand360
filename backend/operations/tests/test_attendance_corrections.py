@@ -292,3 +292,25 @@ class AttendanceCorrectionTests(TestCase):
         self.manager.is_active=False
         self.manager.save(update_fields=["is_active"])
         self.assertEqual(self.decide(item).status_code, 403)
+
+    def test_revoked_guard_cannot_read_historical_correction_or_approve_stale_claim(self):
+        self.assertEqual(self.request().status_code, 201)
+        item = AttendanceCorrection.objects.get()
+        AccessGrant.objects.filter(user=self.guard, role="guard").delete()
+        self.assertEqual(self.api.get("/api/v1/attendance/corrections/?status=all").data["total"], 0)
+        self.api.force_authenticate(user=self.manager)
+        self.assertEqual(self.api.get("/api/v1/attendance/corrections/?status=all").data["total"], 1)
+        self.assertEqual(self.decide(item).status_code, 409)
+        self.assertEqual(self.decide(item, action="reject").status_code, 200)
+        self.assignment.refresh_from_db()
+        self.assertEqual(self.assignment.attendance, "scheduled")
+
+    def test_reassigned_employee_cannot_read_previous_users_claim(self):
+        self.assertEqual(self.request().status_code, 201)
+        item = AttendanceCorrection.objects.get()
+        self.officer.user = None
+        self.officer.save(update_fields=["user"])
+        self.assertEqual(self.api.get("/api/v1/attendance/corrections/?status=all").data["total"], 0)
+        self.api.force_authenticate(user=self.manager)
+        self.assertEqual(self.decide(item).status_code, 409)
+        self.assertEqual(self.decide(item, action="reject").status_code, 200)

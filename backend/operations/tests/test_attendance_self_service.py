@@ -100,3 +100,19 @@ class OwnDutyAttendanceTests(TestCase):
 
     def test_unsupported_action_fails(self):
         self.assertEqual(self.action("delete").status_code, 404)
+
+    def test_roster_and_attestation_require_live_guard_role_and_exact_branch(self):
+        self.assertEqual(len(self.api.get("/api/v1/my-shifts/").data), 1)
+        self.grant.delete()
+        AccessGrant.objects.create(user=self.user, organisation=self.org, branch=self.branch, role="hr")
+        self.assertEqual(self.api.get("/api/v1/my-shifts/").data, [])
+        self.assertEqual(self.action("check-in").status_code, 403)
+        AccessGrant.objects.create(user=self.user, organisation=self.org, role="guard")
+        self.assertEqual(self.api.get("/api/v1/my-shifts/").data, [])
+        self.assertEqual(self.action("check-in").status_code, 403)
+
+    def test_inactive_branch_hides_roster_and_blocks_attestation(self):
+        self.branch.status = "inactive"
+        self.branch.save(update_fields=["status"])
+        self.assertEqual(self.api.get("/api/v1/my-shifts/").data, [])
+        self.assertEqual(self.action("check-in").status_code, 403)

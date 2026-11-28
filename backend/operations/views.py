@@ -345,12 +345,12 @@ def me(request):
 
 @api_view(["GET"])
 def my_shifts(request):
-    employee = models.Employee.objects.filter(user=request.user).first()
-    qs = models.ShiftAssignment.objects.none()
-    if employee:
-        qs = models.ShiftAssignment.objects.filter(employee=employee).select_related(
-            "shift", "shift__site", "employee").order_by("-shift__starts_at")[:80]
-    return Response(serializers.ShiftAssignmentSerializer(qs, many=True).data)
+    from .duty_access import current_guard_assignments
+    qs = current_guard_assignments(request.user).select_related(
+        "shift", "shift__site", "employee").order_by("-shift__starts_at", "-pk")[:80]
+    response = Response(serializers.ShiftAssignmentSerializer(qs, many=True).data)
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 @api_view(["GET"])

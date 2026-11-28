@@ -5,14 +5,14 @@ This is a timestamped self-attestation only, NOT location, post, or biometric ve
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Q
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .models import AccessGrant, AuditEvent, Employee, ShiftAssignment
+from .models import AuditEvent, ShiftAssignment
 from .serializers import ShiftAssignmentSerializer
+from .duty_access import can_attest
 
 
 @api_view(["POST"])
@@ -29,20 +29,8 @@ def self_service_attendance(request, assignment_id, action):
         if not record:
             return Response({"detail": "Assigned duty not found."}, status=404)
 
-        employee = record.employee
         shift = record.shift
-        if employee.status != Employee.Status.ACTIVE or shift.site.status != "active":
-            return Response({"detail": "This duty or employee is not active."}, status=403)
-        if (employee.organisation_id != shift.organisation_id or
-                (shift.branch_id and employee.branch_id != shift.branch_id)):
-            return Response({"detail": "Assignment scope is invalid."}, status=403)
-
-        # Grant must still authorize this company and branch, including corporate employees.
-        grant_filter = (Q(branch_id=shift.branch_id) if shift.branch_id else Q(branch__isnull=True))
-        if not AccessGrant.objects.filter(
-            user=request.user, organisation_id=shift.organisation_id,
-            region__isnull=True, client__isnull=True, site__isnull=True
-        ).filter(Q(branch__isnull=True) | grant_filter).exists():
+        if not can_attest(request.user, record):
             return Response({"detail": "Duty access is no longer authorized."}, status=403)
 
         now = timezone.now()
