@@ -98,7 +98,7 @@ function ScopedShiftHandovers({organisation,branch}:{organisation:number|null;br
       accountRef.current=candidates.draft_account;setAccount(candidates.draft_account);
       setRows(response.results);setTotal(response.total);setCounts(response.summary);
       setHasMore(response.has_more);setCanExport(response.can_export);setDuties(candidates.results);
-    }catch(e){if(token===generation.current)setError(e instanceof Error?e.message:"Unable to load handovers.");
+    }catch(e){if(token===generation.current){setError(e instanceof Error?e.message:"Unable to load handovers.");setRows([]);setDuties([]);setCanExport(false);setTotal(0);setHasMore(false);setCounts({all:0,pending_receiver:0,pending_supervisor:0,overdue_all:0,overdue_receiver:0,overdue_supervisor:0,approved:0,rejected:0});}
     }finally{if(token===generation.current)setLoading(false);}
   },[organisation,branch,filter,offset]);
   useEffect(()=>{void reload();return()=>{generation.current+=1;}},[reload]);
@@ -130,15 +130,15 @@ function ScopedShiftHandovers({organisation,branch}:{organisation:number|null;br
     e.preventDefault();
     if(busy||submitLock.current||!online||!account||outgoing===null||incoming===null||summary.trim().length<12)return;
     submitLock.current=true;
+    setBusy(true);setError("");setNotice("");
+    try{
     if(!(await confirm({
       title:"Record officer shift handover",tone:"caution",confirmLabel:"Submit for receipt",
       description:"The recorded briefing, equipment declaration and open incident snapshot will await the incoming officer and independent supervisor. No proof of physical presence, inventory transfer, payroll update or incident closure is implied.",
-    }))){submitLock.current=false;return;}
-    setBusy(true);setError("");setNotice("");
-    try{
+    })))return;
       const scope=new URLSearchParams();if(organisation)scope.set("organisation",String(organisation));if(branch)scope.set("branch",String(branch));
       const fresh=await fetchJson<{results:Duty[];draft_account:string}>("/api/v1/shift-handovers/candidates/?"+scope);
-      if(fresh.draft_account!==account){setAccount(null);setOutgoing(null);setIncoming(null);setSummary("");setIncidentNotes("");setEquipment([]);setSubmissionId(null);throw new Error("Account changed. Reopen this workspace before submitting.");}
+      if(fresh.draft_account!==account||accountRef.current!==account){accountRef.current=null;setAccount(null);setOutgoing(null);setIncoming(null);setSummary("");setIncidentNotes("");setEquipment([]);setSubmissionId(null);throw new Error("Account changed. Reopen this workspace before submitting.");}
       if(!submissionId&&!fresh.results.some(x=>x.id===outgoing&&x.incoming.some(y=>y.id===incoming)))throw new Error("Duty pairing is no longer eligible. Refresh and select a current duty.");
       const key=submissionId??crypto.randomUUID();setSubmissionId(key);
       await persist.current?.({...draft,submissionId:key});

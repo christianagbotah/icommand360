@@ -228,6 +228,7 @@ with sync_playwright() as p:
         assert get(sibling, f"shift-handovers/{h.pk}/escalations/").status == 404
 
         # A future policy must not rewrite the existing deadline.
+        h.refresh_from_db()
         current_due = h.receiver_followup_due_at
         policy = {"organisation": site.organisation_id, "branch": site.branch_id,
                   "receiver_minutes": 45, "supervisor_minutes": 180,
