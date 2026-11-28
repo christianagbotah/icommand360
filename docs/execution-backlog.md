@@ -62,8 +62,8 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [~] D02 SLA obligations linked to active security contracts, correct branch, effective dates and audit.
 - [~] D03 Scheduled contract invoice and receivable reminders with safe idempotency and human approvals.
 - [ ] D04 Invoicing revision/credit note chain with payment reconciliation and accounting reversals.
-- [ ] D05 Guard training, licensing and credential expiry register with document privacy restrictions.
-- [ ] D06 Recruitment, onboarding, leave, disciplinary case management (legal review), transfers and exit handover.
+- [~] D05 Guard training, licensing and credential expiry register with document privacy restrictions.
+- [~] D06 Recruitment, onboarding, leave, disciplinary case management (legal review), transfers and exit handover.
 - [ ] D07 Payroll bank and MoMo payouts only after provider approval, disbursement controls and reconciliation.
 - [ ] D08 Ghana labour and tax statutory reporting policy/UAT, verified by authorized advisor.
 
@@ -162,3 +162,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - C09 first slice: four synthetic decision exercises in isolated client-only UI (patrol exception, declined assignment, equipment disagreement, client privacy), instant feedback and score, no live API, incident, timer, dispatch or customer data. 0041 pinned in migration guard with contract future-date, sibling-scope, overlap and deadline snapshot regression. Full browser and workflow acceptance pending.
 
 - D03 first slice: scoped internal overdue/upcoming receivables and contract renewal queue with exact decimal recorded payment balance, currency-aware display, stale balance/due-date check, idempotent human review and audit. No invoice issuance, schedule engine, accounting posting, bank reconciliation or customer reminder delivery. Regression source committed; CI required.
+
+- D05/D06 first slice: HR-only credential metadata, expiry/renewal watch and independent acknowledgment, and future leave planning with overlap veto and independent review. No uploaded IDs/licence scans, medical details, statutory entitlement certification, payroll or automatic roster change. 0042 additive. Recruitment/onboarding/exit, employee self-service, legally reviewed discipline and authoritative leave ledger remain open. Tests/guard follow.
