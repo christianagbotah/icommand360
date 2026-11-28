@@ -20,6 +20,7 @@ case "$TARGET" in
  0043_scan_checkpoint) PREVIOUS=0042_workforce_review; PINNED_BLOB=828d0c4491c9d3654193f8e6ac953166e652ebe9 ;;
  0044_customer_credit_proposal) PREVIOUS=0043_scan_checkpoint; PINNED_BLOB=9e95779d4821c2a32465ca9dc3c689457868b64a ;;
  0045_payroll_adjustment_proposal) PREVIOUS=0044_customer_credit_proposal; PINNED_BLOB=7fab49bdd2bebecbe0e87a75c7dd21405e8c7c31 ;;
+ 0046_tenant_plan_proposal) PREVIOUS=0045_payroll_adjustment_proposal; PINNED_BLOB=c668998518e492b0f166d61e062fb33e5a9c8534 ;;
  *) echo "Unsupported reviewed migration target" >&2; exit 2 ;;
 esac
 [[ "$CMD" = --check || "$CMD" = --apply ]] || {
@@ -98,6 +99,7 @@ expected={
  "0043_scan_checkpoint": [("CreateModel","ScanCheckpoint")],
  "0044_customer_credit_proposal": [("CreateModel","CustomerCreditProposal")],
  "0045_payroll_adjustment_proposal": [("CreateModel","PayrollAdjustmentProposal")],
+ "0046_tenant_plan_proposal": [("CreateModel","TenantPlanProposal")],
 }
 actual=[]
 for op in operations:

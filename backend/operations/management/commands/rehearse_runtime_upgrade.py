@@ -56,6 +56,10 @@ class Command(BaseCommand):
         assignment1=model("ShiftAssignment").objects.create(shift=shift1,employee=outgoing)
         assignment2=model("ShiftAssignment").objects.create(shift=shift2,employee=incoming)
         common=dict(organisation=org,branch=branch,site=site,outgoing=assignment1,incoming=assignment2,initiated_by=actor)
+        retry_shift1=model("Shift").objects.create(organisation=org,branch=branch,site=site,starts_at=shift1.starts_at-timedelta(days=1),ends_at=shift1.ends_at-timedelta(days=1))
+        retry_shift2=model("Shift").objects.create(organisation=org,branch=branch,site=site,starts_at=shift2.starts_at-timedelta(days=1),ends_at=shift2.ends_at-timedelta(days=1))
+        retry_out=model("ShiftAssignment").objects.create(shift=retry_shift1,employee=outgoing)
+        retry_in=model("ShiftAssignment").objects.create(shift=retry_shift2,employee=incoming)
         old=model("ShiftHandover")
         original=old.objects.create(**common,outgoing_summary="Synthetic legacy approved handover.",
             status="approved",receiver=receiver,reviewed_by=manager,received_at=now,reviewed_at=now)
@@ -76,7 +80,7 @@ class Command(BaseCommand):
             raise CommandError("Existing handover content changed.")
         # Old model has no newly added fields. This is a real old-schema INSERT
         # against the upgraded PostgreSQL schema, not a backward migration.
-        legacy=old.objects.create(**common,outgoing_summary="Synthetic previous-runtime write after upgrade.")
+        legacy=old.objects.create(**{**common,"outgoing":retry_out,"incoming":retry_in},outgoing_summary="Synthetic previous-runtime write after upgrade.")
         row=new.objects.get(pk=legacy.pk)
         if row.followup_policy_source!="legacy_default" or row.client_submission_id is not None:
             raise CommandError("Previous-runtime INSERT compatibility failed.")

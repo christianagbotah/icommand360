@@ -42,7 +42,7 @@ class Command(BaseCommand):
         target,operator,reviewer=(users[name] for name in names)
         if any(not u.is_active or not u.is_superuser for u in (operator,reviewer)):
             raise CommandError("Two active platform authorizers required.")
-        if not target.is_active or target.is_staff or target.is_superuser or target.username.startswith("demo.") or not target.has_usable_password():
+        if not target.is_active or target.is_staff or target.is_superuser or target.username.startswith("demo.") or not target.password or not target.has_usable_password():
             raise CommandError("Verified active non-platform account required.")
         if Employee.objects.filter(user=target).exists():
             raise CommandError("An employee account cannot be reused as initial tenant administrator.")
