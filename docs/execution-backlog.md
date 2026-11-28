@@ -61,7 +61,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [ ] D01 Client service portal with contractual limited evidence/incident views and explicit consent.
 - [~] D02 SLA obligations linked to active security contracts, correct branch, effective dates and audit.
 - [~] D03 Scheduled contract invoice and receivable reminders with safe idempotency and human approvals.
-- [ ] D04 Invoicing revision/credit note chain with payment reconciliation and accounting reversals.
+- [~] D04 Invoicing revision/credit note chain with payment reconciliation and accounting reversals.
 - [~] D05 Guard training, licensing and credential expiry register with document privacy restrictions.
 - [~] D06 Recruitment, onboarding, leave, disciplinary case management (legal review), transfers and exit handover.
 - [ ] D07 Payroll bank and MoMo payouts only after provider approval, disbursement controls and reconciliation.
@@ -185,3 +185,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - E04/A09: bounded durable handover-reminder scanner (0043 ScanCheckpoint) serializes workers, freezes cycle ceiling/cutoff, commits reminders and cursor in one transaction, resumes after interruption and handles SIGINT/SIGTERM between batches; timer source uses limits and logs counts only. Original full scan retained for compatibility tests. Invalid patrol scan arguments now fail nonzero. Regression source for resume, cycle completion and replay; pinned migration guard follows. No timer activation. Broader job framework, cancellation of other scanners and live recovery evidence remain open.
 
 - E04 migration guard: 0043 ScanCheckpoint pinned to exact Git blob 828d0c4491c9d3654193f8e6ac953166e652ebe9 and only CreateModel allowed. Existing live migration helpers remain inactive; full CI and staged rollback required.
+
+- D04 first slice: linked customer credit proposal with exact invoice/payment snapshot, subtotal/tax/unpaid capacity, independent HQ finance review, idempotent submission and concurrent invoice lock. No credit document issuance, accounting reversal, bank reconciliation, refund or balance mutation. Those require verified original AR journal link, posting period, tax/account mapping and independent approval. Additive 0044; UI/tests/guard follow.

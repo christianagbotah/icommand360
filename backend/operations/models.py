@@ -477,3 +477,5 @@ from .staffing_models import ShiftStaffingTarget  # noqa: E402
 from .contract_response_models import ContractResponseTarget  # noqa: E402
 
 from .workforce_review_models import StaffCredential, StaffLeaveReview  # noqa: E402
+
+from .customer_credit_models import CustomerCreditProposal  # noqa: E402
