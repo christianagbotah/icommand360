@@ -94,10 +94,21 @@ def run(*args):
 
 
 def verify_units(root):
-    for unit,directory in zip(SERVICES,('backend','frontend')):
+    # Pin the existing reviewed service entrypoints as well as their cwd.
+    # A healthy HTTP response alone cannot prove a unit started the candidate
+    # if its ExecStart still targets an old release.
+    commands=(
+        ('/usr/bin/python3.11','/usr/bin/python3.11 -m gunicorn config.wsgi:application --bind 127.0.0.1:8184 --workers 2 --timeout 60 --access-logfile -'),
+        ('/usr/bin/node','/usr/bin/node '+str(root/'current'/'frontend'/'server.js')),
+    )
+    for unit,directory,(executable,argv) in zip(SERVICES,('backend','frontend'),commands):
         actual=run('systemctl','show',unit,'-p','WorkingDirectory','--value')
         if actual!=str(root/'current'/directory):
             raise ActivationError('Both services must already use the canonical runtime/current path.')
+        actual=run('systemctl','show',unit,'-p','ExecStart','--value')
+        prefix='{ path='+executable+' ; argv[]='+argv+' ; ignore_errors=no ; '
+        if not actual.startswith(prefix) or actual.count('{ path=')!=1 or not actual.endswith(' }'):
+            raise ActivationError('Service entrypoint does not match the reviewed runtime: '+unit)
 
 
 def restart():

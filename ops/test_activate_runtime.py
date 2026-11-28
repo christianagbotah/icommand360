@@ -89,6 +89,37 @@ class RuntimeActivationTests(unittest.TestCase):
                 with self.assertRaisesRegex(a.ActivationError,'missing or busy'):
                     a.verify_locks([(fd,path)])
 
+    def test_units_require_reviewed_entrypoints_and_working_directories(self):
+        api='/usr/bin/python3.11'
+        node='/usr/bin/node'
+        api_argv=api+' -m gunicorn config.wsgi:application --bind 127.0.0.1:8184 --workers 2 --timeout 60 --access-logfile -'
+        web_argv=node+' '+str(self.root/'current'/'frontend'/'server.js')
+        def entry(executable,argv):
+            return '{ path='+executable+' ; argv[]='+argv+' ; ignore_errors=no ; status=0/0 }'
+        responses={
+            (a.SERVICES[0],'WorkingDirectory'):str(self.root/'current'/'backend'),
+            (a.SERVICES[1],'WorkingDirectory'):str(self.root/'current'/'frontend'),
+            (a.SERVICES[0],'ExecStart'):entry(api,api_argv),
+            (a.SERVICES[1],'ExecStart'):entry(node,web_argv),
+        }
+        def run(*args):return responses[(args[2],args[4])]
+        with patch.object(a,'run',side_effect=run):
+            a.verify_units(self.root)
+            key=(a.SERVICES[1],'ExecStart')
+            for invalid in (
+                entry(node,node+' '+str(self.root/'releases'/OLD/'frontend'/'server.js')),
+                entry('/bin/sh','/bin/sh -c '+web_argv),
+                entry(node,web_argv).replace('ignore_errors=no','ignore_errors=yes'),
+                entry(node,web_argv)+' '+entry(node,web_argv),
+            ):
+                responses[key]=invalid
+                with self.assertRaisesRegex(a.ActivationError,'entrypoint'):
+                    a.verify_units(self.root)
+            responses[key]=entry(node,web_argv)
+            responses[(a.SERVICES[0],'WorkingDirectory')]=str(self.root/'releases'/OLD/'backend')
+            with self.assertRaisesRegex(a.ActivationError,'canonical'):
+                a.verify_units(self.root)
+
     def test_unhealthy_baseline_and_same_candidate_are_refused(self):
         with self.assertRaisesRegex(a.ActivationError,'Former release is not healthy'):
             a.activate(self.root,NEW,self.restart,lambda:False)
