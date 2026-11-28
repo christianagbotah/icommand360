@@ -2,13 +2,13 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase,override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from operations.models import (
     AccessGrant, AuditEvent, Branch, Client, Employee, Organisation,
-    Region, Shift, ShiftAssignment, Site,
+    Region, Shift, ShiftAssignment, Site, SiteLocationPolicy,
 )
 
 
@@ -159,3 +159,46 @@ class OwnDutyAttendanceTests(TestCase):
         self.assertEqual(self.api.post(path,data,format="json").status_code,200)
         self.record.refresh_from_db()
         self.assertEqual(self.record.check_in,recorded)
+
+    @override_settings(IC_LOCAL_LOCATION_PREVIEW_ENABLED=True)
+    def test_local_location_policy_separate_approval_and_live_duty_scope(self):
+        today=timezone.localdate()
+        User=get_user_model()
+        operator=User.objects.create_user("synthetic-location-operator")
+        reviewer=User.objects.create_user("synthetic-location-reviewer")
+        AccessGrant.objects.create(user=operator,organisation=self.org,branch=self.branch,role="operations")
+        AccessGrant.objects.create(user=reviewer,organisation=self.org,role="executive")
+        root="/api/v1/location-policies/"
+        duty=f"{root}duty/{self.record.pk}/"
+        body={"site":self.site.pk,"latitude":"0.000000","longitude":"0.000000","radius_m":100,
+            "max_accuracy_m":30,"effective_on":today.isoformat(),
+            "expires_on":(today+timedelta(days=10)).isoformat(),"approval_reference":"SYNTHETIC-POLICY-001"}
+        self.assertFalse(self.api.get(duty).data["enabled"])
+        self.api.force_authenticate(user=operator)
+        self.assertEqual(self.api.post(root,{**body,"latitude":"91"},format="json").status_code,400)
+        self.assertEqual(self.api.post(root,{**body,"device_location":"forbidden"},format="json").status_code,400)
+        proposed=self.api.post(root,body,format="json")
+        self.assertEqual(proposed.status_code,201,proposed.data)
+        pk=proposed.data["id"];decision=f"{root}{pk}/decision/"
+        review={"action":"approve","note":"Synthetic independent zero retention policy review."}
+        self.assertEqual(self.api.post(decision,review,format="json").status_code,403)
+        self.api.force_authenticate(user=reviewer)
+        self.assertEqual(self.api.post(decision,review,format="json").status_code,200)
+        self.api.force_authenticate(user=self.user)
+        before=AuditEvent.objects.count()
+        result=self.api.get(duty)
+        self.assertEqual(result.status_code,200,result.data)
+        self.assertTrue(result.data["enabled"])
+        self.assertEqual(result.data["policy"]["radius_m"],100)
+        self.assertEqual(self.api.post(duty,{"latitude":0,"longitude":0},format="json").status_code,405)
+        self.assertEqual(AuditEvent.objects.count(),before)
+        self.record.refresh_from_db();self.assertIsNone(self.record.check_in)
+        self.api.force_authenticate(user=self.other)
+        self.assertEqual(self.api.get(duty).status_code,404)
+        self.api.force_authenticate(user=self.user)
+        self.grant.delete()
+        self.assertEqual(self.api.get(duty).status_code,404)
+
+    @override_settings(IC_LOCAL_LOCATION_PREVIEW_ENABLED=False)
+    def test_local_location_preview_disabled_by_default(self):
+        self.assertFalse(self.api.get(f"/api/v1/location-policies/duty/{self.record.pk}/").data["enabled"])

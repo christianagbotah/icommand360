@@ -8,6 +8,7 @@ import InspectionDialog, { type Inspection } from "../components/InspectionDialo
 import AppearanceStudio from "../components/AppearanceStudio";
 import TenantPlans from "../components/TenantPlans";
 import ClientServicePortal from "../components/ClientServicePortal";
+import LocationPolicyStudio from "../components/LocationPolicyStudio";
 import BranchNetwork, { type BranchSummary } from "../components/BranchNetwork";
 import BranchWorkflows from "../components/BranchWorkflows";
 import BranchFinance from "../components/BranchFinance";
@@ -766,6 +767,7 @@ export default function Home() {
           <span className="result-count">{total.toLocaleString()} record{total===1?"":"s"}</span>
         </div>
         {error&&<div className="inline-error"><AlertCircle size={17}/>{error}</div>}
+        {section==="sites"&&orgId&&canEdit&&<LocationPolicyStudio orgId={orgId} branchId={branchId}/>}
         {section==="employees"&&orgId&&canEdit&&<WorkforceReviews key={"workforce:"+orgId+":"+String(branchId)} orgId={orgId} branchId={branchId}/>}
         {section==="payroll-runs"&&orgId&&<PayrollAdjustmentProposals orgId={orgId} branchId={branchId}/>}
         {section==="invoices"&&orgId&&<CustomerCreditProposals orgId={orgId} branchId={branchId}/>}
