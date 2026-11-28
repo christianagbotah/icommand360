@@ -1,10 +1,11 @@
 from datetime import timedelta
+import uuid
 from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
-from operations.models import AccessGrant,AuditEvent,Branch,Client,Invoice,Organisation,Payment
+from operations.models import AccessGrant,AuditEvent,Branch,Client,Invoice,Organisation,Payment,CustomerCreditProposal,JournalEntry
 
 
 class ReceivableReminderTests(TestCase):
@@ -45,3 +46,54 @@ class ReceivableReminderTests(TestCase):
         self.invoice.refresh_from_db()
         self.assertEqual(self.invoice.status,"part_paid")
         self.assertTrue(self.api.get(self.root).data["results"][0]["reviewed_today"])
+
+    def test_credit_proposal_replay_and_independent_review(self):
+        root="/api/v1/receivables/credit-proposals/"
+        body={"invoice":self.invoice.pk,"subtotal":"100.00","tax":"0.00",
+              "reason":"Synthetic credit proposal for independent review.","submission_id":str(uuid.uuid4())}
+        first=self.api.post(root,body,format="json")
+        self.assertEqual(first.status_code,201,first.data)
+        pk=first.data["id"]
+        self.assertTrue(self.api.post(root,body,format="json").data["replayed"])
+        self.assertEqual(self.api.post(root,{**body,"subtotal":"101.00"},format="json").status_code,409)
+        self.assertEqual(CustomerCreditProposal.objects.count(),1)
+        decision=f"{root}{pk}/decision/"
+        review={"action":"review","note":"Independent synthetic head-office review."}
+        self.assertEqual(self.api.post(decision,review,format="json").status_code,403)
+        self.api.force_authenticate(user=self.other)
+        self.assertEqual(self.api.get(root).data["total"],0)
+        self.assertEqual(self.api.post(decision,review,format="json").status_code,404)
+        hq=get_user_model().objects.create_user("credit-hq-review")
+        AccessGrant.objects.create(user=hq,organisation=self.org,role="finance")
+        self.api.force_authenticate(user=hq)
+        journal_count=JournalEntry.objects.count()
+        result=self.api.post(decision,review,format="json")
+        self.assertEqual(result.status_code,200,result.data)
+        self.assertEqual(result.data["state"],"reviewed")
+        self.assertFalse(result.data["posted"])
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.total,Decimal("1000.00"))
+        self.assertEqual(self.invoice.status,"part_paid")
+        self.assertEqual(Payment.objects.count(),1)
+        self.assertEqual(JournalEntry.objects.count(),journal_count)
+        self.api.force_authenticate(user=self.user)
+        self.assertEqual(self.api.post(root,{**body,"submission_id":str(uuid.uuid4()),
+            "subtotal":"651.00"},format="json").status_code,409)
+
+    def test_credit_review_refuses_changed_payment_history(self):
+        root="/api/v1/receivables/credit-proposals/"
+        first=self.api.post(root,{"invoice":self.invoice.pk,"subtotal":"100.00","tax":"0.00",
+            "reason":"Synthetic credit request for review.","submission_id":str(uuid.uuid4())},format="json")
+        self.assertEqual(first.status_code,201,first.data)
+        Payment.objects.create(organisation=self.org,branch=self.branch,invoice=self.invoice,
+            reference="TRAIN-PAY-2",received_on=timezone.localdate(),amount=Decimal("25.00"))
+        hq=get_user_model().objects.create_user("credit-hq-stale")
+        AccessGrant.objects.create(user=hq,organisation=self.org,role="finance")
+        self.api.force_authenticate(user=hq)
+        path=f"{root}{first.data['id']}/decision/"
+        self.assertEqual(self.api.post(path,{"action":"review","note":"Review changed payment history."},format="json").status_code,409)
+        self.assertEqual(self.api.post(path,{"action":"reject","note":"Payment history changed; refresh proposal."},format="json").status_code,200)
+        self.assertEqual(CustomerCreditProposal.objects.get(pk=first.data["id"]).state,"rejected")
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.total,Decimal("1000.00"))
+        self.assertEqual(Payment.objects.count(),2)
