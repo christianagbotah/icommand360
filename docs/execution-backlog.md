@@ -41,7 +41,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [ ] B04 Approved geofence capture and location retention policy, opt-in mobile permission and anti-spoof risk disclaimers.
 - [ ] B05 Time-limited QR/NFC post proof with replay protection, site device pairing and independently authenticated verifier.
 - [~] B06 Offline-first officer duty/patrol queue with signed client event IDs and server conflict-resolution audit.
-- [ ] B07 Attendance to payroll reviewed adjustment ledger, legal Ghana labour rules assessment and separate dual approval.
+- [~] B07 Attendance to payroll reviewed adjustment ledger, legal Ghana labour rules assessment and separate dual approval.
 - [~] B08 Exception SLA dashboard and manager internal inbox without unapproved external notification.
 
 ## C. Field deployment, patrol and control-room
@@ -193,3 +193,6 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - D04: exact source/test Git blob hashes verified, isolated decimal unit tests 3/3 passed. Added API scope, replay, independent HQ review, reservation limit, stale payment and no-posting regressions; Django execution still blocked. E11: reject malformed/oversize login requests without server error and prevent demo login with malformed foreign-branch or inactive-branch grant; regression source pending CI. F06/E12: committed customer onboarding/role guide and go-live acceptance matrix. Guides are draft operational controls, not customer approval or complete tenant activation.
 
 - F01: tenant appearance reads no longer create rows; live valid grant and no-store scope, serialized parent-row update, optimistic revision checked by current studio (legacy PATCH clients may omit), explicit publication confirmation, saved/preview shared validated contrast tokens, accessible template/palette selection. Four existing templates retained. Added source regressions for stale edits, denied reads/no-write and theme contrast; native presentation and full visual/API acceptance remain open.
+
+- F01 isolated theme tests: exact Git blob hashes matched; 2/2 Node tests and strict TypeScript helper check passed, including 4,096 combinations of RGB values. Full Django/browser suite remains pending.
+- B07 first slice: scoped manual attendance-to-payroll reconciliation proposal register, exact approved correction + ended same-month duty + matching draft payslip snapshot, decimal direction/amount, separate HR requester, independent HR reviewer and independent HQ finance reviewer, idempotent submission and stale-source veto. No payroll value, ledger, statutory, payout or employee entitlement changes. Additive 0045; UI/negative tests and guard follow. Actual posting remains gated on advisor-approved labour/payroll policy.
