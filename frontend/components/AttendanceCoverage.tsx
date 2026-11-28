@@ -67,8 +67,8 @@ export default function AttendanceCoverage({organisation,branch}:{
         <RefreshCw size={16}/> Refresh
       </button>
     </header>
-    <AttendanceReviewInbox key={String(organisation)+":"+String(branch)} organisation={organisation} branch={branch}/>
-    <OfflineDutyReview key={String(organisation)+":"+String(branch)} organisation={organisation} branch={branch}/>
+    <AttendanceReviewInbox key={"reminders:"+String(organisation)+":"+String(branch)} organisation={organisation} branch={branch}/>
+    <OfflineDutyReview key={"receipts:"+String(organisation)+":"+String(branch)} organisation={organisation} branch={branch}/>
     <p className="attendance-corrections-disclaimer">
       No recorded check-in after the shift ends is <strong>unconfirmed</strong>, not an absence finding.
       Missing check-out is highlighted only 12 hours after duty ends.

@@ -10,7 +10,8 @@ TARGETS = {
     "0035_handover_escalation": "be1b2cada9bd1651fc813da904f8f474431e6628",
     "0036_handover_client_submission": "b55473addae1335506f05d347967bb66bf3a0918",
     "0037_equipment_custody": "72f2baf949d99fbb7b76651a831c5839ddd7df06",
-    "0038_equipment_recovery": "97dd0be816cc25b257f5d038704a187d4bce89da"
+    "0038_equipment_recovery": "97dd0be816cc25b257f5d038704a187d4bce89da",
+    "0039_offline_duty_receipt": "78f0c227dca40a54b5df0a6e2a05e039d48d4e19"
 }
 
 class AdditiveMigrationGuardTests(unittest.TestCase):

@@ -12,7 +12,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .branch_access import management_scopes
-from .duty_access import current_guard_assignments, can_attest
+from .duty_access import can_attest
 from .models import AuditEvent, OfflineDutyReceipt as Receipt, PatrolRound, ShiftAssignment
 from .patrol_views import _officer_access, _valid_deployment
 
@@ -126,7 +126,7 @@ def synchronize(request):
         payload=signing.loads(ticket,salt=SALT,max_age=int(SYNC_WINDOW.total_seconds()))
     except signing.BadSignature:
         return reply({"detail":"Invalid or expired reporting ticket."},400)
-    if payload["user"]!=request.user.pk:
+    if not request.user.is_active or payload["user"]!=request.user.pk:
         return reply({"detail":"Reporting ticket not found."},404)
     claimed=_time(data.get("claimed_at"))
     now=timezone.now()
@@ -134,7 +134,9 @@ def synchronize(request):
         raise ValidationError({"claimed_at":"Claimed time is outside the signed capture window."})
     snapshot=payload["snapshot"]
     start,end=_time(snapshot["start"]),_time(snapshot["end"])
-    if not start-timedelta(hours=1)<=claimed<=end+timedelta(hours=12):
+    earliest=start-timedelta(minutes=30 if payload["kind"]=="patrol" else 60)
+    latest=end+(timedelta(hours=12) if payload["kind"]=="duty" and payload["action"]=="check-out" else timedelta(hours=2) if payload["kind"]=="patrol" and payload["action"]=="finish" else timedelta())
+    if not earliest<=claimed<=latest:
         raise ValidationError({"claimed_at":"Claimed time is outside the duty reporting window."})
     with transaction.atomic():
         current=_target(request.user,payload["kind"],payload["target"],lock=True)

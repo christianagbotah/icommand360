@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# iCommand360: explicitly gated, pinned, additive PostgreSQL migrations 0034–0038.
+# iCommand360: explicitly gated, pinned, additive PostgreSQL migrations 0034–0039.
 # No application service is switched by this helper.
 set -Eeuo pipefail
 umask 027
@@ -13,6 +13,7 @@ case "$TARGET" in
  0036_handover_client_submission) PREVIOUS=0035_handover_escalation; PINNED_BLOB=b55473addae1335506f05d347967bb66bf3a0918 ;;
  0037_equipment_custody) PREVIOUS=0036_handover_client_submission; PINNED_BLOB=72f2baf949d99fbb7b76651a831c5839ddd7df06 ;;
  0038_equipment_recovery) PREVIOUS=0037_equipment_custody; PINNED_BLOB=97dd0be816cc25b257f5d038704a187d4bce89da ;;
+ 0039_offline_duty_receipt) PREVIOUS=0038_equipment_recovery; PINNED_BLOB=78f0c227dca40a54b5df0a6e2a05e039d48d4e19 ;;
  *) echo "Unsupported reviewed migration target" >&2; exit 2 ;;
 esac
 [[ "$CMD" = --check || "$CMD" = --apply ]] || {
@@ -84,6 +85,7 @@ expected={
  "0036_handover_client_submission": [("AddField","shifthandover.client_submission_id"),("AddConstraint","shifthandover.handover_client_submission_once")],
  "0037_equipment_custody": [("CreateModel","SiteEquipment"),("CreateModel","EquipmentReconciliation")],
  "0038_equipment_recovery": [("AddField","siteequipment.retired"),("CreateModel","EquipmentRecovery")],
+ "0039_offline_duty_receipt": [("CreateModel","OfflineDutyReceipt")],
 }
 actual=[]
 for op in operations:
