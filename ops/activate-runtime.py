@@ -4,6 +4,8 @@
 Called only by the locked deployment wrapper. No schema or unit-file changes.
 """
 import argparse
+import fcntl
+import stat
 import os
 from pathlib import Path
 import re
@@ -63,13 +65,27 @@ def activate(root,sha,restart,healthy):
         if not healthy():raise ActivationError('Candidate did not pass health checks.')
         switch(root,'rollback',former)
     except BaseException as failure:
+        errors=[]
+        restored=False
         try:
             switch(root,'current',former)
+            restored=pointer(root,'current')==former
+        except BaseException as exc:
+            errors.append(exc)
+        try:
             switch(root,'rollback',prior_rollback)
-            restart()
-            if not healthy():raise ActivationError('Former release health check failed.')
-        except BaseException as recovery_failure:
-            raise ActivationError('ACTIVATION_FAILED_ROLLBACK_UNVERIFIED: operator intervention required.') from recovery_failure
+        except BaseException as exc:
+            errors.append(exc)
+        # The former service must be restarted even if secondary rollback
+        # metadata failed. Never restart against an unverified current path.
+        if restored:
+            try:
+                restart()
+                if not healthy():raise ActivationError('Former release health check failed.')
+            except BaseException as exc:
+                errors.append(exc)
+        if not restored or errors:
+            raise ActivationError('ACTIVATION_FAILED_ROLLBACK_UNVERIFIED: operator intervention required.') from failure
         raise ActivationError('ACTIVATION_FAILED_ROLLBACK_VERIFIED: former release restored.') from failure
 
 
@@ -107,6 +123,21 @@ def interrupt(signum,frame):
     raise ActivationError('Activation interrupted by signal '+str(signum))
 
 
+def verify_locks(locks):
+    for fd,path in locks:
+        try:
+            inherited=os.fstat(fd)
+            expected=os.stat(path,follow_symlinks=False)
+            if (not stat.S_ISREG(expected.st_mode) or
+                    (inherited.st_dev,inherited.st_ino)!=(expected.st_dev,expected.st_ino)):
+                raise ValueError('Lock identity mismatch.')
+            # The inherited open-file description already holds this lock in
+            # the wrapper. Do not proceed if another operator owns the lock.
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except (OSError,ValueError) as exc:
+            raise ActivationError('Required deployment lock is missing or busy.') from exc
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('sha')
@@ -115,6 +146,8 @@ def main():
     signal.signal(signal.SIGTERM,interrupt)
     signal.signal(signal.SIGINT,interrupt)
     try:
+        verify_locks(((8,'/run/lock/icommand360-deploy.lock'),
+                      (9,'/run/lock/lightworld-deploy/heavy-deploy.lock')))
         verify_units(ROOT)
         activate(ROOT,args.sha,restart,healthy)
     except (ActivationError,OSError,subprocess.SubprocessError) as exc:

@@ -11,7 +11,7 @@ a=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(a)
 OLD='a'*40
 NEW='b'*40
-PRIOR='c'*40'
+PRIOR='c'*40
 
 
 class RuntimeActivationTests(unittest.TestCase):
@@ -69,6 +69,25 @@ class RuntimeActivationTests(unittest.TestCase):
         with self.assertRaisesRegex(a.ActivationError,'ROLLBACK_UNVERIFIED'):
             a.activate(self.root,NEW,self.restart,iter([True,False,False]).__next__)
         self.restored()
+
+    def test_secondary_restore_failure_still_restarts_former_current(self):
+        original=a.switch
+        def switch(root,name,target):
+            if name=='rollback' and target=='releases/'+PRIOR:raise OSError('synthetic pointer failure')
+            original(root,name,target)
+        with patch.object(a,'switch',side_effect=switch):
+            with self.assertRaisesRegex(a.ActivationError,'ROLLBACK_UNVERIFIED'):
+                a.activate(self.root,NEW,self.restart,lambda:self.current()=='releases/'+OLD)
+        self.assertEqual(self.current(),'releases/'+OLD)
+        self.assertEqual(self.restarts,['releases/'+NEW,'releases/'+OLD])
+
+    def test_locks_require_matching_file_identity_and_availability(self):
+        path=self.root/'lock';other=self.root/'other-lock'
+        with path.open('w') as owner,other.open('w') as unrelated,path.open('r+') as competitor:
+            a.verify_locks([(owner.fileno(),path)])
+            for fd in (unrelated.fileno(),competitor.fileno(),-1):
+                with self.assertRaisesRegex(a.ActivationError,'missing or busy'):
+                    a.verify_locks([(fd,path)])
 
     def test_unhealthy_baseline_and_same_candidate_are_refused(self):
         with self.assertRaisesRegex(a.ActivationError,'Former release is not healthy'):

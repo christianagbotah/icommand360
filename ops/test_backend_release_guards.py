@@ -21,6 +21,9 @@ class BackendReleaseGuardTests(unittest.TestCase):
         self.assertIn("ACTIVATION_FAILED_ROLLBACK_VERIFIED",helper)
         self.assertIn("ACTIVATION_FAILED_ROLLBACK_UNVERIFIED",helper)
         self.assertIn("Canonical backend path required",script)
+        self.assertIn("fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)",helper)
+        self.assertIn("verify_locks(((8,",helper)
+        self.assertIn("heavy-deploy.lock",helper)
         self.assertNotIn("systemctl daemon-reload",script)
         self.assertLess(script.index("backend_managed=0"),script.index("GITHUB_HOSTED_RELEASE_RESTORED_AND_SMOKED"))
 
