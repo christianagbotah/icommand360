@@ -15,9 +15,13 @@ class BackendReleaseGuardTests(unittest.TestCase):
     def test_backend_is_rehearsed_before_current_symlink_moves(self):
         script=(ROOT/"ops/deploy-github-runtime.sh").read_text()
         self.assertLess(script.index("NEXT_GITHUB_DJANGO_RELEASE_COMPATIBLE"),
-                        script.index('mv -Tf "$new_link" "$RUNTIME/current"'))
-        self.assertIn("systemctl restart cedar-command360-api.service",script)
-        self.assertIn("Live activation failed. Restoring former web/API source paths.",script)
+                        script.index('python3 "$SCRIPT_DIR/activate-runtime.py" "$sha"'))
+        helper=(ROOT/"ops/activate-runtime.py").read_text()
+        self.assertIn("run(\'systemctl\',\'restart\',*SERVICES)",helper)
+        self.assertIn("ACTIVATION_FAILED_ROLLBACK_VERIFIED",helper)
+        self.assertIn("ACTIVATION_FAILED_ROLLBACK_UNVERIFIED",helper)
+        self.assertIn("Canonical backend path required",script)
+        self.assertNotIn("systemctl daemon-reload",script)
         self.assertLess(script.index("backend_managed=0"),script.index("GITHUB_HOSTED_RELEASE_RESTORED_AND_SMOKED"))
 
     def test_prepare_stages_unapproved_migration_without_a_live_switch(self):
@@ -26,7 +30,7 @@ class BackendReleaseGuardTests(unittest.TestCase):
         self.assertIn('if [[ "$CMD" = prepare ]]; then', script)
         self.assertIn('LIVE_WEB_API_DB_UNCHANGED', script)
         self.assertLess(script.index('if [[ "$CMD" = prepare ]]; then'),
-                        script.index('mv -Tf "$new_link" "$RUNTIME/current"'))
+                        script.index('python3 "$SCRIPT_DIR/activate-runtime.py" "$sha"'))
         self.assertLess(script.index('MIGRATION_PACKAGE_PREPARED'),
                         script.index('> "$release/.github-verified"'))
 

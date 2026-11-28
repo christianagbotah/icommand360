@@ -111,6 +111,9 @@ backend_managed=0
 if [[ "$(systemctl show cedar-command360-api.service -p WorkingDirectory --value)" = "$ROOT/runtime/current/backend" ]]; then
   backend_managed=1
 fi
+if [[ "$CMD" != prepare && "$backend_managed" != 1 ]]; then
+  echo "Canonical backend path required for coordinated rehearsal/activation"; exit 1
+fi
 if ((backend_managed)) && [[ "$CMD" != prepare ]]; then
   runuser -u lightworld -- env ICOMMAND_NEXT_RELEASE="$release" /bin/bash -c '
     set -Eeuo pipefail
@@ -134,8 +137,10 @@ from django.db import connection
 expected=Path("/home/lightworld/webapps/cedar-command360/backend/private-evidence").resolve()
 if settings.IC_EVIDENCE_ROOT != expected:
     raise SystemExit("Evidence vault path changed unexpectedly")
-if settings.IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS:
-    raise SystemExit("Real-client evidence upload gate unexpectedly enabled")
+if any((settings.IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS,
+        settings.IC_CLIENT_SERVICE_RELEASE_ENABLED,settings.IC_POST_PROOF_ENABLED,
+        settings.IC_LOCAL_LOCATION_PREVIEW_ENABLED)):
+    raise SystemExit("Reviewed private-evidence/client/post/location safety gate unexpectedly enabled")
 with connection.cursor() as cursor:
     cursor.execute("SELECT 1")
     if cursor.fetchone() != (1,):
@@ -192,81 +197,10 @@ if [[ "$CMD" = rehearse ]]; then
  echo "REHEARSAL_COMPLETE no live switch, preserved original and new runtime"
  exit 0
 fi
-# Use one stable application path; keep all runtimes nested under it.
-mkdir -p /etc/systemd/system/cedar-command360-web.service.d
-dropin=/etc/systemd/system/cedar-command360-web.service.d/20-github-runtime.conf
-old_link=''
-if [[ -L "$RUNTIME/current" ]]; then old_link="$(readlink "$RUNTIME/current")"; fi
-old_dropin="$(mktemp /tmp/icommand360-old-unit.XXXXXX)"
-if [[ -f "$dropin" ]]; then cp -a "$dropin" "$old_dropin"; else : > "$old_dropin"; fi
-new_link="$RUNTIME/.switch.$$"
-ln -s "releases/$sha" "$new_link"
-mv -Tf "$new_link" "$RUNTIME/current"
-cat > "$dropin" <<'UNIT'
-[Service]
-WorkingDirectory=/home/lightworld/webapps/cedar-command360/runtime/current/frontend
-ExecStart=
-ExecStart=/usr/bin/node /home/lightworld/webapps/cedar-command360/runtime/current/frontend/server.js
-Environment=HOSTNAME=127.0.0.1
-Environment=PORT=3158
-Environment=NODE_ENV=production
-UNIT
-systemctl daemon-reload
-live_ok=0
-if systemctl restart cedar-command360-web.service; then
- for n in $(seq 1 12); do
-   if [[ "$(curl -sS --max-time 4 -o /dev/null -w '%{http_code}' https://icommand360.lightworldtech.com/ 2>/dev/null || true)" = 200 ]]; then
-     live_ok=1
-     break
-   fi
-   sleep 2
- done
-fi
-# The API's active working directory is the same stable symlink. Restart it
-# as part of a coordinated activation to ensure the new exact-SHA backend is
-# loaded, not merely made available to future restarts.
-if ((backend_managed)) && [[ "$live_ok" = 1 ]]; then
- if ! systemctl restart cedar-command360-api.service; then
-   live_ok=0
- else
-   api_ok=0
-   for n in $(seq 1 12); do
-     if [[ "$(curl -sS --max-time 4 -o /dev/null -w '%{http_code}' http://127.0.0.1:8184/api/v1/health/ 2>/dev/null || true)" = 200 ]]; then
-       api_ok=1; break
-     fi
-     sleep 2
-   done
-   if [[ "$api_ok" != 1 ]] ||
-     [[ "$(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' 'https://icommand360.lightworldtech.com/api/v1/me/')" != 403 ]]; then
-     live_ok=0
-   fi
- fi
-fi
-if [[ "$live_ok" != 1 ]] || ! systemctl is-active --quiet cedar-command360-web.service; then
- echo "Live activation failed. Restoring former web/API source paths." >&2
- if [[ -n "$old_link" ]]; then
-   ln -s "$old_link" "$RUNTIME/.restore.$$"
-   mv -Tf "$RUNTIME/.restore.$$" "$RUNTIME/current"
- else
-   rm -f "$RUNTIME/current"
- fi
- if [[ -s "$old_dropin" ]]; then cp -a "$old_dropin" "$dropin"; else rm -f "$dropin"; fi
- systemctl daemon-reload
- systemctl restart cedar-command360-web.service || true
- if ((backend_managed)); then
-   systemctl restart cedar-command360-api.service || true
- fi
- rm -f "$old_dropin"
- exit 1
-fi
-rm -f "$old_dropin"
-if [[ -n "$old_link" && "$old_link" != "releases/$sha" ]]; then
-  ln -s "$old_link" "$RUNTIME/.rollback.$$"
-  mv -Tf "$RUNTIME/.rollback.$$" "$RUNTIME/rollback"
-fi
+# Current deployments must already use coordinated stable paths. Refuse a
+# legacy first-time service rewire; that needs its own reviewed procedure.
+[[ "$backend_managed" = 1 ]] || { echo "Canonical backend path required"; exit 1; }
+python3 "$SCRIPT_DIR/activate-runtime.py" "$sha"
 echo "ACTIVE_GITHUB_RELEASE=$TAG sha=$sha"
-if ((backend_managed)); then
- echo "ACTIVE_GITHUB_DJANGO_AND_FRONTEND_SHA=$sha"
-fi
+echo "ACTIVE_GITHUB_DJANGO_AND_FRONTEND_SHA=$sha"
 echo "AFTER_DISK=$(df -P / | tail -1)"
-echo "API_HEALTH=$(curl -sS --max-time 7 -o /dev/null -w '%{http_code}' http://127.0.0.1:8184/api/v1/health/)"
