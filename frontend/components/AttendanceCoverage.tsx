@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {AlertTriangle,CalendarCheck,RefreshCw} from "lucide-react";
 import {OfflineDutyReview} from "./OfflineDutyQueue";
+import AttendanceReviewInbox from "./AttendanceReviewInbox";
 
 type State="all"|"unconfirmed_check_in"|"overdue_check_out";
 type Window="7d"|"30d";
@@ -66,6 +67,7 @@ export default function AttendanceCoverage({organisation,branch}:{
         <RefreshCw size={16}/> Refresh
       </button>
     </header>
+    <AttendanceReviewInbox key={String(organisation)+":"+String(branch)} organisation={organisation} branch={branch}/>
     <OfflineDutyReview key={String(organisation)+":"+String(branch)} organisation={organisation} branch={branch}/>
     <p className="attendance-corrections-disclaimer">
       No recorded check-in after the shift ends is <strong>unconfirmed</strong>, not an absence finding.

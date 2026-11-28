@@ -354,3 +354,23 @@ class AttendanceCorrectionTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["total"], 0)
         self.assertEqual(self.decide(item).status_code, 404)
+
+    def test_review_inbox_overdue_counts_scope_and_independent_review(self):
+        self.assertEqual(self.request().status_code,201)
+        item=AttendanceCorrection.objects.get()
+        AttendanceCorrection.objects.filter(pk=item.pk).update(created_at=timezone.now()-timedelta(hours=3))
+        endpoint="/api/v1/attendance/review-inbox/"
+        self.assertEqual(self.api.get(endpoint).status_code,403)
+        self.api.force_authenticate(user=self.sibling)
+        self.assertEqual(self.api.get(endpoint).data["total"],0)
+        self.api.force_authenticate(user=self.manager)
+        before=AuditEvent.objects.count()
+        result=self.api.get(endpoint)
+        self.assertEqual(result.status_code,200,result.data)
+        self.assertEqual(result.data["summary"]["corrections_overdue"],1)
+        self.assertEqual(result.data["results"][0]["id"],item.pk)
+        self.assertEqual(result["Cache-Control"],"private, no-store")
+        self.assertEqual(AuditEvent.objects.count(),before)
+        self.assertEqual(self.decide(item,action="reject").status_code,200)
+        self.assertEqual(self.api.get(endpoint).data["total"],0)
+        self.assertEqual(self.api.get(endpoint+"?page=0").status_code,400)

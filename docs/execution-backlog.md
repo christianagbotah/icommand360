@@ -42,7 +42,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [ ] B05 Time-limited QR/NFC post proof with replay protection, site device pairing and independently authenticated verifier.
 - [~] B06 Offline-first officer duty/patrol queue with signed client event IDs and server conflict-resolution audit.
 - [ ] B07 Attendance to payroll reviewed adjustment ledger, legal Ghana labour rules assessment and separate dual approval.
-- [ ] B08 Exception SLA dashboard and manager internal inbox without unapproved external notification.
+- [~] B08 Exception SLA dashboard and manager internal inbox without unapproved external notification.
 
 ## C. Field deployment, patrol and control-room
 
@@ -136,3 +136,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - B06 first slice: signed account/duty/patrol-bound reporting tickets, four-hour capture and 24-hour sync window, UUID idempotency, exact live scope and conflict snapshot, separate supervisor acknowledgment/rejection ledger 0039. Delayed claims never mutate online timestamps, checkpoint visits, payroll or physical proof. Patrol roster/action scope hardened. Browser queue and tests follow; persistent offline storage, checkpoint capture and native sync remain outstanding.
 
 - B06 UI/test slice: open-page memory-only queue, prepare/capture/manual sync and retry, visible expiry/errors, no checkpoint secret persistence, scoped manager review with pagination and explicit confirmation; backend regressions cover UUID replay, tamper, actor/grant revocation, conflict, independent review and patrol nonmutation. Full persistent encrypted offline queue/native, checkpoint capture, concurrency/browser testing and 0039 guarded release remain pending.
+
+- B08: scoped live internal attendance review reminders, exact pending/overdue counts for corrections and delayed reports, oldest-first pagination, 120-minute illustrative target and visible-page polling. No external delivery or automatic attendance/payroll action. Regression covers isolation, overdue count and read-only behavior. Configurable SLA, durable notification delivery and full CI remain outstanding.
