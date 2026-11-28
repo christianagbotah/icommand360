@@ -187,3 +187,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - E04 migration guard: 0043 ScanCheckpoint pinned to exact Git blob 828d0c4491c9d3654193f8e6ac953166e652ebe9 and only CreateModel allowed. Existing live migration helpers remain inactive; full CI and staged rollback required.
 
 - D04 first slice: linked customer credit proposal with exact invoice/payment snapshot, subtotal/tax/unpaid capacity, independent HQ finance review, idempotent submission and concurrent invoice lock. No credit document issuance, accounting reversal, bank reconciliation, refund or balance mutation. Those require verified original AR journal link, posting period, tax/account mapping and independent approval. Additive 0044; UI/tests/guard follow.
+
+- D04 credit proposal portal and exact-decimal unit regressions added; migration 0044 pinned to 9e95779d4821c2a32465ca9dc3c689457868b64a. All monetary records remain unchanged; full Django/API/browser acceptance and actual accounting link/posting design remain required.

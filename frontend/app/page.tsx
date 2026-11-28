@@ -9,6 +9,7 @@ import BranchNetwork, { type BranchSummary } from "../components/BranchNetwork";
 import BranchWorkflows from "../components/BranchWorkflows";
 import BranchFinance from "../components/BranchFinance";
 import ReceivableReminders from "../components/ReceivableReminders";
+import CustomerCreditProposals from "../components/CustomerCreditProposals";
 import WorkforceReviews from "../components/WorkforceReviews";
 import BranchAccessStudio from "../components/BranchAccessStudio";
 import LedgerStudio from "../components/LedgerStudio";
@@ -751,6 +752,7 @@ export default function Home() {
         </div>
         {error&&<div className="inline-error"><AlertCircle size={17}/>{error}</div>}
         {section==="employees"&&orgId&&canEdit&&<WorkforceReviews key={"workforce:"+orgId+":"+String(branchId)} orgId={orgId} branchId={branchId}/>}
+        {section==="invoices"&&orgId&&<CustomerCreditProposals orgId={orgId} branchId={branchId}/>}
         {section==="invoices"&&orgId&&<ReceivableReminders key={"receivables:"+orgId+":"+String(branchId)} orgId={orgId} branchId={branchId}/>}
         {section==="my-shifts"&&<AttendanceCorrections mode="mine" organisation={orgId} branch={branchId}/>}
         {section==="my-shifts"&&<p className="duty-attestation-hint"><ShieldCheck size={16}/> Duty check-in/out records your personal declaration and the server timestamp. It does not independently verify your location.</p>}

@@ -15,7 +15,8 @@ TARGETS = {
     "0040_shift_staffing_target": "35774cc828d931acf6c2db912c907f4aa0abed6a",
     "0041_contract_response_target": "fce1f7aa32ea95041bf481815237e615f199e494",
     "0042_workforce_review": "9bfa1cfea05544c8e2e51d2ba2403628692420ca",
-    "0043_scan_checkpoint": "828d0c4491c9d3654193f8e6ac953166e652ebe9"
+    "0043_scan_checkpoint": "828d0c4491c9d3654193f8e6ac953166e652ebe9",
+    "0044_customer_credit_proposal": "9e95779d4821c2a32465ca9dc3c689457868b64a"
 }
 
 class AdditiveMigrationGuardTests(unittest.TestCase):
