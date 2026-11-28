@@ -40,7 +40,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [~] B03 Branch coverage quality score separating scheduled, recorded attendance and independently verified presence.
 - [ ] B04 Approved geofence capture and location retention policy, opt-in mobile permission and anti-spoof risk disclaimers.
 - [ ] B05 Time-limited QR/NFC post proof with replay protection, site device pairing and independently authenticated verifier.
-- [ ] B06 Offline-first officer duty/patrol queue with signed client event IDs and server conflict-resolution audit.
+- [~] B06 Offline-first officer duty/patrol queue with signed client event IDs and server conflict-resolution audit.
 - [ ] B07 Attendance to payroll reviewed adjustment ledger, legal Ghana labour rules assessment and separate dual approval.
 - [ ] B08 Exception SLA dashboard and manager internal inbox without unapproved external notification.
 
@@ -132,3 +132,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - E07/A08–A12 release preparation: pinned exact migration blobs 0034–0038 in separate additive helper; require previous schema applied, target exact operations leaf, no unrelated pending migrations, reviewed GitHub artifact/tag, project/shared locks, live health, local backup/restore success and closed evidence intake. Static guard test checks blob pins and backup ordering. These are source-only safeguards, not production schema execution or independent offsite recovery verification. Deploy each schema in its own compatible release; CI required.
 
 - B01/E11 follow-on: global manager scope excludes inactive accounts and malformed cross-organisation branch grants; incoming reminder eligibility also checks employee guard role. Negative test covers imported invalid management grant. No production mutation. Remain on reviewed draft until tests run.
+
+- B06 first slice: signed account/duty/patrol-bound reporting tickets, four-hour capture and 24-hour sync window, UUID idempotency, exact live scope and conflict snapshot, separate supervisor acknowledgment/rejection ledger 0039. Delayed claims never mutate online timestamps, checkpoint visits, payroll or physical proof. Patrol roster/action scope hardened. Browser queue and tests follow; persistent offline storage, checkpoint capture and native sync remain outstanding.

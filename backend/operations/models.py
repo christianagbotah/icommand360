@@ -469,3 +469,5 @@ from .handover_reminder_models import HandoverReminder  # noqa: E402
 from .handover_escalation_models import HandoverEscalation  # noqa: E402
 
 from .equipment_custody_models import SiteEquipment, EquipmentReconciliation, EquipmentRecovery  # noqa: E402
+
+from .offline_receipt_models import OfflineDutyReceipt  # noqa: E402

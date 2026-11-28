@@ -8,7 +8,7 @@ from datetime import timedelta
 
 from django.contrib.auth.hashers import check_password, make_password
 from django.db import transaction
-from django.db.models import Q, Max
+from django.db.models import Q, Max, F, Exists, OuterRef
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
@@ -291,32 +291,35 @@ def rounds(request):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def my_rounds(request):
-    authorized = AccessGrant.objects.filter(
-        user=request.user, role__in=["guard", "supervisor"], branch__isnull=False,
-        region__isnull=True, client__isnull=True, site__isnull=True,
-    ).values("branch_id")
-    qs = PatrolRound.objects.filter(
-        officer__user=request.user, route__branch_id__in=authorized
-    ).select_related(
-        "route", "route__site", "officer"
-    ).prefetch_related("route__checkpoints", "visits").order_by("-scheduled_start")[:80]
-    return Response({"results": [_round_data(r) for r in qs]})
+    grants=AccessGrant.objects.filter(user=request.user, organisation_id=OuterRef("route__organisation_id"),
+        branch_id=OuterRef("route__branch_id"), region__isnull=True,client__isnull=True,site__isnull=True,
+        role=OuterRef("officer__role"))
+    qs=PatrolRound.objects.filter(officer__user=request.user,officer__user__is_active=True,
+        officer__status="active",officer__role__in=("guard","supervisor"),route__active=True,
+        route__branch__status="active",route__site__status="active",
+        route__branch__organisation_id=F("route__organisation_id"),
+        route__site__organisation_id=F("route__organisation_id"),
+        route__site__branch_id=F("route__branch_id"),
+        officer__organisation_id=F("route__organisation_id"),officer__branch_id=F("route__branch_id")
+    ).annotate(live_grant=Exists(grants)).filter(live_grant=True).select_related(
+        "route","route__site","officer").prefetch_related("route__checkpoints","visits").order_by("-scheduled_start","-pk")
+    response=Response({"results":[_round_data(r) for r in qs[:80]]})
+    response["Cache-Control"]="private, no-store"
+    return response
 
 
-def _officer_access(user, item):
-    officer = item.officer
-    route = item.route
-    if officer.user_id != user.pk:
+def _officer_access(user,item):
+    officer,route=item.officer,item.route
+    if not user.is_active or officer.user_id!=user.pk or officer.status!="active" or officer.role not in ("guard","supervisor"):
         return False
-    if officer.status != Employee.Status.ACTIVE or not route.active or not route.site.status == "active":
+    if (not route.active or route.site.status!="active" or route.branch.status!="active"
+        or route.branch.organisation_id!=route.organisation_id or route.site.organisation_id!=route.organisation_id
+        or route.site.branch_id!=route.branch_id or officer.organisation_id!=route.organisation_id
+        or officer.branch_id!=route.branch_id):
         return False
-    if officer.organisation_id != route.organisation_id or officer.branch_id != route.branch_id:
-        return False
-    return AccessGrant.objects.filter(
-        user=user, organisation=route.organisation, branch=route.branch,
-        role__in=["guard", "supervisor"], region__isnull=True,
-        client__isnull=True, site__isnull=True,
-    ).exists()
+    return AccessGrant.objects.filter(user=user,organisation_id=route.organisation_id,
+        branch_id=route.branch_id,role=officer.role,region__isnull=True,client__isnull=True,site__isnull=True).exists()
+
 
 
 @api_view(["POST"])

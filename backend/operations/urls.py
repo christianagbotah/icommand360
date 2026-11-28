@@ -1,6 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from . import attendance_views
+from . import offline_receipt_views
 from . import attendance_correction_views
 from . import shift_handover_views, handover_reminder_views, handover_escalation_views, equipment_custody_views, equipment_recovery_views
 from . import attendance_coverage_views
@@ -71,6 +72,10 @@ urlpatterns = [
     path("patrol/rounds/<int:round_id>/checkpoints/<int:checkpoint_id>/verify/", patrol_views.verify_checkpoint),
     path("patrol/rounds/<int:round_id>/finish/", patrol_views.finish_round),
     path("my-shifts/<int:assignment_id>/<str:action>/", attendance_views.self_service_attendance),
+    path("offline-duty/prepare/", offline_receipt_views.prepare),
+    path("offline-duty/sync/", offline_receipt_views.synchronize),
+    path("offline-duty/review/", offline_receipt_views.review_queue),
+    path("offline-duty/review/<int:receipt_id>/", offline_receipt_views.review),
     path("attendance/coverage/", attendance_coverage_views.attendance_coverage),
     path("attendance/report/", attendance_report_views.attendance_report),
     path("shift-handovers/my-reminders/", handover_reminder_views.my_handover_reminders),
