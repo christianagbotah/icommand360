@@ -2,7 +2,7 @@
 from types import SimpleNamespace
 from django.db.models import Q
 
-from .control_room_assignment_service import is_valid_responder
+from .control_room_assignment_service import is_valid_responder, responder_availability
 from .models import ControlRoomBackupResponder, Employee
 
 
@@ -49,6 +49,7 @@ def eligible_candidates(org_id, branch_id, site_id=None, *, exclude_id=None, lim
             "backup_scope": ("site" if match and match[1].site_id is not None else
                              "branch" if match else None),
             "availability_verified": False,
+            **responder_availability(person,scope),
             "_sort": match[0] if match else (2, 999, person.pk),
         })
     results.sort(key=lambda x:(x["_sort"], x["name"].lower()))

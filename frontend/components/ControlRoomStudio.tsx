@@ -27,6 +27,7 @@ type IncidentCandidate = {
 type Responder = {
   id:number; name:string; role:string;
   backup?:boolean;backup_priority?:number|null;backup_scope?:"site"|"branch"|null;
+  roster_status?:string;active_response_assignments?:number;capacity_available?:boolean;
 };
 type CaseEvent = {
   id:number; action:string; actor:string; note:string;
@@ -317,8 +318,8 @@ export default function ControlRoomStudio({orgId,branchId}:{
               {(actionTarget.action==="assign"||actionTarget.action==="reassign")&&<label>Choose responder
                 <select value={responderId} required onChange={e=>setResponderId(e.target.value)}>
                   <option value="">Select control-room operator or supervisor</option>
-                  {responders.map(x=><option key={x.id} value={x.id}>
-                    {x.backup?`★ ${x.backup_scope==="site"?"Site":"Branch"} backup #${x.backup_priority} · `:""}{x.name} · {x.role.replaceAll("_"," ")}
+                  {responders.map(x=><option key={x.id} value={x.id} disabled={x.capacity_available===false}>
+                    {x.backup?`★ ${x.backup_scope==="site"?"Site":"Branch"} backup #${x.backup_priority} · `:""}{x.name} · {x.role.replaceAll("_"," ")} · {(x.roster_status??"not measured").replaceAll("_"," ")}{x.capacity_available===false?" · busy":""}
                   </option>)}
                 </select>
               </label>}

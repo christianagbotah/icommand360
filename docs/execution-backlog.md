@@ -50,7 +50,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [~] C02 Officer availability versus shift roster conflict detector and duty transfer safeguards.
 - [~] C03 GPS-free integrity-safe patrol scan audit with revoked codes, attempt throttling and late-round queue.
 - [~] C04 Patrol exception-to-control-room escalation triage and scoped origin trace.
-- [ ] C05 Responder reassignment capacity, on-duty candidate verification and explicit acceptance receipts.
+- [~] C05 Responder reassignment capacity, on-duty candidate verification and explicit acceptance receipts.
 - [ ] C06 Client-specific escalation policies and approved dispatch channel adapters with verified delivery acknowledgments.
 - [ ] C07 Control-room operator daily log and branch shift event chronology with immutable audit.
 - [ ] C08 Control-room case retrospective reporting on median acknowledgment and response latency, never certify physical arrival.
@@ -152,3 +152,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - C03: retain code-knowledge-only semantics, add durable five-failed-attempt/15-minute per-round/checkpoint limit under row lock in addition to cache throttle, active deployment revalidation at checkpoint and finish, no-store one-time code responses, serialized route scheduling/rotation, overdue scanner skips existing sources and rechecks round under lock; synthetic regressions for cache reset, revoked deployment and bounded scan progress. No production timer/release change; functional/parallel PostgreSQL testing pending.
 
 - C04: scoped patrol exception escalation now creates incident plus queued control-room case atomically, with internal deadlines, opened event and source-reference audit; supports older linked unresolved incidents without a case. No external dispatch or assignment. Fixed PostgreSQL nullable-join lock target; exact totals/25-row pagination, scope-guarded UI refresh and case status. Synthetic regression source added; runtime/CI acceptance pending.
+
+- C05: scoped roster evidence and concurrent response capacity per candidate, one active pending/accepted/responding case per responder on new assign/reassign under employee lock, acceptance capacity check and explicit generation/event receipt; audit snapshots, busy options disabled. Unrostered candidates remain visible as not rostered (manual coordination, no physical availability claim). Mandatory on-duty-only policy/override and PostgreSQL concurrency verification remain pending. Regression source committed.
