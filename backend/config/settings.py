@@ -108,3 +108,6 @@ IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS = (
 
 # Explicit opt-in only after approved site policy and independent device/key custody review.
 IC_POST_PROOF_ENABLED = os.getenv("IC_POST_PROOF_ENABLED", "0") == "1"
+
+# Explicit approval required before any client status release; evidence is never included.
+IC_CLIENT_SERVICE_RELEASE_ENABLED = os.getenv("IC_CLIENT_SERVICE_RELEASE_ENABLED", "0") == "1"

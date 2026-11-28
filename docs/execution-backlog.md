@@ -31,7 +31,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [~] A11 Officer mobile-friendly handover draft autosave/offline mode with idempotent reconciliation and expiry.
 - [~] A12 Device handover kit for radios, keys and equipment reconciliation against approved inventory (not declaration alone).
 - [~] A13 End-to-end browser usability acceptance of create/receive/review, pagination, reject/redo, keyboard and mobile layouts. Chromium test covers create/receive/review, reject/correct/reapprove, private audit, export and 390px mobile handover UX; API pagination regression exists, but dedicated browser pagination acceptance merged to main as f167af4; full A13 remains open pending keyboard and release evidence.
-- [ ] A14 Company/site client-facing approved continuity confirmation, only after contractual privacy and sharing policies agreed.
+- [~] A14 Company/site client-facing approved continuity confirmation, only after contractual privacy and sharing policies agreed.
 
 ## B. Security officer attendance and post coverage
 
@@ -58,7 +58,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 
 ## D. Client service, billing and business management
 
-- [ ] D01 Client service portal with contractual limited evidence/incident views and explicit consent.
+- [~] D01 Client service portal with contractual limited evidence/incident views and explicit consent.
 - [~] D02 SLA obligations linked to active security contracts, correct branch, effective dates and audit.
 - [~] D03 Scheduled contract invoice and receivable reminders with safe idempotency and human approvals.
 - [~] D04 Invoicing revision/credit note chain with payment reconciliation and accounting reversals.
@@ -216,3 +216,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - B05 first slice: optional, default-disabled independent post confirmation with Ed25519 public-key pairing, separate HQ approval, revocation, live named site-deployed supervisor authentication, visit/device/site/officer-bound canonical two-minute challenge, five-issue/five-signature-attempt limits and atomic single-use consumption. Existing checkpoint code workflow remains unchanged; no GPS, location, camera or private key intake, public demo accounts excluded. Additive 0047; UI, synthetic API tests and pins follow. Actual QR/NFC transport, hardware provisioning, physical acceptance and approved operational policy remain open. No activation.
 
 - B05 manager pairing/approval/revoke and officer/verifier manual challenge exchange portal, private no-store scope, canonical signature unit tests and synthetic API tests (default disabled, wrong account, replay, expiry/revocation, no physical proof). Migration 0047 pinned b4ee9d08248c48b81ef0e5e6649771603fb07e87 in both guards. No camera/NFC reader or external key-storage integration; manual transfer is the initial carrier only. Actual pairing and production feature flag remain disabled pending approved site/privacy and hardware custody procedures.
+
+- A14/D01 first slice: default-disabled, independently reviewed minimal client status release per ended approved handover or resolved/closed incident and current signed contract. Opaque verified consent/retention reference, exclusive 1–30-day expiry, exact site/client-only named-account grants, live authorization, source revision revalidation and revocation. Client response allowlist only site, day, category and internal status; no source ID, officers, narrative, attachments, raw evidence or physical proof. Additive 0048; UI/tests/pins follow. Actual consent, client account provisioning, evidence custody and operational activation remain unapproved.

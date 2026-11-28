@@ -485,3 +485,5 @@ from .payroll_adjustment_models import PayrollAdjustmentProposal  # noqa: E402
 from .tenant_plan_models import TenantPlanProposal  # noqa: E402
 
 from .post_proof_models import PostVerifierDevice, PostProofChallenge  # noqa: E402
+
+from .client_release_models import ClientServiceRelease  # noqa: E402
