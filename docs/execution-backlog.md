@@ -54,7 +54,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [~] C06 Client-specific escalation policies and approved dispatch channel adapters with verified delivery acknowledgments.
 - [~] C07 Control-room operator daily log and branch shift event chronology with immutable audit.
 - [~] C08 Control-room case retrospective reporting on median acknowledgment and response latency, never certify physical arrival.
-- [ ] C09 Incident severity and escalation duty drills with synthetic demo-only exercises.
+- [~] C09 Incident severity and escalation duty drills with synthetic demo-only exercises.
 
 ## D. Client service, billing and business management
 
@@ -158,3 +158,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - C07/C08: append-only authenticated branch operator log backed by AuditEvent, UUID replay and branch locking, Ghana-day operator/case chronology pagination; scoped retrospective median acknowledgment/recorded response start, missing/invalid counts and recorded target adherence, severity breakdown, max 10,000 case bound; portal and synthetic regressions. No external dispatch or physical arrival claims. Full CI and operator shift-specific permissions/append-only database protections remain outstanding.
 
 - C06/D02 internal slice: explicit contract-linked client severity target with future Ghana effective dates, no overlapping client severity period, scoped active contract validation, append-only policy and audit; new case deadlines choose a single eligible policy and retain existing timestamps. No external dispatch channels, verified delivery or contractual certification. 0041 additive; migration guard/tests follow. Contract amendment/termination policies and approval remain open.
+
+- C09 first slice: four synthetic decision exercises in isolated client-only UI (patrol exception, declined assignment, equipment disagreement, client privacy), instant feedback and score, no live API, incident, timer, dispatch or customer data. 0041 pinned in migration guard with contract future-date, sibling-scope, overlap and deadline snapshot regression. Full browser and workflow acceptance pending.

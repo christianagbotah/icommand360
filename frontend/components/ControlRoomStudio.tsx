@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import ControlRoomAlertBoard from "./ControlRoomAlerts";
 import CommandOperations from "./CommandOperations";
 import ContractResponseTargets from "./ContractResponseTargets";
+import ControlRoomTraining from "./ControlRoomTraining";
 import ControlRoomEscalations from "./ControlRoomEscalations";
 import HandoverEscalationQueue from "./HandoverEscalations";
 import ControlRoomBackupRosters from "./ControlRoomBackupRosters";
@@ -249,6 +250,7 @@ export default function ControlRoomStudio({orgId,branchId}:{
     <RetentionReviewQueue key={`${orgId}-${branchId??"all"}`} orgId={orgId} branchId={branchId}/>
     <ControlRoomAlertBoard orgId={orgId} branchId={branchId}/>
     <ContractResponseTargets key={"contract-targets:"+orgId+":"+String(branchId)} orgId={orgId} branchId={branchId}/>
+    <ControlRoomTraining key={"training:"+orgId+":"+String(branchId)}/>
     <CommandOperations key={"command-ops:"+orgId+":"+String(branchId)} orgId={orgId} branchId={branchId}/>
     <HandoverEscalationQueue key={orgId+"-"+(branchId??"all")} orgId={orgId} branchId={branchId} onReviewed={()=>{setEscalationRefresh(x=>x+1);void refresh();}}/>
     <ControlRoomEscalations orgId={orgId} branchId={branchId} refreshKey={escalationRefresh}/>

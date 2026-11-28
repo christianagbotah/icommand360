@@ -15,6 +15,7 @@ case "$TARGET" in
  0038_equipment_recovery) PREVIOUS=0037_equipment_custody; PINNED_BLOB=97dd0be816cc25b257f5d038704a187d4bce89da ;;
  0039_offline_duty_receipt) PREVIOUS=0038_equipment_recovery; PINNED_BLOB=78f0c227dca40a54b5df0a6e2a05e039d48d4e19 ;;
  0040_shift_staffing_target) PREVIOUS=0039_offline_duty_receipt; PINNED_BLOB=35774cc828d931acf6c2db912c907f4aa0abed6a ;;
+ 0041_contract_response_target) PREVIOUS=0040_shift_staffing_target; PINNED_BLOB=fce1f7aa32ea95041bf481815237e615f199e494 ;;
  *) echo "Unsupported reviewed migration target" >&2; exit 2 ;;
 esac
 [[ "$CMD" = --check || "$CMD" = --apply ]] || {
@@ -88,6 +89,7 @@ expected={
  "0038_equipment_recovery": [("AddField","siteequipment.retired"),("CreateModel","EquipmentRecovery")],
  "0039_offline_duty_receipt": [("CreateModel","OfflineDutyReceipt")],
  "0040_shift_staffing_target": [("CreateModel","ShiftStaffingTarget")],
+ "0041_contract_response_target": [("CreateModel","ContractResponseTarget")],
 }
 actual=[]
 for op in operations:

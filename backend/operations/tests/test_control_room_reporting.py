@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
-from operations.models import AccessGrant,AuditEvent,Branch,Client,ControlRoomCase,Incident,Organisation,Region,Site
+from operations.models import AccessGrant,AuditEvent,Branch,Client,Contract,ContractResponseTarget,ControlRoomCase,Incident,Organisation,Region,Site
 
 
 class CommandReportingTests(TestCase):
@@ -57,3 +57,36 @@ class CommandReportingTests(TestCase):
         self.assertEqual(metric["late_or_overdue"],2)
         self.api.force_authenticate(user=self.other)
         self.assertEqual(self.api.get(self.report,{"organisation":self.org.pk}).data["summary"]["cases"],0)
+
+    def test_contract_target_future_effective_scope_and_snapshot(self):
+        from datetime import datetime,time
+        from zoneinfo import ZoneInfo
+        from operations.control_room_alert_service import set_deadlines
+        today=timezone.localdate(timezone=ZoneInfo("Africa/Accra"))
+        tomorrow=today+timedelta(days=1)
+        contract=Contract.objects.create(organisation=self.org,branch=self.branch,client=self.site.client,
+            contract_number="REPORT-CTR",title="Synthetic contract",starts_on=today,ends_on=today+timedelta(days=90),status="active")
+        body={"contract":contract.pk,"severity":"high","effective_from":tomorrow.isoformat(),
+            "effective_until":(tomorrow+timedelta(days=15)).isoformat(),"acknowledge_minutes":7,"response_minutes":23,
+            "reason":"Synthetic contract response target authorized for training."}
+        endpoint="/api/v1/control-room/contract-targets/"
+        self.api.force_authenticate(user=self.other)
+        self.assertEqual(self.api.post(endpoint,body,format="json").status_code,404)
+        self.api.force_authenticate(user=self.manager)
+        self.assertEqual(self.api.post(endpoint,{**body,"effective_from":today.isoformat()},format="json").status_code,400)
+        saved=self.api.post(endpoint,body,format="json")
+        self.assertEqual(saved.status_code,201,saved.data)
+        self.assertEqual(self.api.post(endpoint,body,format="json").status_code,409)
+        self.assertEqual(ContractResponseTarget.objects.count(),1)
+        opened=datetime.combine(tomorrow,time(hour=9),ZoneInfo("Africa/Accra"))
+        incident=Incident.objects.create(organisation=self.org,branch=self.branch,site=self.site,
+            reference="REPORT-POLICY",title="Synthetic incident",description="Training only.",
+            occurred_at=opened,severity="high",status="open")
+        case=ControlRoomCase.objects.create(incident=incident,opened_by=self.manager,opened_at=opened)
+        set_deadlines(case)
+        self.assertEqual(case.ack_due_at,opened+timedelta(minutes=7))
+        self.assertEqual(case.response_due_at,opened+timedelta(minutes=23))
+        contract.status="terminated";contract.save(update_fields=["status"])
+        set_deadlines(case)
+        self.assertEqual(case.response_due_at,opened+timedelta(minutes=23))
+        self.assertEqual(AuditEvent.objects.filter(action="contract_response_target_snapshot").count(),1)

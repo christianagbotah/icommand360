@@ -111,12 +111,13 @@ def operator_log(request):
 
 def metric(rows,field,due_field):
     values=[];invalid=missing=on_time=late=unmeasured=0
+    as_of=timezone.now()
     for x in rows:
         stamp=x[field];opened=x["opened_at"];due=x[due_field]
         if stamp is None:
             missing+=1
             if due is None:unmeasured+=1
-            elif timezone.now()>due:late+=1
+            elif as_of>due:late+=1
             continue
         if stamp<opened:
             invalid+=1;continue
