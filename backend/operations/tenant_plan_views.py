@@ -1,6 +1,7 @@
 """Platform-reviewed tenant plan terms, not invoicing or a license cutoff."""
 from datetime import timedelta
 import uuid
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import F,Q
 from django.utils import timezone
@@ -15,7 +16,8 @@ from .tenant_plan_terms import validate_terms,limit_indicator
 
 
 def platform(user):
-    return user.is_authenticated and user.is_active and user.is_superuser
+    return bool(user.is_authenticated and user.is_active and user.is_superuser and
+        get_user_model().objects.filter(pk=user.pk,is_active=True,is_superuser=True).exists())
 
 
 def current_plan(org):
@@ -30,15 +32,16 @@ def _org(user,pk,write=False):
     return Organisation.objects.filter(pk=pk).first()
 
 
-def _row(item,user):
+def _row(item,user,is_platform=None):
+    if is_platform is None:is_platform=platform(user)
     return {"id":item.pk,"previous":item.previous_id,"plan_code":item.plan_code,"mode":item.mode,
         "interval":item.interval,"amount":format(item.amount,".2f"),"currency":"GHS","duration_days":item.duration_days,
         "branch_limit":item.branch_limit,"employee_limit":item.employee_limit,"account_limit":item.account_limit,
         "state":item.state,"effective_on":item.effective_on.isoformat() if item.effective_on else None,
         "expires_on":item.expires_on.isoformat() if item.expires_on else None,
         "requested_at":item.requested_at.isoformat(),"reviewed_at":item.reviewed_at.isoformat() if item.reviewed_at else None,
-        "can_review":platform(user) and item.state=="pending" and item.requested_by_id!=user.pk,
-        **({"reason":item.reason,"review_note":item.review_note} if platform(user) else {}),
+        "can_review":is_platform and item.state=="pending" and item.requested_by_id!=user.pk,
+        **({"reason":item.reason,"review_note":item.review_note} if is_platform else {}),
         "billed":False,"access_enforced":False}
 
 
@@ -72,11 +75,12 @@ def plans(request):
         plan=current_plan(org)
         today=timezone.localdate(timezone=GHANA)
         qs=TenantPlanProposal.objects.filter(organisation=org)
-        if not platform(user):qs=qs.filter(state="approved")
-        return reply({"organisation":org.pk,"current":_row(plan,user) if plan else None,
+        is_platform=platform(user)
+        if not is_platform:qs=qs.filter(state="approved")
+        return reply({"organisation":org.pk,"current":_row(plan,user,is_platform) if plan else None,
             "term_status":"not_configured" if plan is None else "expired" if today>=plan.expires_on else "current",
-            "usage":_usage(org,plan),"results":[_row(item,user) for item in qs.order_by("-requested_at","-pk")[(page-1)*25:page*25]],
-            "total":qs.count(),"can_manage":platform(user) and org.slug!="icommand360-demo",
+            "usage":_usage(org,plan),"results":[_row(item,user,is_platform) for item in qs.order_by("-requested_at","-pk")[(page-1)*25:page*25]],
+            "total":qs.count(),"can_manage":is_platform and org.slug!="icommand360-demo",
             "notice":"Approved terms and usage are advisory. No invoice, payment, renewal charge or automatic account restriction is created."})
     d=request.data
     if not isinstance(d,dict) or type(d.get("organisation")) is not int or not 0<d["organisation"]<2**63:

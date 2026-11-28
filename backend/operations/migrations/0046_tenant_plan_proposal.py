@@ -33,5 +33,5 @@ class Migration(migrations.Migration):
         models.UniqueConstraint(fields=["organisation"],condition=models.Q(state="pending"),name="one_pending_tenant_plan"),
         models.CheckConstraint(condition=models.Q(mode="trial",interval="none",amount=0,duration_days__gte=1,duration_days__lte=90)|models.Q(mode="subscription",interval__in=["monthly","annual"],amount__gt=0,duration_days__gte=1,duration_days__lte=366),name="tenant_plan_terms_valid"),
         models.CheckConstraint(condition=models.Q(branch_limit__gt=0,employee_limit__gt=0,account_limit__gt=0),name="tenant_plan_positive_limits"),
-        models.CheckConstraint(condition=models.Q(state="approved",effective_on__isnull=False,expires_on__gt=models.F("effective_on"))|models.Q(state__in=["pending","rejected"],effective_on__isnull=True,expires_on__isnull=True),name="tenant_plan_effective_dates"),
+        models.CheckConstraint(condition=models.Q(state="approved",effective_on__isnull=False,expires_on__isnull=False,expires_on__gt=models.F("effective_on"))|models.Q(state__in=["pending","rejected"],effective_on__isnull=True,expires_on__isnull=True),name="tenant_plan_effective_dates"),
     ],"indexes":[models.Index(fields=["organisation","state","-reviewed_at"],name="tenant_plan_scope_idx")]})]
