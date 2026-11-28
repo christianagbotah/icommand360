@@ -334,6 +334,13 @@ class ShiftAssignmentViewSet(ScopedViewSet):
         if models.ShiftAssignment.objects.filter(employee=employee,
                 shift__starts_at__lt=shift.ends_at,shift__ends_at__gt=shift.starts_at).exists():
             raise ValidationError({"employee":"The officer has an overlapping scheduled duty. Review availability before assignment."})
+        from zoneinfo import ZoneInfo
+        ghana=ZoneInfo("Africa/Accra")
+        start=timezone.localtime(shift.starts_at,ghana).date()
+        end=timezone.localtime(shift.ends_at-timedelta(microseconds=1),ghana).date()
+        if models.StaffLeaveReview.objects.filter(employee=employee,organisation_id=employee.organisation_id,
+                branch_id=employee.branch_id,state="acknowledged",starts_on__lte=end,ends_on__gte=start).exists():
+            raise ValidationError({"employee":"Reviewed leave overlaps the proposed duty."})
         # Serializer still goes through the normal scoped creation and audit.
         data["shift"]=shift;data["employee"]=employee
         return super().perform_create(serializer)

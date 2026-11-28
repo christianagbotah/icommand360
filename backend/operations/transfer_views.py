@@ -102,6 +102,9 @@ def clearance_problems(employee):
         blocking.append("End active or scheduled field deployments first")
     if models.Deployment.objects.filter(supervisor=employee,status__in=["active","scheduled"]).exists():
         blocking.append("Reassign active or scheduled supervised deployments first")
+    if models.StaffLeaveReview.objects.filter(employee=employee,branch_id=employee.branch_id,
+            organisation_id=employee.organisation_id,state__in=("pending","acknowledged"),ends_on__gte=timezone.localdate()).exists():
+        blocking.append("Reconcile pending or future reviewed leave before staff transfer")
     if models.ShiftAssignment.objects.filter(employee=employee,shift__ends_at__gt=now).exists():
         blocking.append("Reassign shifts that have not ended yet")
     if models.Shift.objects.filter(supervisor=employee,ends_at__gt=now).exists():
