@@ -72,7 +72,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - [~] E01 Consistent accessible hierarchy of navigation groups, narrow theme scrollbar, 4 KPI columns on desktop, responsive mobile.
 - [~] E02 Complete branch dashboards, role-specific activity feeds, data drill-down and independent filter UX.
 - [~] E03 Standardized UTC server-side timestamps with Ghana display formatting across all workflows.
-- [ ] E04 Cancellable, retry-safe background jobs, durable idempotency keys and observability without secret leakage.
+- [~] E04 Cancellable, retry-safe background jobs, durable idempotency keys and observability without secret leakage.
 - [~] E05 Browser acceptance suite for guard/supervisor/HQ/tenant isolation on authentic production-like PostgreSQL.
 - [~] E06 Concurrency and load tests for branches with thousands of shifts and patrol observations.
 - [~] E07 GitHub-first small checksum releases, automated rollback rehearsal and removable superseded packages.
@@ -181,3 +181,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - E01/E02/F02: protect main workspace record/branding/branch/inspection/editor reads with scope and monotonic request identity; hide stale data, remount workflow subtrees on company/branch/section change, reset forms and close old-scope dialogs. Navigation current-page semantics, labelled groups, skip link, mobile drawer focus containment/Escape and background inertness; theme scrollbars, responsive controls and four KPI columns. Requires browser and full portal typecheck; no certification of complete tenant isolation or visual acceptance. A11 draft gate and shape tests 3/3 passed in isolated Node and strict helper typecheck, exact Git blob hashes matched.
 
 - E01/E02 regression: mobile browser test now checks hidden closed drawer, focus on close, reverse/forward focus wrap, Escape and focus restoration before navigating. Gate older refresh/save callbacks before initiating a new request; guard branding save callbacks. Browser tests are committed but unexecuted.
+
+- E04/A09: bounded durable handover-reminder scanner (0043 ScanCheckpoint) serializes workers, freezes cycle ceiling/cutoff, commits reminders and cursor in one transaction, resumes after interruption and handles SIGINT/SIGTERM between batches; timer source uses limits and logs counts only. Original full scan retained for compatibility tests. Invalid patrol scan arguments now fail nonzero. Regression source for resume, cycle completion and replay; pinned migration guard follows. No timer activation. Broader job framework, cancellation of other scanners and live recovery evidence remain open.

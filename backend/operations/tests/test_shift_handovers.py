@@ -987,3 +987,35 @@ class ShiftHandoverTests(TestCase):
         response = self.api.get("/api/v1/equipment/register/", {"q": "key", "state": "retired"})
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual([x["id"] for x in response.data["results"]], [item.pk])
+
+    def test_bounded_reminder_scan_resumes_and_is_idempotent(self):
+        from operations.handover_reminder_service import scan_handover_reminder_batch
+        from operations.models import HandoverReminder,ScanCheckpoint
+        original=self.make()
+        now=timezone.now()
+        ShiftHandover.objects.filter(pk=original.pk).update(receiver_followup_due_at=now-timedelta(minutes=1))
+        # A separate pair, same approved scope, with an independent overdue handover.
+        other_shift=Shift.objects.create(organisation=self.org,branch=self.branch,site=self.site,
+            starts_at=self.out_shift.starts_at-timedelta(days=1),ends_at=self.out_shift.ends_at-timedelta(days=1))
+        other_in=Shift.objects.create(organisation=self.org,branch=self.branch,site=self.site,
+            starts_at=self.in_shift.starts_at-timedelta(days=1),ends_at=self.in_shift.ends_at-timedelta(days=1))
+        outgoing=ShiftAssignment.objects.create(shift=other_shift,employee=self.outgoing_employee)
+        incoming=ShiftAssignment.objects.create(shift=other_in,employee=self.incoming_employee)
+        second=ShiftHandover.objects.create(organisation=self.org,branch=self.branch,site=self.site,
+            outgoing=outgoing,incoming=incoming,initiated_by=self.outgoing_user,receiver=self.incoming_user,
+            outgoing_summary="Synthetic independent overdue briefing.",status="pending_receiver",
+            receiver_followup_due_at=now-timedelta(minutes=1))
+        now=timezone.now()
+        first=scan_handover_reminder_batch(now,limit=1)
+        self.assertEqual(first,{"processed":1,"created":1,"cycle_complete":False})
+        state=ScanCheckpoint.objects.get(pk="handover-reminders")
+        self.assertEqual(state.cursor,original.pk)
+        self.assertEqual(state.ceiling,second.pk)
+        next_batch=scan_handover_reminder_batch(now,limit=1)
+        self.assertEqual(next_batch,{"processed":1,"created":1,"cycle_complete":True})
+        self.assertEqual(HandoverReminder.objects.count(),2)
+        state.refresh_from_db()
+        self.assertIsNone(state.cutoff)
+        self.assertEqual(state.cursor,0)
+        self.assertEqual(scan_handover_reminder_batch(now,limit=100)["created"],0)
+        self.assertEqual(HandoverReminder.objects.count(),2)

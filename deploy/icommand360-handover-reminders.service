@@ -11,8 +11,10 @@ WorkingDirectory=/home/lightworld/webapps/cedar-command360/runtime/current/backe
 EnvironmentFile=/home/lightworld/webapps/cedar-command360/backend/.env
 Environment=PYTHONPATH=/home/lightworld/webapps/cedar-command360/runtime/current/python-deps
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3.11 manage.py scan_handover_reminders
+ExecStart=/usr/bin/python3.11 manage.py scan_handover_reminders --batch-size 50 --max-batches 10 --max-seconds 80
 TimeoutStartSec=120
+TimeoutStopSec=35
+KillSignal=SIGTERM
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=full

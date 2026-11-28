@@ -28,3 +28,13 @@ class HandoverReminder(models.Model):
             models.Index(fields=["recipient", "read_at", "-created_at"],
                          name="handover_reminder_inbox_idx"),
         ]
+
+
+class ScanCheckpoint(models.Model):
+    """Durable internal scanner cursor, never a tenant-facing record."""
+    key = models.CharField(max_length=64,primary_key=True)
+    cursor = models.PositiveBigIntegerField(default=0)
+    ceiling = models.PositiveBigIntegerField(default=0)
+    cutoff = models.DateTimeField(null=True,blank=True)
+    last_completed_at = models.DateTimeField(null=True,blank=True)
+    updated_at = models.DateTimeField(auto_now=True)

@@ -1,8 +1,8 @@
 """Idempotent reminders for overdue, currently actionable handovers."""
 from django.db import transaction
-from django.db.models import F, Q, Exists, OuterRef
+from django.db.models import F, Q, Exists, OuterRef, Max
 from django.utils import timezone
-from .models import AccessGrant, Employee, HandoverReminder, ShiftHandover
+from .models import AccessGrant, Employee, HandoverReminder, ShiftHandover, ScanCheckpoint
 from .shift_handover_views import SUPERVISOR_ROLES, _followup, _overdue_queryset
 
 
@@ -47,38 +47,74 @@ def _recipient_ids(handover):
     return []
 
 
+def _due_rows(cutoff,cursor,ceiling=None):
+    rows=ShiftHandover.objects.filter(pk__gt=cursor,created_at__lte=cutoff,
+        branch__status="active",site__status="active")
+    if ceiling is not None:
+        rows=rows.filter(pk__lte=ceiling)
+    return _overdue_queryset(rows,"overdue_all",cutoff).order_by("pk")
+
+
+def _create_for(pk,cutoff):
+    with transaction.atomic():
+        handover=ShiftHandover.objects.select_for_update(of=("self",)).select_related(
+            "branch","site","incoming__employee","incoming__shift").filter(pk=pk).first()
+        if handover is None:
+            return 0
+        due,_=_followup(handover)
+        if not due or due>=cutoff:
+            return 0
+        created=0
+        for recipient in _recipient_ids(handover):
+            _,new=HandoverReminder.objects.get_or_create(
+                handover=handover,recipient_id=recipient,stage=handover.status,
+                defaults={"due_at":due,"created_at":timezone.now()})
+            created+=int(new)
+        return created
+
+
 def scan_handover_reminders(now=None):
-    now = now or timezone.now()
-    created = 0
-    # Keyset iteration visits all due rows without silently dropping older work.
-    cursor = 0
+    """Compatibility full scan for explicit isolated test/administrative use."""
+    now=now or timezone.now()
+    cursor=created=0
     while True:
-        ids = list(_overdue_queryset(
-            ShiftHandover.objects.filter(pk__gt=cursor, created_at__lte=now,
-                branch__status="active", site__status="active"),
-            "overdue_all", now,
-        ).order_by("pk").values_list("pk", flat=True)[:200])
+        ids=list(_due_rows(now,cursor).values_list("pk",flat=True)[:200])
         if not ids:
-            break
-        cursor = ids[-1]
+            return created
         for pk in ids:
-            with transaction.atomic():
-                # Lock the handover only; its action endpoint uses the same row.
-                handover = ShiftHandover.objects.select_for_update(of=("self",)).select_related(
-                    "branch", "site", "incoming__employee", "incoming__shift"
-                ).filter(pk=pk).first()
-                if handover is None:
-                    continue
-                due, _ = _followup(handover)
-                if not due or due >= now:
-                    continue
-                for recipient in _recipient_ids(handover):
-                    _, new = HandoverReminder.objects.get_or_create(
-                        handover=handover, recipient_id=recipient,
-                        stage=handover.status, defaults={"due_at": due, "created_at": now},
-                    )
-                    created += int(new)
-    return created
+            created+=_create_for(pk,now)
+        cursor=ids[-1]
+
+
+@transaction.atomic
+def scan_handover_reminder_batch(now=None,*,limit=50):
+    """Commit reminders and cursor together. A crash retries the entire batch.
+
+    Serialize workers on the named checkpoint; workflow writers lock only
+    handover rows. Each cycle freezes its upper ID and time cutoff so newer
+    records cannot starve older overdue work. Revoked grants are rechecked.
+    """
+    if type(limit) is not int or not 1<=limit<=100:
+        raise ValueError("Batch limit must be 1–100.")
+    now=now or timezone.now()
+    ScanCheckpoint.objects.get_or_create(key="handover-reminders")
+    checkpoint=ScanCheckpoint.objects.select_for_update().get(pk="handover-reminders")
+    if checkpoint.cutoff is None:
+        checkpoint.cutoff=now
+        checkpoint.cursor=0
+        checkpoint.ceiling=ShiftHandover.objects.aggregate(high=Max("pk"))["high"] or 0
+    ids=list(_due_rows(checkpoint.cutoff,checkpoint.cursor,checkpoint.ceiling).values_list("pk",flat=True)[:limit+1])
+    selected=ids[:limit]
+    created=sum(_create_for(pk,checkpoint.cutoff) for pk in selected)
+    completed=len(ids)<=limit
+    if completed:
+        checkpoint.cursor=checkpoint.ceiling=0
+        checkpoint.cutoff=None
+        checkpoint.last_completed_at=now
+    elif selected:
+        checkpoint.cursor=selected[-1]
+    checkpoint.save(update_fields=["cursor","ceiling","cutoff","last_completed_at","updated_at"])
+    return {"processed":len(selected),"created":created,"cycle_complete":completed}
 
 
 def eligible_reminders(user):
