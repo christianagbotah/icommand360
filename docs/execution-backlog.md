@@ -60,7 +60,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 
 - [ ] D01 Client service portal with contractual limited evidence/incident views and explicit consent.
 - [~] D02 SLA obligations linked to active security contracts, correct branch, effective dates and audit.
-- [ ] D03 Scheduled contract invoice and receivable reminders with safe idempotency and human approvals.
+- [~] D03 Scheduled contract invoice and receivable reminders with safe idempotency and human approvals.
 - [ ] D04 Invoicing revision/credit note chain with payment reconciliation and accounting reversals.
 - [ ] D05 Guard training, licensing and credential expiry register with document privacy restrictions.
 - [ ] D06 Recruitment, onboarding, leave, disciplinary case management (legal review), transfers and exit handover.
@@ -160,3 +160,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - C06/D02 internal slice: explicit contract-linked client severity target with future Ghana effective dates, no overlapping client severity period, scoped active contract validation, append-only policy and audit; new case deadlines choose a single eligible policy and retain existing timestamps. No external dispatch channels, verified delivery or contractual certification. 0041 additive; migration guard/tests follow. Contract amendment/termination policies and approval remain open.
 
 - C09 first slice: four synthetic decision exercises in isolated client-only UI (patrol exception, declined assignment, equipment disagreement, client privacy), instant feedback and score, no live API, incident, timer, dispatch or customer data. 0041 pinned in migration guard with contract future-date, sibling-scope, overlap and deadline snapshot regression. Full browser and workflow acceptance pending.
+
+- D03 first slice: scoped internal overdue/upcoming receivables and contract renewal queue with exact decimal recorded payment balance, currency-aware display, stale balance/due-date check, idempotent human review and audit. No invoice issuance, schedule engine, accounting posting, bank reconciliation or customer reminder delivery. Regression source committed; CI required.

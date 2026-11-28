@@ -1,0 +1,112 @@
+"""Internal receivable and contract renewal review; never issue invoices or send reminders."""
+from datetime import timedelta
+from decimal import Decimal,InvalidOperation
+from django.db import transaction
+from django.db.models import F,Q,Sum,Value,DecimalField
+from django.db.models.functions import Coalesce
+from django.utils import timezone
+from rest_framework.decorators import api_view,permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.exceptions import ValidationError
+from .branch_access import management_scopes
+from .control_room_reporting_views import positive,reply,GHANA
+from .models import AuditEvent,Contract,Invoice,Payment
+
+ROLES={"admin","executive","finance"}
+MONEY=DecimalField(max_digits=19,decimal_places=2)
+
+
+def invoices(user):
+    orgs,branches=management_scopes(user,ROLES)
+    return Invoice.objects.filter(Q(organisation_id__in=orgs)|Q(branch_id__in=branches),
+        branch__isnull=False,branch__organisation_id=F("organisation_id"),
+        client__organisation_id=F("organisation_id"),client__branch_id=F("branch_id")
+    ).filter(Q(contract__isnull=True)|Q(contract__organisation_id=F("organisation_id"),
+        contract__branch_id=F("branch_id"),contract__client_id=F("client_id")))
+
+
+def scoped(qs,request):
+    for field in ("organisation","branch"):
+        raw=request.query_params.get(field)
+        if raw is not None:qs=qs.filter(**{field+"_id":positive(raw,field)})
+    return qs
+
+
+def balances(qs):
+    return qs.annotate(paid=Coalesce(Sum("payments__amount",filter=Q(
+        payments__organisation_id=F("organisation_id"),payments__branch_id=F("branch_id"))),
+        Value(Decimal("0.00")),output_field=MONEY)).annotate(balance=F("total")-F("paid"))
+
+
+def review_key(invoice,today,balance):
+    return f"{invoice.pk}:{today.isoformat()}:{balance:.2f}:{invoice.due_on.isoformat()}"
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def reminders(request):
+    today=timezone.localdate(timezone=GHANA)
+    page=positive(request.query_params.get("page","1"),"page",100000)
+    status=request.query_params.get("status","all")
+    if status not in ("all","overdue","upcoming"):raise ValidationError({"status":"Invalid filter."})
+    qs=balances(scoped(invoices(request.user),request).filter(status__in=("issued","part_paid"),
+        due_on__lte=today+timedelta(days=7))).filter(balance__gt=0)
+    summary={"overdue":qs.filter(due_on__lt=today).count(),"upcoming":qs.filter(due_on__gte=today).count()}
+    if status=="overdue":qs=qs.filter(due_on__lt=today)
+    if status=="upcoming":qs=qs.filter(due_on__gte=today)
+    total=qs.count()
+    rows=list(qs.select_related("client","branch").order_by("due_on","pk")[(page-1)*25:page*25])
+    keys=[review_key(x,today,x.balance) for x in rows]
+    reviewed={(x.organisation_id,x.resource_id) for x in AuditEvent.objects.filter(resource="ReceivableReminder",
+        action="receivable_followup_reviewed",resource_id__in=keys,organisation_id__in={r.organisation_id for r in rows})}
+    orgs,branches=management_scopes(request.user,ROLES)
+    contracts=scoped(Contract.objects.filter(Q(organisation_id__in=orgs)|Q(branch_id__in=branches),
+        branch__isnull=False,branch__organisation_id=F("organisation_id"),client__organisation_id=F("organisation_id"),
+        client__branch_id=F("branch_id"),status="active",ends_on__gte=today,ends_on__lte=today+timedelta(days=30)),request)
+    renewal_total=contracts.count()
+    renewals=[{"id":c.pk,"number":c.contract_number,"client":c.client.name,"branch":c.branch.name,"ends_on":c.ends_on.isoformat()} for c in contracts.select_related("client","branch").order_by("ends_on","pk")[:25]]
+    return reply({"results":[{"id":x.pk,"number":x.number,"client":x.client.name,"branch":x.branch.name,
+        "currency":x.currency,"total":format(x.total,".2f"),"recorded_paid":format(x.paid,".2f"),
+        "outstanding":format(x.balance,".2f"),"due_on":x.due_on.isoformat(),"days_overdue":max((today-x.due_on).days,0),
+        "reviewed_today":(x.organisation_id,review_key(x,today,x.balance)) in reviewed} for x in rows],
+        "summary":summary,"total":total,"page":page,"page_size":25,"as_of":today.isoformat(),
+        "renewals":renewals,"renewal_total":renewal_total,
+        "notice":"Internal review of recorded invoices and payments; not bank reconciliation. No customer messages, scheduled invoices or payment transactions are created."})
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def review(request,invoice_id):
+    d=request.data
+    if not isinstance(d,dict):raise ValidationError({"detail":"Submit JSON."})
+    note=d.get("note");raw=d.get("outstanding")
+    if not isinstance(note,str) or not 10<=len(note.strip())<=700 or not isinstance(raw,str) or len(raw)>22:
+        raise ValidationError({"detail":"Provide recorded balance and a 10–700 character rationale."})
+    try:
+        expected=Decimal(raw)
+        if not expected.is_finite() or expected<=0 or expected!=expected.quantize(Decimal("0.01")):raise InvalidOperation()
+    except (InvalidOperation,ValueError):
+        raise ValidationError({"outstanding":"Invalid decimal balance."})
+    today=timezone.localdate(timezone=GHANA)
+    with transaction.atomic():
+        invoice=invoices(request.user).select_for_update(of=("self",)).filter(pk=invoice_id).first()
+        if invoice is None:return reply({"detail":"Invoice not found."},404)
+        if invoice.status not in ("issued","part_paid") or invoice.due_on>today+timedelta(days=7):
+            return reply({"detail":"Invoice no longer requires review."},409)
+        payments=Payment.objects.filter(invoice=invoice)
+        if payments.exclude(organisation_id=invoice.organisation_id,branch_id=invoice.branch_id).exists():
+            return reply({"detail":"Payment scope inconsistent. Finance reconciliation required."},409)
+        paid=payments.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+        balance=invoice.total-paid
+        if balance!=expected or balance<=0 or d.get("due_on")!=invoice.due_on.isoformat():
+            return reply({"detail":"Recorded balance or deadline changed. Refresh before review."},409)
+        key=review_key(invoice,today,balance)
+        old=AuditEvent.objects.filter(organisation_id=invoice.organisation_id,resource="ReceivableReminder",
+            resource_id=key,action="receivable_followup_reviewed").first()
+        if old:return reply({"id":old.pk,"replayed":True})
+        entry=AuditEvent.objects.create(actor=request.user,organisation_id=invoice.organisation_id,
+            resource="ReceivableReminder",resource_id=key,action="receivable_followup_reviewed",
+            changes={"branch_id":invoice.branch_id,"invoice_id":invoice.pk,"currency":invoice.currency,
+                "outstanding":format(balance,".2f"),"due_on":invoice.due_on.isoformat(),"review_day":today.isoformat(),
+                "note":note.strip(),"customer_message_sent":False,"payment_changed":False})
+        return reply({"id":entry.pk,"replayed":False},201)

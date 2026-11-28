@@ -7,6 +7,7 @@ import AppearanceStudio from "../components/AppearanceStudio";
 import BranchNetwork, { type BranchSummary } from "../components/BranchNetwork";
 import BranchWorkflows from "../components/BranchWorkflows";
 import BranchFinance from "../components/BranchFinance";
+import ReceivableReminders from "../components/ReceivableReminders";
 import BranchAccessStudio from "../components/BranchAccessStudio";
 import LedgerStudio from "../components/LedgerStudio";
 import ProcurementStudio from "../components/ProcurementStudio";
@@ -697,6 +698,7 @@ export default function Home() {
           <span className="result-count">{total.toLocaleString()} record{total===1?"":"s"}</span>
         </div>
         {error&&<div className="inline-error"><AlertCircle size={17}/>{error}</div>}
+        {section==="invoices"&&orgId&&<ReceivableReminders key={"receivables:"+orgId+":"+String(branchId)} orgId={orgId} branchId={branchId}/>}
         {section==="my-shifts"&&<AttendanceCorrections mode="mine" organisation={orgId} branch={branchId}/>}
         {section==="my-shifts"&&<p className="duty-attestation-hint"><ShieldCheck size={16}/> Duty check-in/out records your personal declaration and the server timestamp. It does not independently verify your location.</p>}
         {attendanceNotice&&section==="my-shifts"&&<div className="duty-success"><Check size={16}/>{attendanceNotice}</div>}
