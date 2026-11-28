@@ -164,3 +164,12 @@ class PatrolExceptionTests(TestCase):
         item.refresh_from_db()
         self.assertEqual(item.status,PatrolException.Status.RESOLVED)
         self.assertEqual(PatrolException.objects.count(),1)
+
+    def test_bounded_scan_skips_already_registered_older_rounds(self):
+        later=PatrolRound.objects.create(route=self.route,officer=self.officer,
+            scheduled_start=self.round.scheduled_start+timedelta(minutes=10),
+            scheduled_end=self.round.scheduled_end+timedelta(minutes=10),created_by=self.manager)
+        self.assertEqual(scan_overdue(now=self.now,batch_limit=1)["missed_round"],1)
+        self.assertEqual(scan_overdue(now=self.now,batch_limit=1)["missed_round"],1)
+        self.assertTrue(PatrolException.objects.filter(round=later).exists())
+        self.assertEqual(scan_overdue(now=self.now,batch_limit=1)["missed_round"],0)

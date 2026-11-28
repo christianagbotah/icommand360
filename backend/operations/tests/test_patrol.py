@@ -199,3 +199,33 @@ class PatrolWorkflowsTests(TestCase):
         AccessGrant.objects.filter(user=self.guard).delete()
         self.api.force_authenticate(user=self.guard)
         self.assertEqual(self.api.get("/api/v1/patrol/my-rounds/").data["results"],[])
+
+    def test_durable_checkpoint_attempt_limit_survives_cache_reset(self):
+        route_id=self.route()
+        checkpoint,code=self.checkpoint(route_id,"Gate")
+        round_id=self.schedule(route_id)
+        self.api.force_authenticate(user=self.guard)
+        self.assertEqual(self.api.post(f"/api/v1/patrol/rounds/{round_id}/start/",{},format="json").status_code,200)
+        path=f"/api/v1/patrol/rounds/{round_id}/checkpoints/{checkpoint}/verify/"
+        wrong="000000000000" if code!="000000000000" else "111111111111"
+        for _ in range(5):
+            self.assertEqual(self.api.post(path,{"code":wrong},format="json").status_code,403)
+        cache.clear()
+        blocked=self.api.post(path,{"code":code},format="json")
+        self.assertEqual(blocked.status_code,429,blocked.data)
+        self.assertEqual(PatrolVisit.objects.count(),0)
+        self.assertEqual(AuditEvent.objects.filter(action="patrol_checkpoint_denied").count(),5)
+        self.assertNotIn(wrong,str(list(AuditEvent.objects.filter(action="patrol_checkpoint_denied").values("changes"))))
+        AuditEvent.objects.filter(action="patrol_checkpoint_denied").update(occurred_at=timezone.now()-timedelta(minutes=16))
+        self.assertEqual(self.api.post(path,{"code":code},format="json").status_code,200)
+
+    def test_revoked_deployment_prevents_checkpoint_recording(self):
+        route_id=self.route()
+        point,code=self.checkpoint(route_id,"Gate")
+        round_id=self.schedule(route_id)
+        self.api.force_authenticate(user=self.guard)
+        self.assertEqual(self.api.post(f"/api/v1/patrol/rounds/{round_id}/start/",{},format="json").status_code,200)
+        Deployment.objects.filter(employee=self.officer).update(status="ended")
+        result=self.api.post(f"/api/v1/patrol/rounds/{round_id}/checkpoints/{point}/verify/",{"code":code},format="json")
+        self.assertEqual(result.status_code,403,result.data)
+        self.assertEqual(PatrolVisit.objects.count(),0)
