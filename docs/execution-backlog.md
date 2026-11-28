@@ -37,7 +37,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 
 - [~] B01 Tie shift handover visibility to fresh guard-grant authorization and active assignment context.
 - [~] B02 Supervisor-approved exception closure, evidence references and mandatory rationale without automatic payroll postings.
-- [ ] B03 Branch coverage quality score separating scheduled, recorded attendance and independently verified presence.
+- [~] B03 Branch coverage quality score separating scheduled, recorded attendance and independently verified presence.
 - [ ] B04 Approved geofence capture and location retention policy, opt-in mobile permission and anti-spoof risk disclaimers.
 - [ ] B05 Time-limited QR/NFC post proof with replay protection, site device pairing and independently authenticated verifier.
 - [ ] B06 Offline-first officer duty/patrol queue with signed client event IDs and server conflict-resolution audit.
@@ -126,3 +126,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - 2026-11-28: B01 follow-on security audit adds shared live guard/employee/site/branch authorization for my-shifts, attendance self-attestation, correction history and handover actions; stale revoked claims may be rejected but cannot alter attendance. Role and scope regressions added. CI required; no release. VPS recovered to 70% (96 GiB free) but old project releases and previously preserved dirty A08 checkout still present; cleanup not certified complete.
 
 - B02: existing correction closure extended with exact-duty scoped internal self-attestation audit references, mandatory written rationale, independent manager and no automatic payroll changes. No uploads or external evidence URLs. UI selection and negative tests committed; CI pending.
+
+- B03: read-only ended-duty record completeness and per-branch aggregates, separate scheduled, recorded check-in, complete timestamp, recorded absence and independently verified presence (not measured). Exact scope totals independent of exception filter; responsive UI and no-write regression. Not a physical coverage or contractual SLA score. CI pending.

@@ -5,7 +5,7 @@ payroll entitlement, geolocation, or disciplinary findings.
 """
 from datetime import timedelta
 
-from django.db.models import Case, CharField, Count, Exists, OuterRef, Q, Value, When
+from django.db.models import Case, CharField, Count, Exists, F, OuterRef, Q, Value, When
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import ValidationError
@@ -54,12 +54,40 @@ def attendance_coverage(request):
         Q(shift__organisation_id__in=orgs) | Q(shift__branch_id__in=branches),
         shift__starts_at__gte=earliest, shift__starts_at__lte=now,
         shift__ends_at__lte=now,
+        shift__site__organisation_id=F("shift__organisation_id"),
+        employee__organisation_id=F("shift__organisation_id"),
+    ).filter(
+        Q(shift__branch__isnull=True, shift__site__branch__isnull=True)
+        | Q(shift__branch__organisation_id=F("shift__organisation_id"),
+            shift__site__branch_id=F("shift__branch_id"))
     )
     for key, field in (("organisation", "shift__organisation_id"),
                        ("branch", "shift__branch_id")):
         value = request.query_params.get(key)
         if value is not None:
             qs = qs.filter(**{field: _positive(value, key, min_value=1, max_value=2**31 - 1)})
+    # Count all ended scheduled duty assignments before exception-state filtering.
+    # Never treat a manual record or a supervisor correction as physical verification.
+    recorded = Q(attendance__in=("present", "late"), check_in__isnull=False)
+    complete = recorded & Q(check_out__isnull=False, check_out__gt=F("check_in"))
+    metrics = dict(
+        scheduled_duties=Count("pk"),
+        recorded_check_in=Count("pk", filter=recorded),
+        recorded_complete=Count("pk", filter=complete),
+        recorded_absent=Count("pk", filter=Q(attendance="absent")),
+    )
+    def metric_row(row):
+        total = row["scheduled_duties"]
+        return {**row,
+            "recorded_completeness_pct": round(100*row["recorded_complete"]/total, 1) if total else None,
+            "independently_verified_presence": None,
+            "verification_status": "not_measured",
+        }
+    quality = metric_row(qs.aggregate(**metrics))
+    branches_qs = qs.order_by().values("shift__organisation_id", "shift__branch_id", "shift__branch__name").annotate(
+        **metrics).order_by("shift__organisation_id", "shift__branch_id")
+    branch_total = branches_qs.count()
+    branch_quality = [metric_row(row) for row in branches_qs[:100]]
     missing_check_in = Q(check_in__isnull=True, check_out__isnull=True, attendance="scheduled")
     missing_check_out = Q(
         check_in__isnull=False, check_out__isnull=True, attendance__in=("present", "late"),
@@ -106,8 +134,11 @@ def attendance_coverage(request):
             "pending_correction": bool(item.pending_correction),
         })
     next_offset = offset + len(rows) if offset + len(rows) < total else None
-    return Response({
+    response = Response({
         "results": results,
+        "quality": quality,
+        "branch_quality": branch_quality,
+        "branch_quality_total": branch_total,
         "summary": summary,
         "total": total,
         "limit": limit,
@@ -122,3 +153,5 @@ def attendance_coverage(request):
             "no attendance, incident, payroll or payment records were changed."
         ),
     })
+    response["Cache-Control"] = "private, no-store"
+    return response

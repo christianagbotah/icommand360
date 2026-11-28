@@ -11,7 +11,9 @@ type RecordItem={
   pending_correction:boolean;
 };
 type Summary=Record<State,number>;
-type ResponseBody={results:RecordItem[];summary:Summary;total:number;has_more:boolean;};
+type Quality={scheduled_duties:number;recorded_check_in:number;recorded_complete:number;recorded_absent:number;recorded_completeness_pct:number|null;independently_verified_presence:null;verification_status:"not_measured"};
+type BranchQuality=Quality&{"shift__organisation_id":number;"shift__branch_id":number|null;"shift__branch__name":string|null};
+type ResponseBody={results:RecordItem[];summary:Summary;total:number;has_more:boolean;quality:Quality;branch_quality:BranchQuality[];branch_quality_total:number};
 const pageSize=25;
 const labels:Record<State,string>={
   all:"All exceptions",unconfirmed_check_in:"No confirmed check-in",
@@ -27,11 +29,12 @@ export default function AttendanceCoverage({organisation,branch}:{
   const [offset,setOffset]=useState(0),[items,setItems]=useState<RecordItem[]>([]);
   const [summary,setSummary]=useState<Summary>(emptySummary);
   const [total,setTotal]=useState(0),[more,setMore]=useState(false);
+  const [quality,setQuality]=useState<Quality|null>(null),[branchQuality,setBranchQuality]=useState<BranchQuality[]>([]),[branchTotal,setBranchTotal]=useState(0);
   const [loading,setLoading]=useState(true),[error,setError]=useState("");
   const generation=useRef(0);
   const reload=useCallback(async()=>{
     const current=++generation.current;
-    setLoading(true);setError("");setItems([]);
+    setLoading(true);setError("");setItems([]);setQuality(null);setBranchQuality([]);setBranchTotal(0);
     const query=new URLSearchParams({status,window,offset:String(offset),limit:String(pageSize)});
     if(organisation!==null)query.set("organisation",String(organisation));
     if(branch!==null)query.set("branch",String(branch));
@@ -44,7 +47,7 @@ export default function AttendanceCoverage({organisation,branch}:{
       if(current!==generation.current)return;
       if(offset>=payload.total&&offset>0){setOffset(Math.max(0,offset-pageSize));return}
       setItems(payload.results);setSummary(payload.summary);
-      setTotal(payload.total);setMore(payload.has_more);
+      setTotal(payload.total);setMore(payload.has_more);setQuality(payload.quality);setBranchQuality(payload.branch_quality);setBranchTotal(payload.branch_quality_total);
     }catch(e){
       if(current!==generation.current)return;
       setSummary(emptySummary());setTotal(0);setMore(false);
@@ -67,6 +70,22 @@ export default function AttendanceCoverage({organisation,branch}:{
       Missing check-out is highlighted only 12 hours after duty ends.
       This watchlist is read-only and never changes payroll or disciplinary records.
     </p>
+    {quality&&<section aria-label="Recorded duty coverage quality" className="handover-start panel">
+      <div className="handover-section-head"><div><h4>Recorded duty coverage</h4><p>Ended scheduled duty assignments in the selected period, before exception filtering.</p></div></div>
+      <div className="handover-form-grid">
+        <div><small>Scheduled duties</small><h3>{quality.scheduled_duties.toLocaleString("en-GH")}</h3></div>
+        <div><small>Recorded check-ins</small><h3>{quality.recorded_check_in.toLocaleString("en-GH")}</h3></div>
+        <div><small>Complete recorded timestamps</small><h3>{quality.recorded_complete.toLocaleString("en-GH")}</h3></div>
+        <div><small>Record completeness</small><h3>{quality.recorded_completeness_pct===null?"—":quality.recorded_completeness_pct.toFixed(1)+"%"}</h3></div>
+      </div>
+      <p>Recorded absent: {quality.recorded_absent.toLocaleString("en-GH")}. Independently verified physical presence: <strong>Not measured</strong>.</p>
+      {branchQuality.length>1&&<div className="command-inbox-list">{branchQuality.map(b=><article key={String(b.shift__organisation_id)+":"+String(b.shift__branch_id)}>
+        <div><strong>{b.shift__branch__name||"Head office"}</strong><p>{b.recorded_complete} complete / {b.scheduled_duties} ended duties · {b.recorded_check_in} check-ins · {b.recorded_absent} recorded absent</p></div>
+        <span>{b.recorded_completeness_pct===null?"—":b.recorded_completeness_pct.toFixed(1)+"%"}</span>
+      </article>)}</div>}
+      {branchTotal>100&&<small>First 100 branch groups shown; consolidated totals include all authorized groups.</small>}
+      <small>Completeness measures timestamp records, not staffing adequacy, physical attendance, contractual SLA or payroll eligibility.</small>
+    </section>}
     <div className="attendance-corrections-summary">
       {(["all","unconfirmed_check_in","overdue_check_out"] as State[]).map(value=>
         <button key={value} type="button" aria-pressed={status===value}
