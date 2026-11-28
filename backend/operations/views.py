@@ -296,6 +296,20 @@ class ShiftViewSet(ScopedViewSet):
     edit_roles = {"admin", "executive", "operations"}
     filterset_fields = ["branch", "site", "organisation"]
 
+    @transaction.atomic
+    def perform_update(self, serializer):
+        current = models.Shift.objects.select_for_update().get(pk=self.get_object().pk)
+        self.check_write_scope(current, serializer.validated_data)
+        # Existing assignments and contractual targets bind the scheduled window.
+        # Changing it would bypass overlap and contract-scope checks.
+        fields = ("organisation", "branch", "site", "starts_at", "ends_at")
+        changed = any(key in serializer.validated_data and serializer.validated_data[key] != getattr(current,key)
+                      for key in fields)
+        if changed and (current.assignments.exists() or models.ShiftStaffingTarget.objects.filter(shift=current).exists()):
+            raise ValidationError({"detail":"Use a reviewed roster rescheduling workflow; assigned or contracted shifts cannot be moved directly."})
+        serializer.instance = current
+        return super().perform_update(serializer)
+
 
 class ShiftAssignmentViewSet(ScopedViewSet):
     model = models.ShiftAssignment
@@ -303,6 +317,36 @@ class ShiftAssignmentViewSet(ScopedViewSet):
     module_roles = {"admin", "executive", "operations"}
     edit_roles = {"admin", "executive", "operations"}
     filterset_fields = ["attendance", "employee", "shift"]
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        data=serializer.validated_data
+        shift=models.Shift.objects.select_for_update().get(pk=data["shift"].pk)
+        employee=models.Employee.objects.select_for_update().get(pk=data["employee"].pk)
+        # Authorize the selected shift before inspecting any conflicting duty.
+        if shift.branch_id is None:
+            raise ValidationError({"shift":"Select a shift with an operating branch."})
+        permitted_branch(self.request.user,shift.branch,shift.organisation_id,self.edit_roles)
+        if (employee.organisation_id!=shift.organisation_id or employee.branch_id!=shift.branch_id
+                or employee.status!="active" or shift.site.status!="active"
+                or shift.site.organisation_id!=shift.organisation_id or shift.site.branch_id!=shift.branch_id):
+            raise ValidationError({"employee":"Choose an active employee in the operating branch and an active site."})
+        if models.ShiftAssignment.objects.filter(employee=employee,
+                shift__starts_at__lt=shift.ends_at,shift__ends_at__gt=shift.starts_at).exists():
+            raise ValidationError({"employee":"The officer has an overlapping scheduled duty. Review availability before assignment."})
+        # Serializer still goes through the normal scoped creation and audit.
+        data["shift"]=shift;data["employee"]=employee
+        return super().perform_create(serializer)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        current=models.ShiftAssignment.objects.select_for_update().get(pk=self.get_object().pk)
+        self.check_write_scope(current,serializer.validated_data)
+        if any(key in serializer.validated_data and serializer.validated_data[key]!=getattr(current,key)
+               for key in ("employee","shift")):
+            raise ValidationError({"detail":"Use an independently reviewed duty transfer; direct reassignment is disabled."})
+        serializer.instance=current
+        return super().perform_update(serializer)
 
 
 class IncidentViewSet(ScopedViewSet):

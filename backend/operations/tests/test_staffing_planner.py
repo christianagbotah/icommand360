@@ -78,3 +78,23 @@ class StaffingPlannerTests(TestCase):
         self.assertIsNone(row["vacancies"])
         self.assertEqual(self.api.post(self.path,{**self.body,"revision":1},format="json").status_code,400)
         self.assertEqual(ShiftStaffingTarget.objects.count(),1)
+
+    def test_generic_roster_writes_reject_overlapping_duty_and_direct_transfer(self):
+        other=Shift.objects.create(organisation=self.org,branch=self.branch,site=self.other_site,
+            starts_at=self.shift.starts_at+timedelta(minutes=10),ends_at=self.shift.ends_at+timedelta(minutes=10))
+        result=self.api.post("/api/v1/shift-assignments/",{"shift":other.pk,"employee":self.officer.pk},format="json")
+        self.assertEqual(result.status_code,400,result.data)
+        result=self.api.patch(f"/api/v1/shift-assignments/{self.assignment.pk}/",{"shift":other.pk},format="json")
+        self.assertEqual(result.status_code,400,result.data)
+        result=self.api.patch(f"/api/v1/shifts/{self.shift.pk}/",{"ends_at":(self.shift.ends_at+timedelta(hours=1)).isoformat()},format="json")
+        self.assertEqual(result.status_code,400,result.data)
+        self.assignment.refresh_from_db()
+        self.assertEqual(self.assignment.shift_id,self.shift.pk)
+        self.assertEqual(ShiftAssignment.objects.count(),1)
+
+    def test_adjacent_nonoverlapping_duty_can_be_assigned(self):
+        other=Shift.objects.create(organisation=self.org,branch=self.branch,site=self.other_site,
+            starts_at=self.shift.ends_at,ends_at=self.shift.ends_at+timedelta(hours=1))
+        result=self.api.post("/api/v1/shift-assignments/",{"shift":other.pk,"employee":self.officer.pk},format="json")
+        self.assertEqual(result.status_code,201,result.data)
+        self.assertEqual(ShiftAssignment.objects.count(),2)
