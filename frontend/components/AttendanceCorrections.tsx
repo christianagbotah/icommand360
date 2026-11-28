@@ -14,6 +14,7 @@ type Correction={
 };
 type Duty={id:number;site_name:string;starts_at:string;ends_at:string;
   attendance:string;check_in:string|null;check_out:string|null};
+type Evidence={id:number;action:string;occurred_at:string};
 type StatusFilter="pending"|"approved"|"rejected"|"all";
 type ReviewSummary=Record<StatusFilter,number>;
 type CorrectionList={results:Correction[];summary:ReviewSummary;total:number;
@@ -52,6 +53,19 @@ export default function AttendanceCorrections({mode,organisation,branch}:{
   const [checkIn,setCheckIn]=useState(""),[checkOut,setCheckOut]=useState(""),[reason,setReason]=useState("");
   const [review,setReview]=useState<{id:number;action:"approve"|"reject"}|null>(null);
   const [note,setNote]=useState("");
+  const [evidence,setEvidence]=useState<Evidence[]>([]),[selectedEvidence,setSelectedEvidence]=useState<number[]>([]);
+  const [evidenceBusy,setEvidenceBusy]=useState(false),[evidenceError,setEvidenceError]=useState("");
+  const evidenceVersion=useRef(0);
+  useEffect(()=>{
+    const generation=++evidenceVersion.current;setEvidence([]);setSelectedEvidence([]);setEvidenceError("");setEvidenceBusy(false);
+    if(!review)return;
+    setEvidenceBusy(true);
+    fetchJson<{results:Evidence[]}>("/api/v1/attendance/corrections/"+review.id+"/evidence/").then(data=>{
+      if(generation===evidenceVersion.current)setEvidence(data.results);
+    }).catch(e=>{if(generation===evidenceVersion.current)setEvidenceError(e instanceof Error?e.message:"Unable to load audit references.");})
+      .finally(()=>{if(generation===evidenceVersion.current)setEvidenceBusy(false);});
+    return()=>{evidenceVersion.current++;};
+  },[review]);
   const reload=useCallback(async()=>{
     const generation=++newestLoad.current;
     setLoading(true);setError("");setItems([]);
@@ -80,7 +94,7 @@ export default function AttendanceCorrections({mode,organisation,branch}:{
     }finally{if(generation===newestLoad.current)setLoading(false)}
   },[mode,organisation,branch,filter,offset]);
   useEffect(()=>{void reload();return()=>{newestLoad.current+=1}},[reload]);
-  useEffect(()=>{setOffset(0)},[mode,organisation,branch]);
+  useEffect(()=>{setOffset(0);setReview(null);setAssignment(null);setNote("");},[mode,organisation,branch]);
 
   async function sendRequest(e:React.FormEvent){
     e.preventDefault();
@@ -103,14 +117,16 @@ export default function AttendanceCorrections({mode,organisation,branch}:{
   }
   async function sendDecision(e:React.FormEvent){
     e.preventDefault();
-    if(!review||busy||note.trim().length<10)return;
+    if(!review||busy||evidenceBusy||note.trim().length<10)return;
+    const generation=evidenceVersion.current;
     if(!(await confirm({title:review.action==="approve"?"Approve correction":"Reject correction",
       description:"Record a supervisor decision. Approval updates the duty record with a before/after audit entry; no physical presence verification or payroll adjustment is implied.",
       confirmLabel:"Record decision",tone:"caution"})))return;
+    if(generation!==evidenceVersion.current)return;
     setBusy(true);setError("");setNotice("");
     try{
       await fetchJson("/api/v1/attendance/corrections/"+review.id+"/decision/",{
-        method:"POST",body:JSON.stringify({action:review.action,note:note.trim()})});
+        method:"POST",body:JSON.stringify({action:review.action,note:note.trim(),evidence_event_ids:selectedEvidence})});
       setReview(null);setNote("");
       setNotice("Reviewer decision saved. Payroll must be reconciled independently.");
       await reload();
@@ -206,9 +222,19 @@ export default function AttendanceCorrections({mode,organisation,branch}:{
         <strong>{review.action==="approve"?"Approve correction":"Reject correction"}</strong>
         <label>Independent review note<textarea value={note} onChange={e=>setNote(e.target.value)} rows={3}
           required minLength={10} maxLength={700} placeholder="Document the basis for your decision…"/></label>
+        <fieldset className="attendance-corrections-comparison"><legend>Internal audit references (optional)</legend>
+          <small>Self-attested duty timestamps only. No evidence upload or independent proof of presence.</small>
+          {evidenceBusy&&<p role="status">Loading eligible audit records…</p>}
+          {evidenceError&&<p role="alert">{evidenceError}</p>}
+          {!evidenceBusy&&!evidenceError&&evidence.length===0&&<p>No eligible self-attestation records. Explain the basis for the decision.</p>}
+          {evidence.map(event=><label key={event.id}><input type="checkbox" checked={selectedEvidence.includes(event.id)}
+            disabled={busy||(!selectedEvidence.includes(event.id)&&selectedEvidence.length>=20)}
+            onChange={e=>setSelectedEvidence(ids=>e.target.checked?[...ids,event.id]:ids.filter(id=>id!==event.id))}/>
+            {event.action==="self_check_in"?"Check-in":"Checkout"} · {format(event.occurred_at)} · #{event.id}</label>)}
+        </fieldset>
         <div className="attendance-corrections-actions">
           <button type="button" className="secondary" onClick={()=>setReview(null)}>Cancel</button>
-          <button type="submit" className="primary" disabled={busy||note.trim().length<10}>Record decision</button>
+          <button type="submit" className="primary" disabled={busy||evidenceBusy||note.trim().length<10}>Record decision</button>
         </div>
       </form>}
     </article>)}

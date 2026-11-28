@@ -278,6 +278,40 @@ def corrections(request):
     return Response({"ok": True, "correction": _payload(record)}, status=201)
 
 
+def _duty_evidence(assignment):
+    # Only application-generated self-attestation audit records for this
+    # exact duty and original operating scope. No URLs or evidence uploads.
+    shift = assignment.shift
+    return AuditEvent.objects.filter(
+        organisation_id=shift.organisation_id, resource="ShiftAssignment",
+        resource_id=str(assignment.pk), action__in=("self_check_in", "self_check_out"),
+        changes__shift_id=shift.pk, changes__site_id=shift.site_id,
+        changes__branch_id=shift.branch_id,
+    ).order_by("-occurred_at", "-pk")
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def correction_evidence(request, correction_id):
+    record = _visible(request.user).filter(pk=correction_id).first()
+    if not request.user.is_active or record is None or not _managed(request.user, record):
+        return Response({"detail": "Correction not found."}, status=404)
+    candidates = _duty_evidence(record.assignment)
+    decision = AuditEvent.objects.filter(organisation_id=record.assignment.shift.organisation_id,
+        resource="AttendanceCorrection", resource_id=str(record.pk),
+        action__in=("attendance_correction_approved", "attendance_correction_rejected")
+    ).order_by("-pk").first()
+    response = Response({
+        "results": [{"id": event.pk, "action": event.action, "occurred_at": _iso(event.occurred_at)}
+                    for event in candidates[:50]],
+        "total": candidates.count(),
+        "reviewed_evidence_ids": decision.changes.get("evidence_event_ids", []) if decision else [],
+        "notice": "Application self-attestations only; not independent evidence of physical presence.",
+    })
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def decide_correction(request, correction_id):
@@ -289,6 +323,12 @@ def decide_correction(request, correction_id):
     if action not in ("approve", "reject"):
         raise ValidationError({"action": "Choose approve or reject."})
     note = _review_note(request.data.get("note"))
+    raw_evidence = request.data.get("evidence_event_ids", [])
+    if (not isinstance(raw_evidence, list) or len(raw_evidence)>20
+            or any(type(value) is not int or value<1 or value>2**63-1 for value in raw_evidence)):
+        raise ValidationError({"evidence_event_ids": "Choose up to 20 internal audit event identifiers."})
+    if len(set(raw_evidence)) != len(raw_evidence):
+        raise ValidationError({"evidence_event_ids": "Duplicate evidence references are not permitted."})
     with transaction.atomic():
         # First enforce tenant/branch visibility; then acquire the assignment
         # lock BEFORE the correction row. Avoid SELECT FOR UPDATE on nullable
@@ -310,6 +350,9 @@ def decide_correction(request, correction_id):
             return Response({"detail": "You cannot review your own attendance correction."}, status=403)
         if record.status != AttendanceCorrection.Status.PENDING:
             return Response({"detail": "This correction has already been reviewed."}, status=409)
+        evidence_ids = sorted(_duty_evidence(assignment).filter(pk__in=raw_evidence).values_list("pk", flat=True))
+        if evidence_ids != sorted(raw_evidence):
+            raise ValidationError({"evidence_event_ids": "One or more references are not eligible for this duty."})
         source_at_review = _snapshot(assignment)
         stale_source = source_at_review != {
             "attendance": record.original_attendance,
@@ -367,6 +410,8 @@ def decide_correction(request, correction_id):
                 },
                 "physical_presence_verified": False,
                 "automatic_payroll_adjustment": False,
+                "evidence_event_ids": evidence_ids,
+                "evidence_kind": "self_attestation_audit_only",
                 "source_was_stale_at_review": stale_source,
                 "recorded_source_at_review": source_at_review,
             },

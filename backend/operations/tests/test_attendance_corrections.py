@@ -314,3 +314,30 @@ class AttendanceCorrectionTests(TestCase):
         self.api.force_authenticate(user=self.manager)
         self.assertEqual(self.decide(item).status_code, 409)
         self.assertEqual(self.decide(item, action="reject").status_code, 200)
+
+    def test_review_internal_audit_reference_exact_duty_and_scope(self):
+        self.assertEqual(self.request().status_code, 201)
+        correction = AttendanceCorrection.objects.get()
+        event = AuditEvent.objects.create(organisation=self.org, actor=self.guard,
+            resource="ShiftAssignment", resource_id=str(self.assignment.pk), action="self_check_in",
+            changes={"shift_id": self.shift.pk, "site_id": self.shift.site_id, "branch_id": self.branch.pk})
+        unrelated = AuditEvent.objects.create(organisation=self.org, actor=self.other_guard,
+            resource="ShiftAssignment", resource_id=str(self.other_assignment.pk), action="self_check_in",
+            changes={"shift_id": self.shift.pk, "site_id": self.shift.site_id, "branch_id": self.branch.pk})
+        path = f"/api/v1/attendance/corrections/{correction.pk}/evidence/"
+        self.assertEqual(self.api.get(path).status_code, 404)
+        self.api.force_authenticate(user=self.sibling)
+        self.assertEqual(self.api.get(path).status_code, 404)
+        self.api.force_authenticate(user=self.manager)
+        result = self.api.get(path)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual([x["id"] for x in result.data["results"]], [event.pk])
+        decision = f"/api/v1/attendance/corrections/{correction.pk}/decision/"
+        data = {"action": "approve", "note": "Reviewed internal timestamp audit only."}
+        for ids in ([unrelated.pk], [event.pk, event.pk], ["https://example.invalid/evidence"]):
+            self.assertEqual(self.api.post(decision, {**data, "evidence_event_ids": ids}, format="json").status_code, 400)
+        self.assertEqual(self.api.post(decision, {**data, "evidence_event_ids": [event.pk]}, format="json").status_code, 200)
+        self.assertEqual(self.api.get(path).data["reviewed_evidence_ids"], [event.pk])
+        audit = AuditEvent.objects.get(action="attendance_correction_approved")
+        self.assertFalse(audit.changes["automatic_payroll_adjustment"])
+        self.assertFalse(audit.changes["physical_presence_verified"])

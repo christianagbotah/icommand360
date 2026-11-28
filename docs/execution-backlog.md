@@ -36,7 +36,7 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 ## B. Security officer attendance and post coverage
 
 - [~] B01 Tie shift handover visibility to fresh guard-grant authorization and active assignment context.
-- [ ] B02 Supervisor-approved exception closure, evidence references and mandatory rationale without automatic payroll postings.
+- [~] B02 Supervisor-approved exception closure, evidence references and mandatory rationale without automatic payroll postings.
 - [ ] B03 Branch coverage quality score separating scheduled, recorded attendance and independently verified presence.
 - [ ] B04 Approved geofence capture and location retention policy, opt-in mobile permission and anti-spoof risk disclaimers.
 - [ ] B05 Time-limited QR/NFC post proof with replay protection, site device pairing and independently authenticated verifier.
@@ -124,3 +124,5 @@ Legend: [x] committed AND CI-verified and deployed, [~] code in progress, [ ] no
 - A13 checkpoint, 2026-11-27: draft PR #9 commits 8308954, b4c0605 and 7523534 restore prior main pagination source, wire expanded isolated browser acceptance into runner, add real Chromium interactions plus authenticated API checks (mobile/keyboard, encrypted opt-in draft, wrong passphrase, expired envelope, offline/reconnect and lost-response replay, reminder, policy authorization/deadline preservation, escalation, equipment transfer/history/search/pagination, recovery request and independent review). All three changed browser Python files parsed successfully at 7523534; no actual browser, Django or frontend run yet. Actions check 140754699059: budget prevents job start. Live HTTP 200, unchanged runtime 92fea85d, 94% disk, 21G available. Remaining: execute CI, fix real failures, extend scope switch and revocation tests and PostgreSQL concurrency/guarded migration validation, verify each release in dependency order. A14 client-facing confirmation requires approved contractual privacy and sharing policy; no client data publication or real evidence intake before approval.
 
 - 2026-11-28: B01 follow-on security audit adds shared live guard/employee/site/branch authorization for my-shifts, attendance self-attestation, correction history and handover actions; stale revoked claims may be rejected but cannot alter attendance. Role and scope regressions added. CI required; no release. VPS recovered to 70% (96 GiB free) but old project releases and previously preserved dirty A08 checkout still present; cleanup not certified complete.
+
+- B02: existing correction closure extended with exact-duty scoped internal self-attestation audit references, mandatory written rationale, independent manager and no automatic payroll changes. No uploads or external evidence URLs. UI selection and negative tests committed; CI pending.

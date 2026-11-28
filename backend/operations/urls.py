@@ -92,6 +92,7 @@ urlpatterns = [
     path("shift-handovers/<int:handover_id>/events/", shift_handover_views.handover_events),
     path("attendance/corrections/", attendance_correction_views.corrections),
     path("attendance/corrections/<int:correction_id>/decision/", attendance_correction_views.decide_correction),
+    path("attendance/corrections/<int:correction_id>/evidence/", attendance_correction_views.correction_evidence),
     path("supplier-credits/", credit_views.credit_notes),
     path("supplier-credits/<int:pk>/decision/", credit_views.credit_decision),
     path("supplier-payables-aging/", credit_views.payable_aging),
