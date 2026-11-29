@@ -2,10 +2,12 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 spec=importlib.util.spec_from_file_location("archive_guard",Path(__file__).with_name("verify-runtime-archive.py"))
 guard=importlib.util.module_from_spec(spec)
@@ -86,6 +88,41 @@ class ArchiveGuardTests(unittest.TestCase):
                 out.addfile(m,io.BytesIO(data) if data is not None else None)
         checksum=hashlib.sha256(self.bundle.read_bytes()).hexdigest()
         with self.assertRaisesRegex(ValueError,"privileged"):guard.verify(self.bundle,SHA,checksum)
+
+    def test_extracted_privileged_modes_rejected(self):
+        checksum=self.archive();payload=self.root/"payload";payload.mkdir()
+        with tarfile.open(self.bundle) as a:a.extractall(payload,filter="data")
+        for path in (payload,payload/"frontend",payload/"frontend/server.js"):
+            with self.subTest(path=path):
+                original=path.stat().st_mode & 0o777
+                try:
+                    path.chmod(original|0o4000)
+                    with self.assertRaisesRegex(ValueError,"privileged extracted"):
+                        guard.verify(self.bundle,SHA,checksum,payload)
+                finally:path.chmod(original)
+
+    def test_extracted_hardlinks_rejected_including_markers(self):
+        checksum=self.archive();payload=self.root/"payload";payload.mkdir()
+        with tarfile.open(self.bundle) as a:a.extractall(payload,filter="data")
+        marker=payload/".github-verified";marker.write_text("synthetic")
+        outside=self.root/"external-link"
+        for target in (payload/"frontend/server.js",marker):
+            with self.subTest(target=target):
+                os.link(target,outside)
+                try:
+                    with self.assertRaisesRegex(ValueError,"extracted hardlink"):
+                        guard.verify(self.bundle,SHA,checksum,payload)
+                finally:outside.unlink()
+        guard.verify(self.bundle,SHA,checksum,payload)
+
+    def test_directory_scan_error_is_not_ignored(self):
+        checksum=self.archive();payload=self.root/"payload";payload.mkdir()
+        def failed_walk(*args,**kwargs):
+            kwargs["onerror"](PermissionError("synthetic directory read failure"))
+            return iter(())
+        with patch.object(guard.os,"walk",side_effect=failed_walk):
+            with self.assertRaisesRegex(PermissionError,"directory read failure"):
+                guard.verify(self.bundle,SHA,checksum,payload)
 
     def test_manifest_digest_and_full_runtime_required(self):
         checksum=self.archive()

@@ -113,13 +113,21 @@ def compare(archive,entries,root):
     root=Path(root)
     if root.is_symlink() or not root.is_dir():
         raise ValueError("Runtime directory must be a real directory.")
+    if root.lstat().st_mode & 0o7000:
+        raise ValueError("Unexpected privileged extracted root mode.")
     seen=set()
-    # os.walk never follows directory links. Compare their link text instead.
-    for directory,dirs,files in os.walk(root,followlinks=False):
+    def walk_error(error):
+        raise error
+    # Do not silently skip unreadable directories or compare through directory links.
+    for directory,dirs,files in os.walk(root,followlinks=False,onerror=walk_error):
         for basename in dirs+files:
             path=Path(directory)/basename
             name=path.relative_to(root).as_posix()
             st=path.lstat()
+            if st.st_mode & 0o7000:
+                raise ValueError("Unexpected privileged extracted mode: "+name)
+            if stat.S_ISREG(st.st_mode) and st.st_nlink!=1:
+                raise ValueError("Unexpected extracted hardlink: "+name)
             if name in MARKERS:
                 if not stat.S_ISREG(st.st_mode) or st.st_size>256:
                     raise ValueError("Unsafe runtime marker.")
