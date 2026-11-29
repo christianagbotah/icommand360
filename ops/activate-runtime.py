@@ -115,16 +115,44 @@ def restart():
     run('systemctl','restart',*SERVICES)
 
 
-def healthy(attempts=12):
+class RuntimeIdentityError(ActivationError):
+    pass
+
+
+def process_cwd(pid):
+    return os.readlink('/proc/'+pid+'/cwd')
+
+
+def running_release_identity(root):
+    # Resolve the immutable release, not the mutable current symlink.
+    target=pointer(root,'current')
+    pids=[]
+    for unit,directory in zip(SERVICES,('backend','frontend')):
+        run('systemctl','is-active','--quiet',unit)
+        pid=run('systemctl','show',unit,'-p','MainPID','--value')
+        if not re.fullmatch(r'[1-9][0-9]*',pid):
+            raise RuntimeIdentityError('Service has no valid main PID: '+unit)
+        if process_cwd(pid)!=str(root.resolve()/target/directory):
+            raise RuntimeIdentityError('Service is not running from the current release: '+unit)
+        if run('systemctl','show',unit,'-p','MainPID','--value')!=pid:
+            raise RuntimeIdentityError('Main PID changed during verification: '+unit)
+        pids.append(pid)
+    if pointer(root,'current')!=target:
+        raise RuntimeIdentityError('Current release changed during verification.')
+    return target,tuple(pids)
+
+
+def healthy(attempts=12,root=ROOT):
     checks=(('http://127.0.0.1:8184/api/v1/health/','200'),
             ('https://icommand360.lightworldtech.com/','200'),
             ('https://icommand360.lightworldtech.com/api/v1/me/','403'))
     for i in range(attempts):
         try:
-            for unit in SERVICES:run('systemctl','is-active','--quiet',unit)
-            if all(run('curl','-sS','--max-time','5','-o','/dev/null','-w','%{http_code}',url)==code for url,code in checks):
+            identity=running_release_identity(root)
+            if (all(run('curl','-sS','--max-time','5','-o','/dev/null','-w','%{http_code}',url)==code for url,code in checks)
+                    and running_release_identity(root)==identity):
                 return True
-        except (subprocess.SubprocessError,OSError):
+        except (RuntimeIdentityError,subprocess.SubprocessError,OSError):
             pass
         if i+1<attempts:time.sleep(2)
     return False

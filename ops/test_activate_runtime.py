@@ -120,6 +120,39 @@ class RuntimeActivationTests(unittest.TestCase):
             with self.assertRaisesRegex(a.ActivationError,'canonical'):
                 a.verify_units(self.root)
 
+    def test_running_release_identity_rejects_stale_or_missing_processes(self):
+        pids={a.SERVICES[0]:'101',a.SERVICES[1]:'102'}
+        paths={'101':str(self.root/'releases'/OLD/'backend'),
+               '102':str(self.root/'releases'/OLD/'frontend')}
+        def run(*args):
+            return pids[args[2]] if args[1]=='show' else ''
+        with patch.object(a,'run',side_effect=run),patch.object(a,'process_cwd',side_effect=paths.__getitem__):
+            self.assertEqual(a.running_release_identity(self.root),('releases/'+OLD,('101','102')))
+            a.switch(self.root,'current','releases/'+NEW)
+            with self.assertRaisesRegex(a.RuntimeIdentityError,'not running'):
+                a.running_release_identity(self.root)
+            a.switch(self.root,'current','releases/'+OLD)
+            for invalid in ('0','-1','not-a-pid'):
+                pids[a.SERVICES[0]]=invalid
+                with self.assertRaisesRegex(a.RuntimeIdentityError,'valid main PID'):
+                    a.running_release_identity(self.root)
+
+    def test_health_requires_stable_release_and_pid_identity(self):
+        before=('releases/'+OLD,('101','102'))
+        after=('releases/'+OLD,('103','102'))
+        def http(*args):
+            return '403' if args[-1].endswith('/me/') else '200'
+        with patch.object(a,'run',side_effect=http):
+            for second,expected in ((before,True),(after,False)):
+                with patch.object(a,'running_release_identity',side_effect=[before,second]):
+                    self.assertEqual(a.healthy(attempts=1,root=self.root),expected)
+            for error in (a.RuntimeIdentityError('stale'),FileNotFoundError('exited')):
+                with patch.object(a,'running_release_identity',side_effect=error):
+                    self.assertFalse(a.healthy(attempts=1,root=self.root))
+            with patch.object(a,'running_release_identity',side_effect=a.ActivationError('interrupted')):
+                with self.assertRaisesRegex(a.ActivationError,'interrupted'):
+                    a.healthy(attempts=1,root=self.root)
+
     def test_unhealthy_baseline_and_same_candidate_are_refused(self):
         with self.assertRaisesRegex(a.ActivationError,'Former release is not healthy'):
             a.activate(self.root,NEW,self.restart,lambda:False)
