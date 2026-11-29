@@ -1,8 +1,8 @@
 """Internal receivable and contract renewal review; never issue invoices or send reminders."""
 from datetime import timedelta
-from decimal import Decimal,InvalidOperation
+from decimal import Decimal
 from django.db import transaction
-from django.db.models import F,Q,Sum,Value,DecimalField
+from django.db.models import Exists,F,OuterRef,Q,Sum,Value,DecimalField
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework.decorators import api_view,permission_classes
@@ -11,6 +11,7 @@ from rest_framework.exceptions import ValidationError
 from .branch_access import management_scopes
 from .control_room_reporting_views import positive,reply,GHANA
 from .models import AuditEvent,Contract,Invoice,Payment
+from .receivable_math import MAX,parse_outstanding,recorded_balance
 
 ROLES={"admin","executive","finance"}
 MONEY=DecimalField(max_digits=19,decimal_places=2)
@@ -49,8 +50,16 @@ def reminders(request):
     page=positive(request.query_params.get("page","1"),"page",100000)
     status=request.query_params.get("status","all")
     if status not in ("all","overdue","upcoming"):raise ValidationError({"status":"Invalid filter."})
-    qs=balances(scoped(invoices(request.user),request).filter(status__in=("issued","part_paid"),
-        due_on__lte=today+timedelta(days=7))).filter(balance__gt=0)
+    invalid_payments=Payment.objects.filter(invoice_id=OuterRef("pk")).filter(
+        Q(amount__lte=0)|Q(amount__gt=MAX)|Q(branch__isnull=True)|
+        ~Q(organisation_id=OuterRef("organisation_id"))|~Q(branch_id=OuterRef("branch_id")))
+    eligible=balances(scoped(invoices(request.user),request).filter(status__in=("issued","part_paid"),
+        due_on__lte=today+timedelta(days=7))).annotate(bad_payment=Exists(invalid_payments))
+    valid=Q(subtotal__gte=0,subtotal__lte=MAX,tax__gte=0,tax__lte=MAX,
+        total__gt=0,total__lte=MAX,total=F("subtotal")+F("tax"),
+        paid__gte=0,paid__lte=F("total"),bad_payment=False)
+    reconciliation_required=eligible.exclude(valid).count()
+    qs=eligible.filter(valid,balance__gt=0)
     summary={"overdue":qs.filter(due_on__lt=today).count(),"upcoming":qs.filter(due_on__gte=today).count()}
     if status=="overdue":qs=qs.filter(due_on__lt=today)
     if status=="upcoming":qs=qs.filter(due_on__gte=today)
@@ -69,7 +78,7 @@ def reminders(request):
         "currency":x.currency,"total":format(x.total,".2f"),"recorded_paid":format(x.paid,".2f"),
         "outstanding":format(x.balance,".2f"),"due_on":x.due_on.isoformat(),"days_overdue":max((today-x.due_on).days,0),
         "reviewed_today":(x.organisation_id,review_key(x,today,x.balance)) in reviewed} for x in rows],
-        "summary":summary,"total":total,"page":page,"page_size":25,"as_of":today.isoformat(),
+        "summary":summary,"reconciliation_required":reconciliation_required,"total":total,"page":page,"page_size":25,"as_of":today.isoformat(),
         "renewals":renewals,"renewal_total":renewal_total,
         "notice":"Internal review of recorded invoices and payments; not bank reconciliation. No customer messages, scheduled invoices or payment transactions are created."})
 
@@ -83,9 +92,8 @@ def review(request,invoice_id):
     if not isinstance(note,str) or not 10<=len(note.strip())<=700 or not isinstance(raw,str) or len(raw)>22:
         raise ValidationError({"detail":"Provide recorded balance and a 10–700 character rationale."})
     try:
-        expected=Decimal(raw)
-        if not expected.is_finite() or expected<=0 or expected!=expected.quantize(Decimal("0.01")):raise InvalidOperation()
-    except (InvalidOperation,ValueError):
+        expected=parse_outstanding(raw)
+    except ValueError:
         raise ValidationError({"outstanding":"Invalid decimal balance."})
     today=timezone.localdate(timezone=GHANA)
     with transaction.atomic():
@@ -96,8 +104,13 @@ def review(request,invoice_id):
         payments=Payment.objects.filter(invoice=invoice)
         if payments.exclude(organisation_id=invoice.organisation_id,branch_id=invoice.branch_id).exists():
             return reply({"detail":"Payment scope inconsistent. Finance reconciliation required."},409)
-        paid=payments.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
-        balance=invoice.total-paid
+        if payments.filter(Q(amount__lte=0)|Q(amount__gt=MAX)).exists():
+            return reply({"detail":"Invalid recorded payment amount. Finance reconciliation required."},409)
+        paid=payments.aggregate(total=Sum("amount"))["total"]
+        try:
+            balance=recorded_balance(invoice.subtotal,invoice.tax,invoice.total,
+                paid if paid is not None else Decimal("0.00"))
+        except ValueError as exc:return reply({"detail":str(exc)},409)
         if balance!=expected or balance<=0 or d.get("due_on")!=invoice.due_on.isoformat():
             return reply({"detail":"Recorded balance or deadline changed. Refresh before review."},409)
         key=review_key(invoice,today,balance)

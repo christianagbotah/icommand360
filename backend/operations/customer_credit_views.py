@@ -12,6 +12,7 @@ from rest_framework.exceptions import ValidationError
 from .branch_access import corporate_orgs
 from .control_room_reporting_views import positive,reply
 from .customer_credit_math import credit_capacity,parse_money
+from .receivable_math import exact_money,recorded_balance
 from .ledger_views import text_field
 from .models import AuditEvent,CustomerCreditProposal,Payment
 from .receivable_reminder_views import invoices,scoped
@@ -30,11 +31,10 @@ def snapshot(invoice):
     if payments.exclude(organisation_id=invoice.organisation_id,branch_id=invoice.branch_id).exists():
         raise ValueError("Inconsistent payment scope. Reconcile imported records first.")
     records=list(payments.order_by("pk").values_list("pk","amount","received_on")[:10001])
-    if len(records)>10000 or any(amount<=0 for _,amount,_ in records):
+    if len(records)>10000 or any(not exact_money(amount) or amount<=0 for _,amount,_ in records):
         raise ValueError("Payment history requires independent finance reconciliation.")
     paid=sum((amount for _,amount,_ in records),Decimal("0.00"))
-    if invoice.total!=invoice.subtotal+invoice.tax or invoice.total<=0:
-        raise ValueError("Invoice arithmetic does not balance.")
+    recorded_balance(invoice.subtotal,invoice.tax,invoice.total,paid)
     data={"invoice_number":invoice.number,"subtotal":format(invoice.subtotal,".2f"),
         "tax":format(invoice.tax,".2f"),"total":format(invoice.total,".2f"),"currency":invoice.currency,
         "issued_on":invoice.issued_on.isoformat(),"due_on":invoice.due_on.isoformat(),"status":invoice.status,

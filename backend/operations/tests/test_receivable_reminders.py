@@ -97,3 +97,33 @@ class ReceivableReminderTests(TestCase):
         self.invoice.refresh_from_db()
         self.assertEqual(self.invoice.total,Decimal("1000.00"))
         self.assertEqual(Payment.objects.count(),2)
+
+    def test_inconsistent_payment_or_invoice_is_excluded_and_cannot_be_reviewed(self):
+        payment=Payment.objects.get(invoice=self.invoice)
+        path=f"{self.root}{self.invoice.pk}/review/"
+        for change in ({"branch_id":self.sibling.pk},{"branch_id":None},
+                       {"amount":Decimal("-250.00")},{"amount":Decimal("1100.00")}):
+            with self.subTest(change=change):
+                Payment.objects.filter(pk=payment.pk).update(branch_id=self.branch.pk,amount=Decimal("250.00"))
+                Payment.objects.filter(pk=payment.pk).update(**change)
+                data=self.api.get(self.root).data
+                self.assertEqual(data["total"],0)
+                self.assertEqual(data["reconciliation_required"],1)
+                self.assertEqual(self.api.post(path,self.body,format="json").status_code,409)
+                credit={"invoice":self.invoice.pk,"subtotal":"10.00","tax":"0.00",
+                    "reason":"Synthetic reconciliation validation.","submission_id":str(uuid.uuid4())}
+                self.assertEqual(self.api.post("/api/v1/receivables/credit-proposals/",credit,format="json").status_code,409)
+        Payment.objects.filter(pk=payment.pk).update(branch_id=self.branch.pk,amount=Decimal("250.00"))
+        Invoice.objects.filter(pk=self.invoice.pk).update(total=Decimal("999.00"))
+        data=self.api.get(self.root).data
+        self.assertEqual(data["reconciliation_required"],1)
+        self.assertEqual(data["total"],0)
+        self.assertEqual(self.api.post(path,{**self.body,"outstanding":"749.00"},format="json").status_code,409)
+        self.api.force_authenticate(user=self.other)
+        self.assertEqual(self.api.get(self.root).data["reconciliation_required"],0)
+        self.assertFalse(AuditEvent.objects.filter(action="receivable_followup_reviewed").exists())
+
+    def test_review_rejects_noncanonical_decimal_notation(self):
+        path=f"{self.root}{self.invoice.pk}/review/"
+        for amount in ("7.5e2","+750","7_50","750.000"):
+            self.assertEqual(self.api.post(path,{**self.body,"outstanding":amount},format="json").status_code,400)
