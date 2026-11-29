@@ -52,6 +52,14 @@ class BackendReleaseGuardTests(unittest.TestCase):
             self.assertIn(token,command)
         self.assertNotIn("executor.migrate(",command)
 
+    def test_staging_guard_precedes_extraction_and_marker_write(self):
+        script=(ROOT/"ops/deploy-github-runtime.sh").read_text()
+        check='verify_stage_target "$release"'
+        self.assertEqual(script.count(check),2)
+        self.assertLess(script.index(check),script.index('tar --extract'))
+        self.assertLess(script.rindex(check),script.index('> "$release/.migration-stage-only"'))
+        self.assertIn('source "$SCRIPT_DIR/stage-guard.sh"',script)
+
     def test_legacy_backup_is_not_implicitly_rewired(self):
         script=(ROOT/"ops/deploy-github-runtime.sh").read_text()
         self.assertNotIn("systemctl restart icommand360-evidence-backup.service",script)

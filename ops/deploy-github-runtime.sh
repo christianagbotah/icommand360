@@ -67,6 +67,10 @@ asset_digest="$(gh api "repos/$REPO/releases/tags/$TAG" | python3 -c 'import jso
 [[ "$asset_digest" = "sha256:$checksum" ]] || { echo "GitHub asset digest does not match receipt"; exit 1; }
 python3 "$SCRIPT_DIR/verify-runtime-archive.py" "$bundle" "$sha" "$checksum"
 release="$RUNTIME/releases/$sha"
+if [[ "$CMD" = prepare || "$CMD" = plan-chain ]]; then
+  source "$SCRIPT_DIR/stage-guard.sh"
+  verify_stage_target "$release"
+fi
 if [[ "$CMD" = plan-chain && ! -d "$release" ]]; then
   echo "Prepare the verified candidate first"; exit 1
 fi
@@ -181,6 +185,7 @@ fi
 # package was checksum/tag/source/frontend verified, but must NOT become
 # active or be labelled fully GitHub-verified before Django schema checks.
 if [[ "$CMD" = prepare ]]; then
+  verify_stage_target "$release"
   printf '%s\n' "$TAG" > "$release/.migration-stage-only"
   chmod 0644 "$release/.migration-stage-only"
   echo "MIGRATION_PACKAGE_PREPARED tag=$TAG sha=$sha path=$release"
