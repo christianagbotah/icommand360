@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {useConfirmAction} from "./ConfirmationProvider";
+import PostProofTransfer from "./PostProofTransfer";
 type Device={id:number;site_name:string;label:string;state:string;verifier:string;approval_reference:string;can_review:boolean};
 type Visit={id:number;site:string;checkpoint:string;confirmed:boolean;devices:{id:number;label:string}[]};
 type Result={enabled:boolean;notice:string;results?:Device[];total?:number;sites?:{id:number;name:string}[];visits?:Visit[]};
@@ -17,6 +18,7 @@ export default function PostProofStudio({orgId,branchId,manager}:{orgId:number;b
  const [site,setSite]=useState(""),[label,setLabel]=useState(""),[verifier,setVerifier]=useState(""),[key,setKey]=useState(""),[reference,setReference]=useState(""),[selected,setSelected]=useState<number|null>(null),[note,setNote]=useState("");
  const [visit,setVisit]=useState(""),[device,setDevice]=useState(""),[challenge,setChallenge]=useState<Challenge|null>(null),[challengeId,setChallengeId]=useState(""),[signature,setSignature]=useState("");
  const generation=useRef(0),lock=useRef(false);
+ useEffect(()=>{setChallenge(null);setChallengeId("");setSignature("");setVisit("");setDevice("");},[orgId,branchId,manager,open]);
  useEffect(()=>{const v=++generation.current;setData(null);setError("");setSelected(null);if(!open)return;
  const q=new URLSearchParams({organisation:String(orgId),page:String(page)});if(branchId!==null)q.set("branch",String(branchId));
  api<Result>((manager?"post-verifiers/":"post-proofs/")+"?"+q).then(d=>{if(v===generation.current)setData(d);}).catch(e=>{if(v===generation.current)setError(String(e));});
@@ -47,6 +49,7 @@ export default function PostProofStudio({orgId,branchId,manager}:{orgId:number;b
  <div className="handover-pagination"><button type="button" disabled={busy||page<=1} onClick={()=>setPage(p=>p-1)}>Previous</button><button type="button" disabled={busy||page*25>=(data.total??0)} onClick={()=>setPage(p=>p+1)}>Next</button></div></>:<>
  <form className="handover-form-grid" onSubmit={e=>{e.preventDefault();void act("issue");}}><label>Recently recorded checkpoint<select required value={visit} disabled={busy} onChange={e=>{setVisit(e.target.value);setDevice("");setChallenge(null);}}><option value="">Choose checkpoint</option>{data.visits?.map(x=><option key={x.id} value={x.id} disabled={x.confirmed||!x.devices.length}>{x.site} · {x.checkpoint}{x.confirmed?" · confirmed":""}</option>)}</select></label><label>Paired verifier<select required value={device} disabled={busy} onChange={e=>{setDevice(e.target.value);setChallenge(null);}}><option value="">Choose device</option>{selectedVisit?.devices.map(d=><option key={d.id} value={d.id}>{d.label}</option>)}</select></label><button type="submit" className="primary" disabled={busy||!visit||!device}>Issue two-minute challenge</button></form>
  {challenge&&<div className="handover-review-note"><strong>Challenge expires {new Date(challenge.expires_at).toLocaleTimeString("en-GH",{timeZone:"Africa/Accra"})}</strong><p>Send the exact message to the approved external signing device. Never share account credentials or private keys.</p><textarea readOnly rows={4} aria-label="Canonical challenge message" value={challenge.message}/><button type="button" className="secondary" onClick={()=>void navigator.clipboard.writeText(challenge.message).then(()=>setNotice("Challenge copied."),()=>setError("Clipboard unavailable; select the message manually."))}>Copy challenge</button></div>}
+ <PostProofTransfer key={String(orgId)+":"+String(branchId)+":"+String(manager)} challenge={challenge} disabled={busy} onResponse={response=>{setChallengeId(response.challenge);setSignature(response.signature);}}/>
  <form className="handover-form-grid" onSubmit={e=>{e.preventDefault();void act("confirm");}}><h4>Independent supervisor confirmation</h4><label>Challenge UUID<input required value={challengeId} maxLength={36} minLength={36} disabled={busy} onChange={e=>setChallengeId(e.target.value)}/></label><label>Device signature (base64url)<textarea required minLength={86} maxLength={86} value={signature} disabled={busy} onChange={e=>setSignature(e.target.value)}/></label><button type="submit" className="primary" disabled={busy}>Confirm signed challenge</button></form><button type="button" className="secondary" disabled={busy} onClick={()=>setRevision(x=>x+1)}>Refresh eligible visits</button></>)}</>}
  </section>;
 }

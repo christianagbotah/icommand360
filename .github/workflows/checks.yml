@@ -40,6 +40,8 @@ jobs:
         with: { python-version: '3.11' }
       - run: python -m pip install -r runtime-requirements.lock
       - run: python -m pip check
+      - name: Verify standalone external-device signer with synthetic keys
+        run: python -m unittest discover -s ../scripts -p test_post_proof_signer.py -v
       - run: DJANGO_TESTING=1 python manage.py check
       - run: DJANGO_TESTING=1 python manage.py test operations.tests
       - run: DJANGO_TESTING=1 python manage.py makemigrations --check --dry-run
