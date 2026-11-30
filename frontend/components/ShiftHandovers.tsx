@@ -129,13 +129,16 @@ function ScopedShiftHandovers({organisation,branch}:{organisation:number|null;br
   async function submit(e:React.FormEvent){
     e.preventDefault();
     if(busy||submitLock.current||!online||!account||outgoing===null||incoming===null||summary.trim().length<12)return;
+    // Keep the submit control focusable until the confirmation settles.
+    // The synchronous ref prevents duplicate submissions while the dialog is open.
     submitLock.current=true;
-    setBusy(true);setError("");setNotice("");
+    setError("");setNotice("");
     try{
     if(!(await confirm({
       title:"Record officer shift handover",tone:"caution",confirmLabel:"Submit for receipt",
       description:"The recorded briefing, equipment declaration and open incident snapshot will await the incoming officer and independent supervisor. No proof of physical presence, inventory transfer, payroll update or incident closure is implied.",
     })))return;
+      setBusy(true);
       const scope=new URLSearchParams();if(organisation)scope.set("organisation",String(organisation));if(branch)scope.set("branch",String(branch));
       const fresh=await fetchJson<{results:Duty[];draft_account:string}>("/api/v1/shift-handovers/candidates/?"+scope);
       if(fresh.draft_account!==account||accountRef.current!==account){accountRef.current=null;setAccount(null);setOutgoing(null);setIncoming(null);setSummary("");setIncidentNotes("");setEquipment([]);setSubmissionId(null);throw new Error("Account changed. Reopen this workspace before submitting.");}

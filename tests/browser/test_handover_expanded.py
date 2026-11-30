@@ -211,7 +211,7 @@ with sync_playwright() as p:
         receiver_ctx, receiver = login(browser, fixture["incoming_guard"])
         contexts.append(receiver_ctx)
         inbox = receiver.get_by_role("region", name="My handover reminders")
-        reminder = inbox.locator("article").filter(has=inbox.get_by_text(f"Handover #{h.pk}", exact=True))
+        reminder = inbox.locator("article").filter(has=receiver.get_by_text(f"Handover #{h.pk}", exact=True))
         expect(reminder.get_by_role("button", name="Mark read")).to_be_visible()
         reminder.get_by_role("button", name="Mark read").click()
         expect(reminder.get_by_text("Read", exact=True)).to_be_visible()
