@@ -10,12 +10,17 @@ For each candidate record exact commit/tag, UTC time, environment, test run URL,
 | Security | Dependency audits, authorization negatives, privacy-safe logs and secret review | Pending |
 | Finance | Independent approval, stale balances, balanced journal, reversal and reconciliation review | Pending; customer credit proposal only |
 | Demo isolation | Public demo toggle, synthetic-only tenant, no production grants, negative cross-company/branch tests | Pending candidate execution |
-| Location/device proof | Approved opt-in policy, device pairing, replay and independent verification | Not enabled; policy/implementation pending |
+| Location/device proof | Approved opt-in policy, device pairing, replay and independent verification | Default off; signer and local JSON/QR-image/NFC transport source added; independent hardware/policy and browser acceptance pending |
 | Client sharing | Approved contract/site consent, retention and scoped client authorization | Not enabled |
-| Recovery | Encrypted offsite storage, independent key custody, independent restore drill | Blocked by approval and external recovery infrastructure |
-| Release migration | Exact pinned additive migration sequence, independently verified backup, rehearsal and backward-compatible rollback | Pending |
+| Recovery | Encrypted offsite storage, independent key custody, independent restore drill | Blocked: offsite configuration, independent recovery report and release approval absent on VPS (2026-11-30) |
+| Release migration | Exact pinned additive migration sequence, independently verified backup, rehearsal and backward-compatible rollback | Forward-only atomic executor and protected approval gate committed; isolated digest/approval tests passed; actual PostgreSQL rehearsal and production approval pending |
+| Commercial admission | Approved terms, isolated and concurrent tenant provisioning tests; no interruption of existing duties | Default off; pure admission tests passed, integration/other entrypoints and policy review pending |
 | Deployment | Verified immutable GitHub release checksum, authorized runtime-only activation | Blocked until upstream gates pass |
 | Live acceptance | Health/API auth checks, scoped synthetic smoke, rollback confirmation, customer sign-off | Not executed for candidate |
 
 ## Release rules
 Do not merge a draft or create a production tag to bypass checks. No build or development dependency installation on shared VPS. Keep active and rollback releases intact; do not remove any recovery copy without documented restore evidence. Run migrations in their tested dependency order, review schema compatibility and stop on unexpected changes. No automatic external notifications, payment disbursement, footage upload or physical-presence certification.
+
+### 2026-11-30 candidate checkpoint
+
+PR #19 source at `3a316bf7d4c40f0e83334a42c561a6bebf840b87` (before this documentation checkpoint). Isolated helper tests: 14 passed this session; not a production acceptance result. GitHub [verification run 46333439673](https://github.com/christianagbotah/icommand360/actions/runs/46333439673) and [browser run 46333439671](https://github.com/christianagbotah/icommand360/actions/runs/46333439671) could not start because of budget. Live v0.4.2 returned HTTP 200 and was left unchanged. Independent evidence and approvals remain mandatory. See `docs/integrated-release-procedure.md`.
