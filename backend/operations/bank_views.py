@@ -411,7 +411,7 @@ def reconciliation_decision(request, pk):
         po_ids = sorted({x["invoice__order_id"] for x in allocations})
         list(models.PurchaseOrder.objects.select_for_update().filter(pk__in=po_ids).order_by("pk"))
         invoices = {
-            i.pk: i for i in models.SupplierInvoice.objects.select_for_update().filter(
+            i.pk: i for i in models.SupplierInvoice.objects.select_for_update(of=("self",)).filter(
                 pk__in=[x["invoice_id"] for x in allocations]
             ).select_related("journal")
         }

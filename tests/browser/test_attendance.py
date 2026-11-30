@@ -1,6 +1,6 @@
 """Real Chromium browser acceptance: login, scoped guard request, independent review.
 
-Runs ONLY against localhost on a GitHub runner and a fresh SQLite fixture.
+Runs ONLY against localhost on a GitHub runner and a disposable synthetic database.
 No production credentials, database, domain, network side effects or customer data.
 """
 import json
@@ -65,8 +65,10 @@ def run():
                 expect(guard.get_by_role("heading", name="My shifts", exact=True)).to_be_visible()
                 own = guard.get_by_role("region", name="Attendance corrections")
                 expect(own.get_by_role("heading", name="My attendance correction requests")).to_be_visible()
-                expect(own.get_by_text(fixture["main_site"])).to_be_visible()
-                own.get_by_role("button", name="Request correction").first.click()
+                main_duty = own.locator(".attendance-corrections-duty").filter(has_text=fixture["main_site"])
+                expect(main_duty).to_have_count(1)
+                expect(main_duty).to_be_visible()
+                main_duty.get_by_role("button", name="Request correction").click()
                 own.get_by_label("Claimed status").select_option("late")
                 own.get_by_label("Claimed check-in (Ghana time)").fill(fixture["check_in_local"])
                 own.get_by_label("Reason", exact=True).fill(

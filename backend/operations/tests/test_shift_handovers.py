@@ -592,7 +592,7 @@ class ShiftHandoverTests(TestCase):
             {"receiver": -10}, {"reason": "short"},
             {"org": self.other_org.pk}, {"branch": -4},
         ):
-            response = self.policy(self.hq, branch=self.branch.pk, **fields)
+            response = self.policy(self.hq, **{**{'branch': self.branch.pk}, **fields})
             self.assertIn(response.status_code, (400,403,404), response.data)
         self.assertEqual(ShiftHandoverFollowupPolicy.objects.count(), 0)
         self.assertEqual(AuditEvent.objects.filter(

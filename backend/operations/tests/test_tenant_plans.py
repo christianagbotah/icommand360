@@ -23,7 +23,7 @@ class TenantPlanTests(TestCase):
         self.other_admin=User.objects.create_user("other-admin")
         AccessGrant.objects.create(user=self.admin,organisation=self.org,role="admin")
         AccessGrant.objects.create(user=self.other_admin,organisation=self.other,role="admin")
-        self.branch=Branch.objects.create(organisation=self.org,name="Synthetic branch",code="MAIN")
+        self.branch=Branch.objects.get(organisation=self.org,is_head_office=True)
         self.body={"organisation":self.org.pk,"expected_previous":None,"submission_id":str(uuid.uuid4()),
             "plan_code":"pilot-trial","mode":"trial","interval":"none","amount":"0.00","duration_days":30,
             "branch_limit":1,"employee_limit":10,"account_limit":1,"reason":"Synthetic terms for internal review."}
