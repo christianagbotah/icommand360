@@ -4,7 +4,7 @@ from datetime import timedelta
 from threading import Barrier
 from unittest import skipUnless
 from django.contrib.auth import get_user_model
-from django.db import close_old_connections,connection
+from django.db import close_old_connections,connection,connections
 from django.test import TransactionTestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -33,7 +33,9 @@ class ConcurrentRosterTests(TransactionTestCase):
                 result=api.post("/api/v1/shift-assignments/",{"shift":shift_id,"employee":officer.pk},format="json")
                 return result.status_code
             finally:
-                close_old_connections()
+                # Explicit close: a healthy persistent connection can survive
+                # close_old_connections() and prevent PostgreSQL test teardown.
+                connections.close_all()
         with ThreadPoolExecutor(max_workers=2) as pool:
             futures=[pool.submit(assign,s.pk) for s in shifts]
             results=[f.result(timeout=30) for f in futures]

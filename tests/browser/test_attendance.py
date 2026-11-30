@@ -294,6 +294,14 @@ def run():
                     "button", name="Record decision").click()
                 receiver.get_by_role("alertdialog").get_by_role(
                     "button", name="Record decision").click()
+                expect(receiver_handover.get_by_role("status").filter(
+                    has_text="Decision recorded"
+                )).to_be_visible()
+                # Wait for the refreshed corrected case, not a timed sleep or
+                # stale notification, before a different session reads it.
+                corrected_case = receiver_handover.locator(".handover-case").filter(
+                    has_text=f"HANDOVER #{corrected_row['id']}")
+                expect(corrected_case.locator(".handover-state-received")).to_be_visible()
                 supervisor_handover.get_by_role("button", name="Refresh", exact=True).click()
                 supervisor_handover.get_by_role(
                     "button", name="Supervisor approve").click()
