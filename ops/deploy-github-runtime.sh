@@ -233,7 +233,16 @@ print("NEXT_GITHUB_DJANGO_RELEASE_COMPATIBLE")
 PYBACKEND
   '
 fi
-# Run new static portal without touching the live 3158 port.
+# Run the static portal from a disposable, separately verified extraction.
+# Next.js can generate route caches on GET; never run it in the immutable candidate.
+smoke_root="$stage/smoke-payload"
+mkdir "$smoke_root"
+tar --extract --gzip --no-same-owner --no-same-permissions --file "$bundle" --directory "$smoke_root"
+python3 "$SCRIPT_DIR/verify-runtime-archive.py" "$bundle" "$sha" "$checksum" --tree "$smoke_root"
+chown -hR lightworld:lightworld "$smoke_root"
+chmod -R go-w "$smoke_root"
+chgrp lightworld "$stage"
+chmod 0750 "$stage"
 smoke_log="$(mktemp /tmp/icommand360-smoke.XXXXXX)"
 smoke_pid=''
 smoke_cleanup(){
@@ -246,7 +255,7 @@ smoke_cleanup(){
 }
 trap 'smoke_cleanup; cleanup' EXIT
 runuser -u lightworld -- env HOSTNAME=127.0.0.1 PORT=3159 NODE_ENV=production \
-  /usr/bin/node "$release/frontend/server.js" > "$smoke_log" 2>&1 &
+  /usr/bin/node "$smoke_root/frontend/server.js" > "$smoke_log" 2>&1 &
 smoke_pid=$!
 smoke_ok=0
 for n in $(seq 1 16); do
@@ -261,6 +270,11 @@ fi
 if [[ "$(curl -sS --max-time 6 -o /dev/null -w '%{http_code}' http://127.0.0.1:3159/api/v1/health/)" != 200 ]]; then
  echo "Standalone API proxy failed smoke test; refusing activation" >&2; exit 1
 fi
+# Stop the disposable smoke process, then recheck the real candidate before
+# allowing any marker or runtime activation. Never exclude cache paths from integrity.
+smoke_cleanup
+smoke_pid=''
+python3 "$SCRIPT_DIR/verify-runtime-archive.py" "$bundle" "$sha" "$checksum" --tree "$release"
 # prepare is only for a separately-reviewed additive migration. The
 # package was checksum/tag/source/frontend verified, but must NOT become
 # active or be labelled fully GitHub-verified before Django schema checks.
@@ -276,8 +290,6 @@ fi
 printf '%s\n' "$TAG" > "$release/.github-verified"
 chmod 0644 "$release/.github-verified"
 echo "GITHUB_HOSTED_RELEASE_RESTORED_AND_SMOKED=$TAG sha=$sha"
-smoke_cleanup
-smoke_pid=''
 if [[ "$CMD" = rehearse ]]; then
  echo "REHEARSAL_COMPLETE no live switch, preserved original and new runtime"
  exit 0
