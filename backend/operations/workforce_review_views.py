@@ -213,10 +213,14 @@ def _cancellation_history(row):
     requests={};decisions={}
     for event in events:
         changes=event.changes
-        if (not isinstance(changes,dict) or not event.actor_id or not isinstance(changes.get("note"),str) or
-                not 10<=len(changes["note"].strip())<=700 or any(type(changes.get(k)) is not int or changes[k]!=v for k,v in (
-                    ("leave_id",row.pk),("employee_id",row.employee_id),("branch_id",row.branch_id))):
+        if not isinstance(changes,dict) or not event.actor_id:
             raise ValueError("Malformed cancellation history.")
+        note=changes.get("note")
+        if not isinstance(note,str) or not 10<=len(note.strip())<=700:
+            raise ValueError("Malformed cancellation rationale.")
+        expected_scope={"leave_id":row.pk,"employee_id":row.employee_id,"branch_id":row.branch_id}
+        if any(type(changes.get(k)) is not int or changes[k]!=v for k,v in expected_scope.items()):
+            raise ValueError("Malformed cancellation scope.")
         try:
             suffix=event.resource_id.split(":")[-1]
             key=uuid.UUID(suffix)
