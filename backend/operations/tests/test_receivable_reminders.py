@@ -127,3 +127,53 @@ class ReceivableReminderTests(TestCase):
         path=f"{self.root}{self.invoice.pk}/review/"
         for amount in ("7.5e2","+750","7_50","750.000"):
             self.assertEqual(self.api.post(path,{**self.body,"outstanding":amount},format="json").status_code,400)
+
+    def test_reviewed_unposted_reservation_released_only_by_third_finance_actor(self):
+        root="/api/v1/receivables/credit-proposals/"
+        body={"invoice":self.invoice.pk,"subtotal":"700.00","tax":"0.00",
+              "reason":"Synthetic reservation subject to independent review.","submission_id":str(uuid.uuid4())}
+        first=self.api.post(root,body,format="json")
+        self.assertEqual(first.status_code,201,first.data)
+        pk=first.data["id"]
+        decision=f"{root}{pk}/decision/"
+        User=get_user_model()
+        reviewer=User.objects.create_user("finance-reservation-reviewer")
+        withdrawer=User.objects.create_user("finance-reservation-withdrawer")
+        for user in (reviewer,withdrawer):
+            AccessGrant.objects.create(user=user,organisation=self.org,role="finance")
+        self.api.force_authenticate(user=reviewer)
+        self.assertEqual(self.api.post(decision,{"action":"review","note":"Independent synthetic review."},format="json").status_code,200)
+        original=CustomerCreditProposal.objects.get(pk=pk)
+        release={"action":"withdraw","note":"Release unused reservation after independent reconciliation."}
+        self.assertEqual(self.api.post(decision,release,format="json").status_code,403)
+        self.api.force_authenticate(user=self.other)
+        self.assertEqual(self.api.post(decision,release,format="json").status_code,404)
+        self.api.force_authenticate(user=withdrawer)
+        result=self.api.post(decision,release,format="json")
+        self.assertEqual(result.status_code,200,result.data)
+        self.assertEqual(result.data["state"],"withdrawn")
+        self.assertTrue(self.api.post(decision,release,format="json").data["replayed"])
+        self.assertEqual(self.api.post(decision,{**release,"note":"Different attempted withdrawal rationale."},format="json").status_code,409)
+        updated=CustomerCreditProposal.objects.get(pk=pk)
+        self.assertEqual(updated.reviewed_at,original.reviewed_at)
+        self.assertEqual(updated.reviewed_by_id,original.reviewed_by_id)
+        self.assertEqual(updated.review_note,original.review_note)
+        self.assertEqual(AuditEvent.objects.filter(action="customer_credit_withdrawn").count(),1)
+        self.api.force_authenticate(user=self.user)
+        self.assertEqual(self.api.post(root,{**body,"submission_id":str(uuid.uuid4())},format="json").status_code,201)
+        self.assertEqual(JournalEntry.objects.count(),0)
+        self.assertEqual(Payment.objects.count(),1)
+
+    def test_revoked_credit_request_authority_blocks_review_but_allows_rejection(self):
+        root="/api/v1/receivables/credit-proposals/"
+        first=self.api.post(root,{"invoice":self.invoice.pk,"subtotal":"100.00","tax":"0.00",
+            "reason":"Synthetic request pending independent review.","submission_id":str(uuid.uuid4())},format="json")
+        self.assertEqual(first.status_code,201,first.data)
+        AccessGrant.objects.filter(user=self.user).delete()
+        reviewer=get_user_model().objects.create_user("finance-revoked-reviewer")
+        AccessGrant.objects.create(user=reviewer,organisation=self.org,role="finance")
+        self.api.force_authenticate(user=reviewer)
+        path=f"{root}{first.data['id']}/decision/"
+        decision={"action":"review","note":"Independent synthetic review."}
+        self.assertEqual(self.api.post(path,decision,format="json").status_code,409)
+        self.assertEqual(self.api.post(path,{**decision,"action":"reject"},format="json").status_code,200)

@@ -3,6 +3,7 @@ from decimal import Decimal
 import hashlib
 import json
 import uuid
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import F,Sum
 from django.utils import timezone
@@ -48,6 +49,8 @@ def snapshot(invoice):
 def capacity(invoice,snap,subtotal,tax,exclude=None):
     qs=CustomerCreditProposal.objects.filter(invoice=invoice,state__in=RESERVED)
     if exclude is not None:qs=qs.exclude(pk=exclude)
+    if qs.exclude(organisation_id=invoice.organisation_id,branch_id=invoice.branch_id).exists():
+        raise ValueError("Credit reservation scope inconsistent. Independent finance reconciliation required.")
     totals=qs.aggregate(subtotal=Sum("subtotal"),tax=Sum("tax"))
     return credit_capacity(invoice.subtotal,invoice.tax,Decimal(snap["paid"]),
         totals["subtotal"] or Decimal("0.00"),totals["tax"] or Decimal("0.00"),subtotal,tax)
@@ -55,13 +58,19 @@ def capacity(invoice,snap,subtotal,tax,exclude=None):
 
 def row(item,user,hq_orgs=None):
     if hq_orgs is None:hq_orgs=corporate_orgs(user,HQ)
+    withdrawal=None
+    if item.state=="withdrawn":
+        event=AuditEvent.objects.filter(organisation_id=item.organisation_id,resource="CustomerCreditProposal",
+            resource_id=str(item.pk),action="customer_credit_withdrawn").first()
+        if event:withdrawal={"note":event.changes.get("note"),"occurred_at":event.occurred_at.isoformat()}
     return {"id":item.pk,"invoice":item.invoice_id,"invoice_number":item.snapshot.get("invoice_number"),
         "client":item.invoice.client.name,"branch":item.branch.name,"currency":item.snapshot.get("currency"),
         "subtotal":format(item.subtotal,".2f"),"tax":format(item.tax,".2f"),"total":format(item.total,".2f"),
         "reason":item.reason,"state":item.state,"snapshot":item.snapshot,"review_note":item.review_note,
         "requested_at":item.requested_at.isoformat(),"reviewed_at":item.reviewed_at.isoformat() if item.reviewed_at else None,
         "can_review":item.state=="pending" and user.pk!=item.requested_by_id and item.organisation_id in hq_orgs,
-        "posted":False}
+        "can_withdraw":item.state=="reviewed" and user.pk not in (item.requested_by_id,item.reviewed_by_id) and item.organisation_id in hq_orgs,
+        "withdrawal":withdrawal,"posted":False}
 
 
 @api_view(["GET","POST"])
@@ -117,8 +126,8 @@ def credit_proposals(request):
 @permission_classes([IsAuthenticated])
 def decide(request,proposal_id):
     d=request.data
-    if not isinstance(d,dict) or d.get("action") not in ("review","reject"):
-        raise ValidationError({"action":"Choose review or reject."})
+    if not isinstance(d,dict) or d.get("action") not in ("review","reject","withdraw"):
+        raise ValidationError({"action":"Choose review, reject or withdraw."})
     note=text_field(d.get("note"),"note",10,700)
     with transaction.atomic():
         invoice_id=proposals(request.user).filter(pk=proposal_id).values_list("invoice_id",flat=True).first()
@@ -128,8 +137,30 @@ def decide(request,proposal_id):
         if item is None:return reply({"detail":"Proposal not found."},404)
         if request.user.pk==item.requested_by_id or invoice.organisation_id not in corporate_orgs(request.user,HQ):
             return reply({"detail":"Independent head-office finance reviewer required."},403)
+        if d["action"]=="withdraw":
+            if request.user.pk==item.reviewed_by_id:
+                return reply({"detail":"A different head-office finance reviewer must release a reviewed reservation."},403)
+            if item.state=="withdrawn":
+                prior=AuditEvent.objects.filter(organisation_id=item.organisation_id,resource="CustomerCreditProposal",
+                    resource_id=str(item.pk),action="customer_credit_withdrawn",actor=request.user).first()
+                if prior and prior.changes.get("note")==note:return reply({**row(item,request.user),"replayed":True})
+                return reply({"detail":"Reservation already released."},409)
+            if item.state!="reviewed":
+                return reply({"detail":"Only a reviewed, unposted credit reservation can be withdrawn."},409)
+            # The proposal remains immutable apart from its terminal state.
+            # Preserve the original reviewer, timestamp, note and snapshot.
+            item.state="withdrawn"
+            item.save(update_fields=["state"])
+            AuditEvent.objects.create(actor=request.user,organisation_id=invoice.organisation_id,
+                resource="CustomerCreditProposal",resource_id=str(item.pk),action="customer_credit_withdrawn",
+                changes={"branch_id":invoice.branch_id,"invoice_id":invoice.pk,"note":note,
+                    "total":format(item.total,".2f"),"posted":False})
+            return reply({**row(item,request.user),"replayed":False})
         if item.state!="pending":return reply({"detail":"Proposal already reviewed."},409)
         if d["action"]=="review":
+            author=get_user_model().objects.filter(pk=item.requested_by_id,is_active=True).first()
+            if author is None or not invoices(author).filter(pk=invoice.pk).exists():
+                return reply({"detail":"Original requester no longer has finance authority. Reject and prepare a fresh proposal."},409)
             try:
                 current=snapshot(invoice)
                 if current!=item.snapshot or invoice.status not in ("issued","part_paid") or invoice.branch.status!="active":

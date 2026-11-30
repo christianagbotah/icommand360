@@ -379,3 +379,41 @@ class LedgerWorkflowTests(TestCase):
         self.assertEqual(report.status_code,200)
         self.assertEqual(report.data["totals"]["movement_debit"],"0.00")
         self.assertEqual(models.JournalEntry.objects.count(),0)
+
+    def test_reserved_source_references_cannot_be_created_manually(self):
+        cash,revenue,expense,period=self.prepare()
+        for reference in ("SYS-AP-CN-99","sys-ar-1","RV-99-20261130","rv-2"):
+            self.assertEqual(self.journal(period,ref=reference,debit=expense,credit=cash).status_code,400)
+        self.assertEqual(models.JournalEntry.objects.count(),0)
+
+    def test_unbalanced_import_cannot_be_posted_or_reversed_or_reported(self):
+        cash,revenue,expense,period=self.prepare()
+        draft=self.journal(period,debit=expense,credit=cash)
+        pk=draft.data["id"]
+        models.JournalLine.objects.filter(journal_id=pk,credit__gt=0).update(credit=Decimal("399.00"))
+        self.assertEqual(self.post(pk).status_code,400)
+        models.JournalLine.objects.filter(journal_id=pk,credit__gt=0).update(credit=Decimal("400.00"))
+        self.assertEqual(self.post(pk).status_code,200)
+        models.JournalLine.objects.filter(journal_id=pk,credit__gt=0).update(credit=Decimal("399.00"))
+        self.assertEqual(self.reverse(pk).status_code,400)
+        self.use(self.author)
+        for path in ("ledger-trial-balance/?organisation=", "ledger-income-statement/?from="+self.period_month.isoformat()+"&to="+self.today.isoformat()+"&organisation="):
+            self.assertEqual(self.api.get("/api/v1/"+path+str(self.org.pk)).status_code,400)
+        self.use(self.tema_fin)
+        self.assertEqual(self.api.get(f"/api/v1/ledger-trial-balance/?organisation={self.org.pk}").status_code,200)
+        self.assertEqual(models.JournalEntry.objects.count(),1)
+
+    def test_foreign_account_import_cannot_leak_or_be_reversed(self):
+        cash,revenue,expense,period=self.prepare()
+        draft=self.journal(period,debit=expense,credit=cash)
+        pk=draft.data["id"]
+        self.assertEqual(self.post(pk).status_code,200)
+        foreign=self.account("F-1","Private foreign account","asset",org=self.other)
+        models.JournalLine.objects.filter(journal_id=pk,credit__gt=0).update(account=foreign)
+        self.use(self.author)
+        for endpoint in ("ledger-journals","ledger-trial-balance"):
+            response=self.api.get(f"/api/v1/{endpoint}/?organisation={self.org.pk}")
+            self.assertEqual(response.status_code,400,response.data)
+            self.assertNotIn(foreign.name,str(response.data))
+        self.assertEqual(self.reverse(pk).status_code,400)
+        self.assertEqual(models.JournalEntry.objects.count(),1)
