@@ -113,7 +113,7 @@ class PaymentSerializer(serializers.ModelSerializer):
     branch_name = serializers.CharField(source="branch.name", read_only=True)
     class Meta:
         model = models.Payment
-        fields = ["id", "organisation", "branch", "branch_name", "invoice", "reference", "received_on", "amount"]
+        fields = ["id", "organisation", "branch", "branch_name", "invoice", "reference", "received_on", "amount", "reversed_at"]
 
 
 class InvoiceSerializer(serializers.ModelSerializer):

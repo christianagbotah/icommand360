@@ -384,6 +384,7 @@ class Payment(TimeStamped):
     reference = models.CharField(max_length=120)
     received_on = models.DateField()
     amount = models.DecimalField(max_digits=15, decimal_places=2)
+    reversed_at = models.DateTimeField(null=True, blank=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=["organisation", "reference"], name="unique_payment_ref")]
     def clean(self):
@@ -491,3 +492,5 @@ from .client_release_models import ClientServiceRelease  # noqa: E402
 from .location_policy_models import SiteLocationPolicy  # noqa: E402
 
 from .payroll_release_models import PayrollReleaseReview  # noqa: E402
+
+from .receivable_action_models import ReceivableAction  # noqa: E402

@@ -35,7 +35,7 @@ def scoped(qs,request):
 
 def balances(qs):
     return qs.annotate(paid=Coalesce(Sum("payments__amount",filter=Q(
-        payments__organisation_id=F("organisation_id"),payments__branch_id=F("branch_id"))),
+        payments__organisation_id=F("organisation_id"),payments__branch_id=F("branch_id"),payments__reversed_at__isnull=True)),
         Value(Decimal("0.00")),output_field=MONEY)).annotate(balance=F("total")-F("paid"))
 
 
@@ -106,7 +106,7 @@ def review(request,invoice_id):
             return reply({"detail":"Payment scope inconsistent. Finance reconciliation required."},409)
         if payments.filter(Q(amount__lte=0)|Q(amount__gt=MAX)).exists():
             return reply({"detail":"Invalid recorded payment amount. Finance reconciliation required."},409)
-        paid=payments.aggregate(total=Sum("amount"))["total"]
+        paid=payments.filter(reversed_at__isnull=True).aggregate(total=Sum("amount"))["total"]
         try:
             balance=recorded_balance(invoice.subtotal,invoice.tax,invoice.total,
                 paid if paid is not None else Decimal("0.00"))

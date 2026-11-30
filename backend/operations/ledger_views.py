@@ -128,7 +128,7 @@ def source_linked(entry):
     # A source link is authoritative even if an imported source has a bad status.
     return any(model.objects.filter(journal=entry).exists() for model in (
         models.SupplierInvoice,models.SupplierCreditNote,models.SupplierPaymentReconciliation,
-        models.SupplierBankReversal,models.SupplierBankFee,models.SupplierBankFeeRefund))
+        models.SupplierBankReversal,models.SupplierBankFee,models.SupplierBankFeeRefund,models.ReceivableAction))
 
 
 def checked_manual_lines(entry, *, active_accounts=False):

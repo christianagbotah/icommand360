@@ -17,7 +17,7 @@ from . import control_room_views
 from . import control_room_reporting_views
 from . import contract_response_views
 from . import receivable_reminder_views, contract_invoice_draft_views
-from . import customer_credit_views
+from . import customer_credit_views, receivable_action_views
 from . import workforce_review_views
 from . import payroll_adjustment_views
 from . import payroll_release_views
@@ -80,6 +80,8 @@ urlpatterns = [
     path("workforce/credentials/<int:credential_id>/review/", workforce_review_views.credential_review),
     path("workforce/leave-reviews/", workforce_review_views.leave_reviews),
     path("workforce/leave-reviews/<int:leave_id>/review/", workforce_review_views.leave_decision),
+    path("receivables/postings/", receivable_action_views.actions),
+    path("receivables/postings/<int:pk>/decision/", receivable_action_views.decide),
     path("receivables/credit-proposals/", customer_credit_views.credit_proposals),
     path("receivables/credit-proposals/<int:proposal_id>/decision/", customer_credit_views.decide),
     path("receivables/contract-invoice-drafts/", contract_invoice_draft_views.draft_reviews),

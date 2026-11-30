@@ -31,17 +31,17 @@ def snapshot(invoice):
     payments=Payment.objects.filter(invoice=invoice)
     if payments.exclude(organisation_id=invoice.organisation_id,branch_id=invoice.branch_id).exists():
         raise ValueError("Inconsistent payment scope. Reconcile imported records first.")
-    records=list(payments.order_by("pk").values_list("pk","amount","received_on")[:10001])
-    if len(records)>10000 or any(not exact_money(amount) or amount<=0 for _,amount,_ in records):
+    records=list(payments.order_by("pk").values_list("pk","amount","received_on","reversed_at")[:10001])
+    if len(records)>10000 or any(not exact_money(amount) or amount<=0 for _,amount,_,_ in records):
         raise ValueError("Payment history requires independent finance reconciliation.")
-    paid=sum((amount for _,amount,_ in records),Decimal("0.00"))
+    paid=sum((amount for _,amount,_,reversed_at in records if reversed_at is None),Decimal("0.00"))
     recorded_balance(invoice.subtotal,invoice.tax,invoice.total,paid)
     data={"invoice_number":invoice.number,"subtotal":format(invoice.subtotal,".2f"),
         "tax":format(invoice.tax,".2f"),"total":format(invoice.total,".2f"),"currency":invoice.currency,
         "issued_on":invoice.issued_on.isoformat(),"due_on":invoice.due_on.isoformat(),"status":invoice.status,
         "client":invoice.client_id,"contract":invoice.contract_id,"paid":format(paid,".2f"),
         "payment_count":len(records)}
-    data["payments_sha256"]=hashlib.sha256(json.dumps([[pk,format(amount,".2f"),day.isoformat()] for pk,amount,day in records],
+    data["payments_sha256"]=hashlib.sha256(json.dumps([[pk,format(amount,".2f"),day.isoformat(),reversed_at.isoformat() if reversed_at else None] for pk,amount,day,reversed_at in records],
         separators=(",",":")).encode()).hexdigest()
     return data
 
