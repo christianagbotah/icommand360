@@ -3,10 +3,10 @@ import {useEffect,useRef,useState} from "react";
 import {formatMoney} from "../lib/ghanaFormat";
 import {useConfirmAction} from "./ConfirmationProvider";
 
-type Contract={id:number;number:string;title:string;client:string;branch:string;monthly_value:string;currency:string};
+type Contract={id:number;number:string;title:string;client:string;branch:string;monthly_value:string;currency:string;scheduled?:boolean};
 type Snapshot={billing_month:string;number:string;subtotal:string;tax:string;total:string;currency:string;issued_on:string;due_on:string;contract_number:string;service_start?:string;service_end?:string;service_days?:number;month_days?:number;billing_basis?:string};
 type Review={id:number;snapshot:Snapshot;reason:string;state:string;decision_note:string|null;invoice:number|null;can_review:boolean};
-type Data={contracts:Contract[];contract_count:number;results:Review[];total:number;eligible:{allowed:boolean;reason:string|null;preview?:Snapshot;scheduled?:boolean}|null;today:string;notice:string};
+type Data={contracts:Contract[];contract_count:number;scheduled_count?:number;results:Review[];total:number;eligible:{allowed:boolean;reason:string|null;preview?:Snapshot;scheduled?:boolean}|null;today:string;notice:string};
 const root="/api/v1/receivables/contract-invoice-drafts/";
 function previousMonth(){const now=new Date();return new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-1,1)).toISOString().slice(0,7);}
 class ApiError extends Error{constructor(message:string,public status:number){super(message);}}
@@ -17,22 +17,22 @@ async function api<T>(path:string,body?:object):Promise<T>{
 }
 export default function ContractInvoiceDrafts({orgId,branchId}:{orgId:number;branchId:number|null}){
  const [open,setOpen]=useState(false),[month,setMonth]=useState(previousMonth),[contract,setContract]=useState(""),[query,setQuery]=useState(""),[page,setPage]=useState(1),[data,setData]=useState<Data|null>(null),[refresh,setRefresh]=useState(0);
- const [basis,setBasis]=useState("full_month");
+ const [basis,setBasis]=useState("full_month"),[scheduledOnly,setScheduledOnly]=useState(false);
  const [tax,setTax]=useState(""),[due,setDue]=useState(""),[reason,setReason]=useState(""),[coverage,setCoverage]=useState(false),[review,setReview]=useState<number|null>(null),[note,setNote]=useState(""),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const confirm=useConfirmAction(),generation=useRef(0),lock=useRef(false),retry=useRef<{key:string;body:string}|null>(null);
  useEffect(()=>{const n=++generation.current;setData(null);setReview(null);setError("");setConfirmed(false);
   if(!open)return;
-  const q=new URLSearchParams({organisation:String(orgId),month,page:String(page),q:query});if(branchId!==null)q.set("branch",String(branchId));if(contract)q.set("contract",contract);
+  const q=new URLSearchParams({organisation:String(orgId),month,page:String(page),q:query,scheduled_only:scheduledOnly?"1":"0"});if(branchId!==null)q.set("branch",String(branchId));if(contract)q.set("contract",contract);
   api<Data>(root+"?"+q).then(d=>{if(n===generation.current){setData(d);setDue(v=>v||d.today);}}).catch(e=>{if(n===generation.current)setError(String(e));});
   return()=>{generation.current++;};
- },[open,orgId,branchId,month,contract,query,page,refresh]);
+ },[open,orgId,branchId,month,contract,query,page,refresh,scheduledOnly]);
  async function submit(action?:"create_draft"|"reject"){
   if(lock.current||!data)return;lock.current=true;setBusy(true);setError("");setNotice("");const n=generation.current;
   try{
    if(!(await confirm({title:action==="create_draft"?"Create reviewed invoice draft":action==="reject"?"Reject billing proposal":"Propose monthly invoice draft",description:"This does not issue a customer invoice, send a message, collect payment or post a journal. Confirm independently that the selected service period was not already billed and that the subtotal and tax basis are correct.",confirmLabel:"Record decision",tone:"caution"}))||n!==generation.current)return;
    if(action){if(review===null||note.trim().length<10||(action==="create_draft"&&!confirmed))return;
     const result=await api<Review>(root+review+"/decision/",{action,note,coverage_confirmed:confirmed});
-    if(n===generation.current)setNotice(result.state==="draft_created"?"Draft "+result.snapshot.number+" created; not issued or posted. Refresh the invoice register to view it.":"Billing proposal rejected.");
+    if(n===generation.current){setNotice(result.state==="draft_created"?"Draft "+result.snapshot.number+" created; not issued or posted. Refresh the invoice register to view it.":"Billing proposal rejected.");if(result.state==="draft_created"&&scheduledOnly)setContract("");}
    }else{
     const body={contract:Number(contract),month,tax,due_on:due,reason,billing_basis:basis,coverage_confirmed:coverage},serialized=JSON.stringify(body);
     if(retry.current&&retry.current.body!==serialized)throw new Error("Retry the unchanged proposal before editing.");
@@ -46,7 +46,7 @@ export default function ContractInvoiceDrafts({orgId,branchId}:{orgId:number;bra
  }
  const selected=data?.contracts.find(c=>String(c.id)===contract),blocked=busy||!!retry.current;
  return <section className="handover-start panel" aria-label="Monthly contract billing"><h4>Monthly contract invoice drafts</h4><p>Prepare a completed past billing month, including partial service periods for independent review before creating an unissued draft.</p><button className="secondary" type="button" disabled={busy} aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{open?"Hide billing drafts":"Open billing drafts"}</button>
- {open&&<><div className="handover-form-grid"><label>Completed billing month<input type="month" value={month} max={previousMonth()} disabled={blocked} onChange={e=>{setMonth(e.target.value);setPage(1);setCoverage(false);}}/></label><label>Find a contract<input value={query} maxLength={100} disabled={blocked} onChange={e=>{setQuery(e.target.value);setContract("");setPage(1);setCoverage(false);}}/></label><label>Contract<select value={contract} disabled={blocked} onChange={e=>{setContract(e.target.value);setPage(1);setCoverage(false);setTax("");setReason("");}}><option value="">Select contract</option>{data?.contracts.map(c=><option key={c.id} value={c.id}>{c.number} · {c.client} · {c.branch}</option>)}</select></label><button type="button" className="secondary" disabled={busy} onClick={()=>setRefresh(v=>v+1)}>Refresh billing review</button></div>
+ {open&&<><div className="handover-form-grid"><label>Completed billing month<input type="month" value={month} max={previousMonth()} disabled={blocked} onChange={e=>{setMonth(e.target.value);setPage(1);setCoverage(false);}}/></label><label><input type="checkbox" checked={scheduledOnly} disabled={blocked} onChange={e=>{setScheduledOnly(e.target.checked);setContract("");setPage(1);setCoverage(false);}}/> Scheduled reviews only ({data?.scheduled_count??0})</label><label>Find a contract<input value={query} maxLength={100} disabled={blocked} onChange={e=>{setQuery(e.target.value);setContract("");setPage(1);setCoverage(false);}}/></label><label>Contract<select value={contract} disabled={blocked} onChange={e=>{setContract(e.target.value);setPage(1);setCoverage(false);setTax("");setReason("");}}><option value="">Select contract</option>{data?.contracts.map(c=><option key={c.id} value={c.id}>{c.number} · {c.client} · {c.branch}{c.scheduled?" · Scheduled":""}</option>)}</select></label><button type="button" className="secondary" disabled={busy} onClick={()=>setRefresh(v=>v+1)}>Refresh billing review</button></div>
  {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}{!data&&!error&&<p role="status">Loading billing review…</p>}
  {data&&<><small>{data.contract_count>100?"First 100 matching contracts; refine the search. ":""}{data.notice}</small>
  {selected&&<><p><strong>Recorded monthly value: {formatMoney(selected.monthly_value,selected.currency)}</strong></p>{data.eligible&&!data.eligible.allowed&&<p role="status">{data.eligible.reason}</p>}

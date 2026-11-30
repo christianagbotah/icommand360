@@ -10,7 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import ValidationError
 from .branch_access import management_scopes
 from .control_room_reporting_views import positive,reply,GHANA
-from .models import AuditEvent,Contract,Invoice,Payment
+from .models import AuditEvent,Contract,Invoice,Payment,ReceivableAction
 from .receivable_math import MAX,parse_outstanding,recorded_balance
 
 ROLES={"admin","executive","finance"}
@@ -33,6 +33,20 @@ def scoped(qs,request):
     return qs
 
 
+def with_reversal_provenance(qs):
+    correction=ReceivableAction.objects.filter(payment_id=OuterRef("pk"),invoice_id=OuterRef("invoice_id"),
+        kind="receipt",state="posted",journal__status="reversed",
+        reversal_actions__invoice_id=OuterRef("invoice_id"),reversal_actions__kind="reverse_receipt",
+        reversal_actions__state="posted",reversal_actions__journal__status="posted",
+        reversal_actions__journal__reversal_of_id=F("journal_id"))
+    return qs.annotate(has_receipt_reversal=Exists(correction))
+
+
+def invalid_amounts_or_reversals(qs):
+    return with_reversal_provenance(qs).filter(
+        Q(amount__lte=0)|Q(amount__gt=MAX)|Q(reversed_at__isnull=False,has_receipt_reversal=False))
+
+
 def balances(qs):
     return qs.annotate(paid=Coalesce(Sum("payments__amount",filter=Q(
         payments__organisation_id=F("organisation_id"),payments__branch_id=F("branch_id"),payments__reversed_at__isnull=True)),
@@ -50,8 +64,8 @@ def reminders(request):
     page=positive(request.query_params.get("page","1"),"page",100000)
     status=request.query_params.get("status","all")
     if status not in ("all","overdue","upcoming"):raise ValidationError({"status":"Invalid filter."})
-    invalid_payments=Payment.objects.filter(invoice_id=OuterRef("pk")).filter(
-        Q(amount__lte=0)|Q(amount__gt=MAX)|Q(branch__isnull=True)|
+    invalid_payments=with_reversal_provenance(Payment.objects.filter(invoice_id=OuterRef("pk"))).filter(
+        Q(amount__lte=0)|Q(amount__gt=MAX)|Q(branch__isnull=True)|Q(reversed_at__isnull=False,has_receipt_reversal=False)|
         ~Q(organisation_id=OuterRef("organisation_id"))|~Q(branch_id=OuterRef("branch_id")))
     eligible=balances(scoped(invoices(request.user),request).filter(status__in=("issued","part_paid"),
         due_on__lte=today+timedelta(days=7))).annotate(bad_payment=Exists(invalid_payments))
@@ -104,7 +118,7 @@ def review(request,invoice_id):
         payments=Payment.objects.filter(invoice=invoice)
         if payments.exclude(organisation_id=invoice.organisation_id,branch_id=invoice.branch_id).exists():
             return reply({"detail":"Payment scope inconsistent. Finance reconciliation required."},409)
-        if payments.filter(Q(amount__lte=0)|Q(amount__gt=MAX)).exists():
+        if invalid_amounts_or_reversals(payments).exists():
             return reply({"detail":"Invalid recorded payment amount. Finance reconciliation required."},409)
         paid=payments.filter(reversed_at__isnull=True).aggregate(total=Sum("amount"))["total"]
         try:

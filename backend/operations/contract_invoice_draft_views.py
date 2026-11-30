@@ -9,7 +9,9 @@ from decimal import Decimal
 import uuid
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError,transaction
-from django.db.models import F,Q
+from django.db.models import CharField,Exists,F,OuterRef,Q,Value
+from django.db.models.fields.json import KeyTextTransform
+from django.db.models.functions import Cast,Concat
 from django.utils import timezone
 from rest_framework.decorators import api_view,permission_classes
 from rest_framework.permissions import IsAuthenticated
@@ -113,7 +115,18 @@ def draft_reviews(request):
         search=d.get("q","").strip()
         if len(search)>100:raise ValidationError({"q":"Search must not exceed 100 characters."})
         if search:qs=qs.filter(Q(contract_number__icontains=search)|Q(title__icontains=search)|Q(client__name__icontains=search))
-        choices=list(qs.select_related("client","branch").order_by("contract_number","pk")[:100])
+        marker=AuditEvent.objects.filter(organisation_id=OuterRef("organisation_id"),resource=RESOURCE,
+            action="contract_billing_due",resource_id=Concat(Cast(OuterRef("pk"),CharField()),Value(f":{start:%Y-%m}:scheduled"))
+        ).annotate(marker_branch=KeyTextTransform("branch_id","changes")).filter(
+            marker_branch=Cast(OuterRef("branch_id"),CharField()))
+        existing_draft=Invoice.objects.filter(organisation_id=OuterRef("organisation_id"),contract_id=OuterRef("pk"),
+            number=Concat(Value("SYS-CI-"),Cast(OuterRef("pk"),CharField()),Value(f"-{start:%Y%m}")))
+        qs=qs.annotate(billing_scheduled=Exists(marker),billing_created=Exists(existing_draft))
+        scheduled_count=qs.filter(billing_scheduled=True,billing_created=False).count()
+        scheduled_only=d.get("scheduled_only","0")
+        if scheduled_only not in ("0","1"):raise ValidationError({"scheduled_only":"Choose 0 or 1."})
+        choice_qs=qs.filter(billing_scheduled=True,billing_created=False) if scheduled_only=="1" else qs
+        choices=list(choice_qs.select_related("client","branch").order_by("contract_number","pk")[:100])
         selected=d.get("contract")
         contract=qs.filter(pk=positive(selected,"contract")).first() if selected is not None else None
         if selected is not None and contract is None:return reply({"detail":"Contract not found."},404)
@@ -142,7 +155,8 @@ def draft_reviews(request):
             except ValueError as exc:eligible={"allowed":False,"reason":str(exc)}
         return reply({"contracts":[{"id":x.pk,"number":x.contract_number,"title":x.title,
             "client":x.client.name,"branch":x.branch.name,"monthly_value":format(x.monthly_value,".2f"),
-            "currency":x.currency} for x in choices],"contract_count":qs.count(),"results":results,
+            "currency":x.currency,"scheduled":x.billing_scheduled and not x.billing_created} for x in choices],
+            "contract_count":choice_qs.count(),"scheduled_count":scheduled_count,"results":results,
             "total":total,"eligible":eligible,"today":today.isoformat(),
             "notice":"Completed months; partial periods use explicitly approved calendar-day proration. Independently confirm tax-exclusive contract value, tax and legacy coverage. No automatic issuance, email, payment or journal."})
     pk=d.get("contract")

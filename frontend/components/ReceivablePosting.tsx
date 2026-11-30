@@ -8,10 +8,11 @@ type Action={id:number;invoice:number;kind:string;state:string;payload:Record<st
 type Data={enabled:boolean;invoices:Invoice[];accounts:Account[];results:Action[];total:number};
 const root="/api/v1/receivables/postings/";
 const dateToday=()=>new Date().toISOString().slice(0,10);
+class ApiError extends Error{constructor(message:string,public status:number){super(message);}}
 async function api<T>(url:string,body?:object):Promise<T>{
  const csrf=decodeURIComponent((document.cookie.match(/(?:^|; )csrftoken=([^;]*)/)||[])[1]||"");
  const response=await fetch(url,{cache:"no-store",credentials:"same-origin",...(body?{method:"POST",headers:{"Content-Type":"application/json","X-CSRFToken":csrf},body:JSON.stringify(body)}:{})});
- const data=await response.json();if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:JSON.stringify(data));return data;
+ const data=await response.json();if(!response.ok)throw new ApiError(typeof data.detail==="string"?data.detail:JSON.stringify(data),response.status);return data;
 }
 export default function ReceivablePosting({orgId,branchId}:{orgId:number;branchId:number|null}){
  const [open,setOpen]=useState(false),[data,setData]=useState<Data|null>(null),[invoice,setInvoice]=useState(""),[kind,setKind]=useState("issue"),[ar,setAr]=useState(""),[revenue,setRevenue]=useState(""),[tax,setTax]=useState(""),[cash,setCash]=useState(""),[amount,setAmount]=useState(""),[received,setReceived]=useState(dateToday),[source,setSource]=useState(""),[reference,setReference]=useState(""),[reason,setReason]=useState(""),[evidence,setEvidence]=useState(false),[review,setReview]=useState<number|null>(null),[note,setNote]=useState(""),[independent,setIndependent]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[refresh,setRefresh]=useState(0),[page,setPage]=useState(1);
@@ -28,7 +29,7 @@ export default function ReceivablePosting({orgId,branchId}:{orgId:number;branchI
    else{const body={invoice:Number(invoice),kind,reference,reason,evidence_confirmed:evidence,...(kind==="issue"?{ar:Number(ar),revenue:Number(revenue),tax_account:selected&&Number(selected.tax)>0&&tax?Number(tax):null}:kind==="receipt"?{cash:Number(cash),amount,received_on:received}:{source:Number(source)})};
     const serialized=JSON.stringify(body);if(retry.current&&retry.current.body!==serialized)throw new Error("Retry the unchanged request before editing.");const key=retry.current?.key??crypto.randomUUID();retry.current={key,body:serialized};await api(root,{...body,submission_id:key});retry.current=null;}
    if(n===generation.current){setNotice("Decision recorded. Refresh the invoice register for updated amounts.");setReference("");setReason("");setEvidence(false);setNote("");setRefresh(x=>x+1);}
-  }catch(e){if(n===generation.current)setError(String(e));}finally{lock.current=false;setBusy(false);}
+  }catch(e){if(!decision&&e instanceof ApiError&&[400,401,403,404,409].includes(e.status))retry.current=null;if(n===generation.current)setError(String(e));}finally{lock.current=false;setBusy(false);}
  }
  const blocked=busy||!!retry.current;
  return <section className="handover-start panel" aria-label="Receivable accounting"><h4>Invoice issuance, receipts and reversals</h4><button type="button" className="secondary" disabled={busy} onClick={()=>setOpen(v=>!v)}>{open?"Hide posting workflow":"Open posting workflow"}</button>

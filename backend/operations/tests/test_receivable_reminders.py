@@ -177,3 +177,14 @@ class ReceivableReminderTests(TestCase):
         decision={"action":"review","note":"Independent synthetic review."}
         self.assertEqual(self.api.post(path,decision,format="json").status_code,409)
         self.assertEqual(self.api.post(path,{**decision,"action":"reject"},format="json").status_code,200)
+
+    def test_unlinked_reversal_timestamp_requires_reconciliation(self):
+        Payment.objects.filter(invoice=self.invoice).update(reversed_at=timezone.now())
+        result=self.api.get(self.root)
+        self.assertEqual(result.status_code,200,result.data)
+        self.assertEqual(result.data["total"],0)
+        self.assertEqual(result.data["reconciliation_required"],1)
+        self.assertEqual(self.api.post(f"{self.root}{self.invoice.pk}/review/",self.body,format="json").status_code,409)
+        credit={"invoice":self.invoice.pk,"subtotal":"10.00","tax":"0.00",
+            "reason":"Synthetic credit with unverified reversal.","submission_id":str(uuid.uuid4())}
+        self.assertEqual(self.api.post("/api/v1/receivables/credit-proposals/",credit,format="json").status_code,409)

@@ -24,3 +24,7 @@ Do not merge a draft or create a production tag to bypass checks. No build or de
 ### 2026-11-30 candidate checkpoint
 
 PR #19 source at `3a316bf7d4c40f0e83334a42c561a6bebf840b87` (before this documentation checkpoint). Isolated helper tests: 14 passed this session; not a production acceptance result. GitHub [verification run 46333439673](https://github.com/christianagbotah/icommand360/actions/runs/46333439673) and [browser run 46333439671](https://github.com/christianagbotah/icommand360/actions/runs/46333439671) could not start because of budget. Live v0.4.2 returned HTTP 200 and was left unchanged. Independent evidence and approvals remain mandatory. See `docs/integrated-release-procedure.md`.
+
+### Receivables extension — 2026-11-30
+
+D03/D04 candidate includes calendar-day proration, default-disabled monthly internal review scheduler, reviewed invoice accrual and manual evidence-linked receipt/reversal postings. Additive migration 0051 is pinned. Isolated arithmetic tests passed; complete synthetic integration test is committed but has not run. Require actual PostgreSQL migrations and concurrency, browser acceptance, accounting/statutory review, reconciliation of legacy opening balances, and a verified reversal-aware rollback baseline before enabling either feature. No live invoice or payment was created. Standard GitHub-hosted CI remains budget-blocked for this private repository.
