@@ -4,7 +4,7 @@ import {useConfirmAction} from "./ConfirmationProvider";
 import {formatMoney} from "../lib/ghanaFormat";
 type Plan={id:number;plan_code:string;mode:string;interval:string;amount:string;currency:string;duration_days:number;branch_limit:number;employee_limit:number;account_limit:number;state:string;effective_on:string|null;expires_on:string|null;reason?:string;review_note?:string;can_review:boolean};
 type Usage={used:number;limit:number|null;remaining?:number;state:string};
-type Result={current:Plan|null;term_status:string;usage:Record<string,Usage>;results:Plan[];total:number;can_manage:boolean;notice:string};
+type Result={current:Plan|null;term_status:string;usage:Record<string,Usage>;results:Plan[];total:number;can_manage:boolean;provisioning_limits_enabled?:boolean;notice:string};
 const root="/api/v1/tenant-plans/";
 class ApiError extends Error{constructor(message:string,public status:number){super(message);}}
 async function api<T>(url:string,body?:object):Promise<T>{
@@ -25,7 +25,7 @@ export default function TenantPlans({orgId}:{orgId:number}){
    if(lock.current||!data)return;lock.current=true;setBusy(true);setError("");setNotice("");
    const v=generation.current;
    try{
-     if(!(await confirm({title:action?"Record independent commercial terms decision":"Propose tenant plan terms",description:"This records internal commercial terms only. No charge, subscription invoice, automatic renewal or restriction of service will occur.",confirmLabel:"Record terms decision",tone:"caution"}))||v!==generation.current)return;
+     if(!(await confirm({title:action?"Record independent commercial terms decision":"Propose tenant plan terms",description:"This records internal commercial terms only. No charge, subscription invoice or existing-service suspension will occur. If provisioning controls are enabled, the approved terms affect new admission.",confirmLabel:"Record terms decision",tone:"caution"}))||v!==generation.current)return;
      if(action){if(selected===null||note.trim().length<10)return;await api(root+selected+"/decision/",{action,note});}
      else{
        const payload={...draft,organisation:orgId,expected_previous:data.current?.id??null,duration_days:Number(draft.duration_days),branch_limit:Number(draft.branch_limit),employee_limit:Number(draft.employee_limit),account_limit:Number(draft.account_limit)};
@@ -34,15 +34,15 @@ export default function TenantPlans({orgId}:{orgId:number}){
        await api(root,{...payload,submission_id:key});retry.current=null;
      }
      if(v!==generation.current)return;
-     if(!action)setDraft(initial);setNote("");setNotice(action?"Terms decision recorded. No charge or access restriction.":"Proposal sent for independent platform review.");setRevision(x=>x+1);
+     if(!action)setDraft(initial);setNote("");setNotice(action?"Terms decision recorded. No charge or existing-service suspension.":"Proposal sent for independent platform review.");setRevision(x=>x+1);
    }catch(e){if(!action&&e instanceof ApiError&&[400,401,403,404,409].includes(e.status))retry.current=null;if(v===generation.current)setError(e instanceof Error?e.message:"Request failed.");}
    finally{lock.current=false;setBusy(false);}
  }
  const locked=busy||!!retry.current;
- return <div className="handover-studio"><section className="handover-start panel"><div className="handover-section-head"><div><h3>Company plan & usage</h3><p>Approved commercial terms, independent review and advisory capacity</p></div><button type="button" className="secondary" disabled={busy} onClick={()=>setRevision(x=>x+1)}>Refresh terms</button></div>
- <p className="handover-empty">No payment is collected. Expiry and capacity are advisory; operational access is not automatically suspended.</p>{error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
+ return <div className="handover-studio"><section className="handover-start panel"><div className="handover-section-head"><div><h3>Company plan & usage</h3><p>Approved commercial terms, independent review and company capacity</p></div><button type="button" className="secondary" disabled={busy} onClick={()=>setRevision(x=>x+1)}>Refresh terms</button></div>
+ <p className="handover-empty">No payment is collected. {data?.provisioning_limits_enabled?"New provisioning limits apply to reviewed admission routes; existing operational access is not automatically suspended.":"Expiry and capacity are advisory; operational access is not automatically suspended."}</p>{error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
  {!data&&!error&&<p role="status">Loading plan…</p>}
- {data&&<><div className="handover-briefing"><strong>{data.current?.plan_code??"No approved plan"} · {data.term_status.replaceAll("_"," ")}</strong>{data.current&&<p>{data.current.mode} · {formatMoney(data.current.amount,data.current.currency)} {data.current.interval==="none"?"":"/ "+data.current.interval} · {data.current.effective_on} to {data.current.expires_on} (exclusive)</p>}</div>
+ {data&&<><div className="handover-briefing"><strong>{data.current?.plan_code??"No approved plan"} · {data.term_status.replaceAll("_"," ")}</strong><p>{data.notice}</p>{data.current&&<p>{data.current.mode} · {formatMoney(data.current.amount,data.current.currency)} {data.current.interval==="none"?"":"/ "+data.current.interval} · {data.current.effective_on} to {data.current.expires_on} (exclusive)</p>}</div>
  <div className="handover-filters">{Object.entries(data.usage).map(([key,u])=><div className="handover-review-note" key={key}><strong>{key.charAt(0).toUpperCase()+key.slice(1)}</strong><p>{u.used.toLocaleString("en-GH")} / {u.limit===null?"Not set":u.limit.toLocaleString("en-GH")}</p><small>{u.state.replaceAll("_"," ")}</small></div>)}</div>
  {data.can_manage&&<form className="handover-form-grid" onSubmit={e=>{e.preventDefault();void submit();}}><label>Plan code<input required pattern="[a-z0-9](?:[a-z0-9]|-){1,31}" maxLength={32} value={draft.plan_code} disabled={locked} onChange={e=>set("plan_code",e.target.value)}/></label><label>Term type<select value={draft.mode} disabled={locked} onChange={e=>setDraft(v=>({...v,mode:e.target.value,interval:e.target.value==="trial"?"none":"monthly",amount:e.target.value==="trial"?"0.00":"",duration_days:"30"}))}><option value="trial">Free trial</option><option value="subscription">Subscription proposal</option></select></label>
  <label>Billing interval<select disabled={locked||draft.mode==="trial"} value={draft.interval} onChange={e=>set("interval",e.target.value)}><option value="none">None</option><option value="monthly">Monthly</option><option value="annual">Annual</option></select></label><label>Term amount (₵)<input required inputMode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" disabled={locked||draft.mode==="trial"} value={draft.amount} onChange={e=>set("amount",e.target.value)}/></label>

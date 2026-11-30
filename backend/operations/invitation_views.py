@@ -19,6 +19,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from . import models
 from .branch_access import corporate_orgs
+from . import tenant_provisioning as admission
 
 
 ALLOWED_ROLES = {"admin","operations","hr","finance"}
@@ -108,11 +109,14 @@ def invitations(request):
     secret=secrets.token_urlsafe(40)
     token_hash=hashlib.sha256(secret.encode()).hexdigest()
     with transaction.atomic():
+        # Plan lock precedes user and branch locks in admission paths.
+        admission.lock_organisation(branch.organisation_id)
         # Serialize same-inviter rate checks and recheck live branch/authority.
         get_user_model().objects.select_for_update().get(pk=request.user.pk)
         branch=models.Branch.objects.select_for_update(of=("self",)).filter(pk=branch.pk,status="active",organisation_id=branch.organisation_id).exclude(organisation__slug=DEMO_SLUG).select_related("organisation").first()
         if branch is None or not live_inviter(request.user.pk,branch.organisation_id):
             raise PermissionDenied("Invitation authorization changed.")
+        admission.require_capacity(branch.organisation_id,"accounts")
         now=timezone.now()
         if models.BranchInvitation.objects.filter(created_by=request.user,created_at__gte=now-timedelta(hours=1)).count()>=5:
             raise ValidationError({"email":"Hourly invitation limit reached. Try again later."})
@@ -189,7 +193,10 @@ def accept_invitation(request):
     user_model=get_user_model()
     token_hash=hashlib.sha256(secret.encode()).hexdigest()
     with transaction.atomic():
-        invite=scoped_invitations().select_for_update(of=("self",)).select_related("branch","organisation").exclude(organisation__slug=DEMO_SLUG).filter(
+        invite_org=scoped_invitations().filter(token_hash=token_hash).values_list("organisation_id",flat=True).first()
+        if invite_org is None:raise ValidationError({"token":"Invalid or expired invitation."})
+        admission.lock_organisation(invite_org)
+        invite=scoped_invitations().select_for_update(of=("self",)).select_related("branch","organisation").exclude(organisation__slug=DEMO_SLUG).filter(organisation_id=invite_org,
             token_hash=token_hash,accepted_at__isnull=True,revoked_at__isnull=True,
             expires_at__gt=timezone.now(),branch__status="active").first()
         if (invite is None or invite.role not in ALLOWED_ROLES or
@@ -199,6 +206,7 @@ def accept_invitation(request):
             raise ValidationError({"username":"That username is already taken."})
         if user_model.objects.filter(email__iexact=invite.email).exists():
             raise ValidationError({"email":"An account with this email already exists."})
+        admission.require_capacity(invite.organisation_id,"accounts")
         candidate=user_model(username=username,email=invite.email,is_staff=False,is_superuser=False,is_active=True)
         try:validate_password(password,user=candidate)
         except DjangoValidationError as exc:raise ValidationError({"password":exc.messages})

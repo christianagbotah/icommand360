@@ -19,6 +19,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from . import models, serializers
 from .branch_access import corporate_orgs, managed_branch_ids, management_scopes, dashboard_scope, permitted_branch
+from . import tenant_provisioning as admission
 
 
 MANAGEMENT_ROLES = {"admin", "executive", "hr", "finance", "operations"}
@@ -161,6 +162,8 @@ class ScopedViewSet(viewsets.ModelViewSet):
         if self.model in (models.Branch, models.Region):
             if org.pk not in corporate:
                 raise PermissionDenied("Only head office may create branches and regions.")
+            if self.model is models.Branch and data.get("status","active")=="active":
+                admission.require_capacity(org.pk,"branches")
             instance=serializer.save()
         else:
             if branch is None:
@@ -173,6 +176,8 @@ class ScopedViewSet(viewsets.ModelViewSet):
             if branch is None:
                 raise ValidationError({"branch":"An operating branch is required."})
             permitted_branch(self.request.user,branch,org.pk,self.edit_roles)
+            if self.model is models.Employee and data.get("status","active")=="active":
+                admission.require_capacity(org.pk,"employees")
             if self.model is models.ShiftAssignment:
                 instance=serializer.save()
             else:
@@ -183,6 +188,17 @@ class ScopedViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         current=self.get_object()
         self.check_write_scope(current,serializer.validated_data)
+        if admission.enabled() and self.model in (models.Branch,models.Employee):
+            admission.lock_organisation(current.organisation_id)
+            current=self.model.objects.select_for_update(of=("self",)).get(pk=current.pk,organisation_id=current.organisation_id)
+            self.check_write_scope(current,serializer.validated_data)
+            if self.model is models.Employee:
+                requested=serializer.validated_data.get("branch",current.branch)
+                if (requested.pk if requested else None)!=current.branch_id:
+                    raise ValidationError({"branch":"Use the audited head-office staff transfer approval workflow."})
+            if current.status!="active" and serializer.validated_data.get("status",current.status)=="active":
+                admission.require_capacity(current.organisation_id,"branches" if self.model is models.Branch else "employees")
+            serializer.instance=current
         if self.model not in (models.ShiftAssignment, models.Branch, models.Region):
             new_branch=serializer.validated_data.get("branch",current.branch)
             if new_branch:

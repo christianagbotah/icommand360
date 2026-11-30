@@ -13,6 +13,7 @@ from .control_room_reporting_views import GHANA,positive,reply
 from .ledger_views import text_field
 from .models import AccessGrant,AuditEvent,Branch,Employee,Organisation,TenantPlanProposal
 from .tenant_plan_terms import validate_terms,limit_indicator
+from . import tenant_provisioning as admission
 
 
 def platform(user):
@@ -54,6 +55,8 @@ def _usage(org,plan):
     counts={"branches":Branch.objects.filter(organisation=org,status="active").count(),
         "employees":Employee.objects.filter(organisation=org,status="active").count(),
         "accounts":grants.values("user_id").distinct().count()}
+    if admission.enabled():
+        counts=admission.usage_counts(org.pk)
     if plan is None:return {key:{"used":value,"limit":None,"state":"not_configured"} for key,value in counts.items()}
     return {key:limit_indicator(value,getattr(plan,field)) for key,value,field in
         ((k,v,{"branches":"branch_limit","employees":"employee_limit","accounts":"account_limit"}[k]) for k,v in counts.items())}
@@ -75,15 +78,15 @@ def plans(request):
         if org is None:return reply({"detail":"Company not found."},404)
         page=positive(request.query_params.get("page","1"),"page",100000)
         plan=current_plan(org)
-        today=timezone.localdate(timezone=GHANA)
         qs=TenantPlanProposal.objects.filter(organisation=org)
         is_platform=platform(user)
         if not is_platform:qs=qs.filter(state="approved")
         return reply({"organisation":org.pk,"current":_row(plan,user,is_platform) if plan else None,
-            "term_status":"not_configured" if plan is None else "expired" if today>=plan.expires_on else "current",
+            "term_status":admission.plan_status(plan),
+            "provisioning_limits_enabled":admission.enabled(),
             "usage":_usage(org,plan),"results":[_row(item,user,is_platform) for item in qs.order_by("-requested_at","-pk")[(page-1)*25:page*25]],
             "total":qs.count(),"can_manage":is_platform and org.slug!="icommand360-demo",
-            "notice":"Approved terms and usage are advisory. No invoice, payment, renewal charge or automatic account restriction is created."})
+            "notice":"No invoice, payment, renewal charge or automatic account restriction is created. "+("New provisioning limits apply to reviewed admission routes; account seats include dormant grants." if admission.enabled() else "Approved terms and usage are advisory.")})
     d=request.data
     if not isinstance(d,dict) or type(d.get("organisation")) is not int or not 0<d["organisation"]<2**63:
         raise ValidationError({"organisation":"Choose a company."})

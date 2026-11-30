@@ -128,3 +128,33 @@ class TenantPlanTests(TestCase):
                 operator=self.operator.username,reviewer=self.reviewer.username,
                 approval_reference="CHANGE-TEST-002",apply=True,verbosity=0)
         self.assertFalse(AccessGrant.objects.filter(user=target).exists())
+
+    def test_optional_provisioning_caps_do_not_suspend_existing_accounts(self):
+        from django.test import override_settings
+        proposal=self.propose(branch_limit=1,employee_limit=1,account_limit=1)
+        self.assertEqual(proposal.status_code,201,proposal.data)
+        self.api.force_authenticate(user=self.reviewer)
+        self.assertEqual(self.decide(proposal.data["id"]).status_code,200)
+        self.api.force_authenticate(user=self.admin)
+        employee={"organisation":self.org.pk,"branch":self.branch.pk,"employee_number":"CAP-01",
+            "first_name":"Synthetic","last_name":"Officer","role":"guard"}
+        with override_settings(IC_TENANT_PROVISIONING_LIMITS_ENABLED=True):
+            state=self.api.get(self.root,{"organisation":self.org.pk}).data
+            self.assertTrue(state["provisioning_limits_enabled"])
+            branch=self.api.post("/api/v1/branches/",{"organisation":self.org.pk,"name":"Extra","code":"EXTRA"},format="json")
+            self.assertEqual(branch.status_code,400,branch.data)
+            first=self.api.post("/api/v1/employees/",employee,format="json")
+            self.assertEqual(first.status_code,201,first.data)
+            second=self.api.post("/api/v1/employees/",{**employee,"employee_number":"CAP-02"},format="json")
+            self.assertEqual(second.status_code,400,second.data)
+            self.assertEqual(self.api.get("/api/v1/employees/").status_code,200)
+            self.assertTrue(AccessGrant.objects.filter(user=self.admin,organisation=self.org).exists())
+            # Historical inactive employees remain editable; activation consumes a slot.
+            inactive=Employee.objects.create(organisation=self.org,branch=self.branch,employee_number="CAP-03",
+                first_name="Synthetic",last_name="Inactive",role="guard",status="exited")
+            denied=self.api.patch(f"/api/v1/employees/{inactive.pk}/",{"status":"active"},format="json")
+            self.assertEqual(denied.status_code,400,denied.data)
+            inactive.refresh_from_db()
+            self.assertEqual(inactive.status,"exited")
+        # Disabled by default, the rollout must not silently change old capacity.
+        self.assertEqual(self.api.post("/api/v1/branches/",{"organisation":self.org.pk,"name":"Extra","code":"EXTRA"},format="json").status_code,201)

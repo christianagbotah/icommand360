@@ -9,6 +9,7 @@ from rest_framework.response import Response
 
 from . import models
 from .branch_access import corporate_orgs
+from . import tenant_provisioning as admission
 
 BRANCH_ROLES = {"admin", "hr", "finance", "operations", "supervisor", "guard"}
 
@@ -64,6 +65,8 @@ def grant_branch_access(request):
     if user_id==request.user.pk:
         raise PermissionDenied("You cannot change your own access permissions.")
     with transaction.atomic():
+        admission.lock_organisation(org_id)
+        _hq(request,org_id)
         branch=models.Branch.objects.filter(pk=branch_id,organisation_id=org_id,status="active").first()
         if not branch:raise ValidationError({"branch":"Select an active branch in this company."})
         user=get_user_model().objects.select_for_update().filter(pk=user_id,is_active=True,
@@ -79,6 +82,8 @@ def grant_branch_access(request):
         if models.AccessGrant.objects.filter(user=user,organisation_id=org_id,branch=branch,role=role,
                 region__isnull=True,client__isnull=True,site__isnull=True).exists():
             raise ValidationError({"role":"This access grant already exists."})
+        if not models.AccessGrant.objects.filter(user=user,organisation_id=org_id).exists():
+            admission.require_capacity(org_id,"accounts")
         grant=models.AccessGrant(user=user,organisation_id=org_id,branch=branch,role=role)
         try:grant.full_clean()
         except ModelValidationError as exc:

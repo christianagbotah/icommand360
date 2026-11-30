@@ -114,3 +114,6 @@ IC_CLIENT_SERVICE_RELEASE_ENABLED = os.getenv("IC_CLIENT_SERVICE_RELEASE_ENABLED
 
 # Browser-only optional location preview; no device positions are transmitted.
 IC_LOCAL_LOCATION_PREVIEW_ENABLED = os.getenv("IC_LOCAL_LOCATION_PREVIEW_ENABLED", "0") == "1"
+
+# Opt-in for admission of NEW capacity only; never a runtime access cutoff.
+IC_TENANT_PROVISIONING_LIMITS_ENABLED = os.getenv("IC_TENANT_PROVISIONING_LIMITS_ENABLED", "0") == "1"
