@@ -9,6 +9,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction,IntegrityError
 from django.db.models import Sum
+from django.utils import timezone
 from rest_framework.decorators import api_view,permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import ValidationError
@@ -18,7 +19,7 @@ from .contract_invoice_draft_views import current_day,RESOURCE,PROPOSE,CREATED
 from .customer_credit_views import snapshot,RESERVED
 from .customer_credit_math import parse_money
 from .ledger_views import text_field,validate,audit
-from .receivable_posting_math import issue_lines,receipt_lines,reverse_lines,ZERO
+from .receivable_posting_math import issue_lines,receipt_lines,reverse_lines,money,ZERO
 from .receivable_reminder_views import invoices,scoped,ROLES
 from . import models
 
@@ -68,6 +69,8 @@ def source_lines(source,invoice,kind):
         source.journal_id is None or source.journal.status!="posted" or
         source.journal.organisation_id!=invoice.organisation_id or source.journal.branch_id!=invoice.branch_id or
         source.journal.reference!=f"SYS-AR-{source.pk}" or
+        source.journal.period.organisation_id!=invoice.organisation_id or source.journal.period.month!=source.journal.entry_date.replace(day=1) or
+        source.journal.posted_by_id!=source.reviewed_by_id or not source.journal.posted_at or
         source.reversal_actions.filter(state="posted").exists()):
         raise ValueError("Source is not an unreversed posted movement for this invoice.")
     actual=list(source.journal.lines.order_by("line_number").values_list("account_id","debit","credit"))
@@ -95,7 +98,9 @@ def build_plan(invoice,payload):
     issue=models.ReceivableAction.objects.filter(invoice=invoice,kind="issue",state="posted").select_related("journal").first()
     reserves=models.CustomerCreditProposal.objects.filter(invoice=invoice,state__in=RESERVED)
     reserved=reserves.aggregate(total=Sum("total"))["total"] or ZERO
-    if reserved<ZERO or reserved>outstanding:raise ValueError("Credit reservations require finance reconciliation.")
+    money(reserved)
+    if reserves.exclude(organisation_id=invoice.organisation_id,branch_id=invoice.branch_id).exists() or reserved>outstanding:
+        raise ValueError("Credit reservations require finance reconciliation.")
     source=None
     if kind=="issue":
         if invoice.status!="draft" or issue or invoice.payments.exists() or reserves.exists():
@@ -110,6 +115,15 @@ def build_plan(invoice,payload):
         if issue is None or invoice.status not in ("issued","part_paid","paid"):
             raise ValueError("Invoice must have an independently posted source accrual.")
         issue_rows=source_lines(issue,invoice,"issue")
+        if issue_rows!=issue_lines(issue.payload["ar"],issue.payload["revenue"],issue.payload["tax_account"],invoice.subtotal,invoice.tax):
+            raise ValueError("Issued invoice amounts no longer match the source accrual.")
+        expected_status="issued" if paid==ZERO else "paid" if paid==invoice.total else "part_paid"
+        if invoice.status!=expected_status:
+            raise ValueError("Invoice status does not match its recorded receipt balance.")
+        # Imported legacy receipts must never be silently mixed with source GL.
+        if invoice.payments.exclude(receivable_action__invoice=invoice,receivable_action__kind="receipt",
+                receivable_action__state="posted").exists():
+            raise ValueError("Receipt history contains an unlinked payment; reconcile before posting.")
         ar=issue_rows[0][0]
         if kind=="receipt":
             if invoice.status=="paid":raise ValueError("Invoice is fully paid.")

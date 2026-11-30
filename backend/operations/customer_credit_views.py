@@ -31,6 +31,12 @@ def snapshot(invoice):
     payments=Payment.objects.filter(invoice=invoice)
     if payments.exclude(organisation_id=invoice.organisation_id,branch_id=invoice.branch_id).exists():
         raise ValueError("Inconsistent payment scope. Reconcile imported records first.")
+    if payments.filter(reversed_at__isnull=False).exclude(receivable_action__invoice=invoice,
+            receivable_action__kind="receipt",receivable_action__state="posted",
+            receivable_action__reversal_actions__invoice=invoice,
+            receivable_action__reversal_actions__kind="reverse_receipt",
+            receivable_action__reversal_actions__state="posted").exists():
+        raise ValueError("Reversed receipt lacks its independently posted correction.")
     records=list(payments.order_by("pk").values_list("pk","amount","received_on","reversed_at")[:10001])
     if len(records)>10000 or any(not exact_money(amount) or amount<=0 for _,amount,_,_ in records):
         raise ValueError("Payment history requires independent finance reconciliation.")

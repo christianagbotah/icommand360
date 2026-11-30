@@ -26,6 +26,8 @@ def checked_release(require_protected=False):
         settings.IC_POST_PROOF_ENABLED,
         settings.IC_LOCAL_LOCATION_PREVIEW_ENABLED,
         settings.IC_TENANT_PROVISIONING_LIMITS_ENABLED,
+        settings.IC_RECEIVABLE_POSTING_ENABLED,
+        settings.IC_CONTRACT_BILLING_SCHEDULER_ENABLED,
     )):
         raise CommandError("Evidence path or safety flags do not match the reviewed deployment policy.")
     release=Path(__file__).resolve().parents[4]

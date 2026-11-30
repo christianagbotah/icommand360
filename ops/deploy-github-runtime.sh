@@ -222,7 +222,8 @@ if settings.IC_EVIDENCE_ROOT != expected:
     raise SystemExit("Evidence vault path changed unexpectedly")
 if any((settings.IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS,
         settings.IC_CLIENT_SERVICE_RELEASE_ENABLED,settings.IC_POST_PROOF_ENABLED,
-        settings.IC_LOCAL_LOCATION_PREVIEW_ENABLED,settings.IC_TENANT_PROVISIONING_LIMITS_ENABLED)):
+        settings.IC_LOCAL_LOCATION_PREVIEW_ENABLED,settings.IC_TENANT_PROVISIONING_LIMITS_ENABLED,
+        settings.IC_RECEIVABLE_POSTING_ENABLED,settings.IC_CONTRACT_BILLING_SCHEDULER_ENABLED)):
     raise SystemExit("Reviewed private-evidence/client/post/location safety gate unexpectedly enabled")
 with connection.cursor() as cursor:
     cursor.execute("SELECT 1")
