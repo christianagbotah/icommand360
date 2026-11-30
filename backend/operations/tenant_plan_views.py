@@ -11,7 +11,7 @@ from rest_framework.exceptions import PermissionDenied,ValidationError
 from .branch_access import corporate_orgs
 from .control_room_reporting_views import GHANA,positive,reply
 from .ledger_views import text_field
-from .models import AccessGrant,AuditEvent,Branch,Employee,Organisation,TenantPlanProposal
+from .models import AccessGrant,AuditEvent,Branch,Client,Contract,Employee,LedgerAccount,Organisation,Site,TenantPlanProposal
 from .tenant_plan_terms import validate_terms,limit_indicator
 from . import tenant_provisioning as admission
 
@@ -62,6 +62,54 @@ def _usage(org,plan):
         ((k,v,{"branches":"branch_limit","employees":"employee_limit","accounts":"account_limit"}[k]) for k,v in counts.items())}
 
 
+def onboarding_checklist(org,plan):
+    """Read-only configuration signals; never certify legal/physical readiness."""
+    today=timezone.localdate(timezone=GHANA)
+    branches=Branch.objects.filter(organisation=org,status="active")
+    staff=Employee.objects.filter(organisation=org,branch_id__in=branches.values("pk"),status="active")
+    # Only actual, active named tenant accounts count, never platform operators.
+    grants=AccessGrant.objects.filter(organisation=org,user__is_active=True,user__is_superuser=False,
+        region__isnull=True,site__isnull=True,client__isnull=True).filter(
+        Q(branch__isnull=True)|Q(branch_id__in=branches.values("pk")))
+    hq=grants.filter(branch__isnull=True)
+    admin=hq.filter(role="admin").values("user_id").distinct().count()
+    finance=hq.filter(role__in=("admin","executive","finance")).values("user_id").distinct().count()
+    clients=Client.objects.filter(organisation=org,branch_id__in=branches.values("pk"),status="active")
+    sites=Site.objects.filter(organisation=org,branch_id__in=branches.values("pk"),status="active",
+        client_id__in=clients.values("pk"),client__branch_id=F("branch_id"),region__organisation_id=org.pk)
+    contracts=Contract.objects.filter(organisation=org,branch_id__in=branches.values("pk"),status="active",
+        client_id__in=clients.values("pk"),client__branch_id=F("branch_id"),signed_on__isnull=False,
+        signed_on__lte=F("starts_on"),starts_on__lte=today,ends_on__gte=today,currency="GHS")
+    accounts=LedgerAccount.objects.filter(organisation=org,active=True,posting_allowed=True)
+    role_count=lambda role:grants.filter(role=role).values("user_id").distinct().count()
+    items=[]
+    def item(code,label,configured,detail):
+        items.append({"code":code,"label":label,"state":"configured" if configured else "missing","detail":detail})
+    item("identity","Company identity recorded",bool(org.registration_number.strip()),"Registration number metadata only; verify company identity independently.")
+    item("hq","Active head office",branches.filter(is_head_office=True).count()==1,"Exactly one active head office is required.")
+    item("admin","Named tenant administrator",admin>0,f"{admin} active corporate administrator accounts; platform operators excluded.")
+    item("terms","Current reviewed plan",bool(plan and admission.plan_status(plan)=="current" and
+         plan.reviewed_by_id and plan.requested_by_id!=plan.reviewed_by_id and org.slug!="icommand360-demo"),
+         "Commercial terms only; no collection or existing-service restriction.")
+    item("operations","Operations access",role_count("operations")>0,"Assign a named operations manager to the company or an active branch.")
+    item("hr","HR access",role_count("hr")>0,"Assign a named HR manager with the approved scope.")
+    item("staff","Active workforce records",staff.exists(),"At least one active employee in an active operating branch.")
+    item("sites","Active client sites",sites.exists(),"At least one correctly linked active site and client.")
+    item("contracts","Current signed contracts",contracts.exists(),"At least one in-scope current signed Ghana cedi service contract; terms still need review.")
+    item("finance","Independent finance review capacity",finance>=2,"At least two distinct active corporate finance-capable accounts.")
+    item("ledger","Basic ledger account roles",all(accounts.filter(type=k).exists() for k in ("asset","liability","revenue","expense")),
+         "Active posting accounts for core account classes; opening balances and tax remain subject to review.")
+    for code,label,detail in (
+        ("privacy","Privacy and client consent","Independent approved retention, sharing and location policies are required."),
+        ("recovery","Independent recovery","Encrypted offsite backup, separate key custody and independent restore evidence required."),
+        ("statutory","Accounting and employment approval","Authorized advisor validates Ghana statutory treatment, opening balances and payroll."),
+        ("providers","External delivery and payment providers","Provider approval, delivery evidence and reconciliation required before enablement."),
+        ("uat","Customer pilot acceptance","Named client approvers and synthetic isolation/role tests must be witnessed.")):
+        items.append({"code":code,"label":label,"state":"external_review","detail":detail})
+    return {"synthetic":org.slug=="icommand360-demo","items":items,"production_approved":False,
+        "notice":"Configuration signals only. No account, billing, roster, feature flag or go-live approval is changed."}
+
+
 def _audit(item,user,action):
     AuditEvent.objects.create(organisation=item.organisation,actor=user,resource="TenantPlanProposal",
         resource_id=str(item.pk),action=action,changes={"state":item.state,"mode":item.mode,
@@ -84,7 +132,7 @@ def plans(request):
         return reply({"organisation":org.pk,"current":_row(plan,user,is_platform) if plan else None,
             "term_status":admission.plan_status(plan),
             "provisioning_limits_enabled":admission.enabled(),
-            "usage":_usage(org,plan),"results":[_row(item,user,is_platform) for item in qs.order_by("-requested_at","-pk")[(page-1)*25:page*25]],
+            "usage":_usage(org,plan),"onboarding":onboarding_checklist(org,plan),"results":[_row(item,user,is_platform) for item in qs.order_by("-requested_at","-pk")[(page-1)*25:page*25]],
             "total":qs.count(),"can_manage":is_platform and org.slug!="icommand360-demo",
             "notice":"No invoice, payment, renewal charge or automatic account restriction is created. "+("New provisioning limits apply to reviewed admission routes; account seats include dormant grants." if admission.enabled() else "Approved terms and usage are advisory.")})
     d=request.data
