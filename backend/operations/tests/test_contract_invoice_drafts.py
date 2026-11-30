@@ -160,3 +160,60 @@ class ContractInvoiceDraftTests(TestCase):
         AuditEvent.objects.create(organisation=event.organisation,actor=event.actor,resource=event.resource,
             resource_id=event.resource_id,action=event.action,changes=event.changes)
         self.assertEqual(self.propose().status_code,409)
+
+    def test_scheduler_resumes_older_month_after_rollover(self):
+        from operations.management.commands.scan_contract_billing import scan_batch
+        from operations.models import ScanCheckpoint
+        second=Contract.objects.create(organisation=self.org,branch=self.branch,client=self.contract.client,
+            contract_number="BILL-2",title="Second synthetic contract",signed_on=self.start,
+            starts_on=self.start,ends_on=self.today+timedelta(days=120),status="active",
+            monthly_value=Decimal("900.00"))
+        with patch("operations.management.commands.scan_contract_billing.current_day",return_value=self.today):
+            self.assertEqual(scan_batch(1),(1,1))
+        checkpoint=ScanCheckpoint.objects.get(pk="contract-billing:"+self.month)
+        self.assertEqual(checkpoint.cursor,self.contract.pk)
+        self.assertEqual(checkpoint.ceiling,second.pk)
+        next_day=(self.today.replace(day=1)+timedelta(days=32)).replace(day=1)
+        with patch("operations.management.commands.scan_contract_billing.current_day",return_value=next_day):
+            self.assertEqual(scan_batch(1),(1,1))
+            self.assertEqual(scan_batch(1),(1,1))
+        self.assertTrue(AuditEvent.objects.filter(action="contract_billing_due",
+            resource_id=f"{second.pk}:{self.month}:scheduled").exists())
+        checkpoint.refresh_from_db()
+        self.assertEqual(checkpoint.cursor,checkpoint.ceiling)
+        self.assertEqual(Invoice.objects.count(),0)
+        self.assertEqual(Payment.objects.count(),0)
+        self.assertEqual(JournalEntry.objects.count(),0)
+
+    def test_scheduler_rotates_within_twelve_completed_months(self):
+        from operations.management.commands.scan_contract_billing import scan_batch
+        from operations.models import ScanCheckpoint
+        from datetime import date
+        index=self.today.year*12+self.today.month-1
+        year,month=divmod(index-14,12)
+        earlier=date(year,month+1,1)
+        Contract.objects.filter(pk=self.contract.pk).update(starts_on=earlier,signed_on=earlier)
+        with patch("operations.management.commands.scan_contract_billing.current_day",return_value=self.today):
+            for _ in range(13):
+                processed,created=scan_batch(1)
+                self.assertLessEqual(processed,1)
+        months=set(AuditEvent.objects.filter(action="contract_billing_due").values_list("changes__month",flat=True))
+        expected=set()
+        for age in range(1,13):
+            y,m=divmod(index-age,12)
+            expected.add(date(y,m+1,1).strftime("%Y-%m"))
+        self.assertEqual(months,expected)
+        self.assertEqual(AuditEvent.objects.filter(action="contract_billing_due").count(),12)
+        self.assertEqual(ScanCheckpoint.objects.get(pk="contract-billing:rotation").cursor,1)
+        self.assertEqual(Invoice.objects.count(),0)
+
+    def test_scheduler_failed_batch_does_not_advance_rotation(self):
+        from operations.management.commands.scan_contract_billing import scan_batch
+        from operations.models import ScanCheckpoint
+        with patch("operations.management.commands.scan_contract_billing.make_snapshot",side_effect=RuntimeError("synthetic failure")):
+            with self.assertRaises(RuntimeError):
+                scan_batch(1)
+        self.assertFalse(ScanCheckpoint.objects.filter(pk="contract-billing:rotation").exists())
+        self.assertFalse(AuditEvent.objects.filter(action="contract_billing_due").exists())
+        self.assertEqual(scan_batch(1),(1,1))
+        self.assertEqual(Invoice.objects.count(),0)
