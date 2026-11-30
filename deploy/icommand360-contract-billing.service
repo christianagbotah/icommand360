@@ -1,0 +1,19 @@
+[Unit]
+Description=iCommand360 internal contract billing review schedule
+After=cedar-command360-db.service
+Requires=cedar-command360-db.service
+
+[Service]
+Type=oneshot
+User=lightworld
+Group=lightworld
+WorkingDirectory=/home/lightworld/webapps/cedar-command360/runtime/current/backend
+EnvironmentFile=/home/lightworld/webapps/cedar-command360/backend/.env
+Environment=PYTHONPATH=/home/lightworld/webapps/cedar-command360/runtime/current/python-deps
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3.11 manage.py scan_contract_billing --batch-size 100
+TimeoutStartSec=120
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+UMask=0027

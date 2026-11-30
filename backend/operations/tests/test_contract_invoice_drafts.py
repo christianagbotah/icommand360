@@ -90,3 +90,32 @@ class ContractInvoiceDraftTests(TestCase):
             subtotal=Decimal("1000.00"),total=Decimal("1000.00"),status="issued")
         self.assertEqual(self.propose().status_code,409)
         self.assertEqual(Invoice.objects.count(),1)
+
+    def test_explicit_partial_month_proration_and_independent_approval(self):
+        Contract.objects.filter(pk=self.contract.pk).update(starts_on=self.start+timedelta(days=1))
+        self.assertEqual(self.propose().status_code,409)
+        result=self.propose(billing_basis="calendar_days")
+        self.assertEqual(result.status_code,201,result.data)
+        snap=result.data["snapshot"]
+        self.assertEqual(snap["service_days"],(self.last-self.start).days)
+        self.assertEqual(snap["billing_basis"],"calendar_days")
+        self.api.force_authenticate(user=self.reviewer)
+        self.assertEqual(self.decide(result.data["id"]).status_code,201)
+        invoice=Invoice.objects.get()
+        self.assertLess(invoice.subtotal,Decimal("1000.00"))
+        self.assertEqual(invoice.tax,Decimal("150.00"))
+
+    def test_scheduler_is_idempotent_and_does_not_generate_invoices(self):
+        from django.core.management import call_command
+        from django.test import override_settings
+        with override_settings(IC_CONTRACT_BILLING_SCHEDULER_ENABLED=False):
+            call_command("scan_contract_billing")
+        self.assertFalse(AuditEvent.objects.filter(action="contract_billing_due").exists())
+        with override_settings(IC_CONTRACT_BILLING_SCHEDULER_ENABLED=True):
+            call_command("scan_contract_billing")
+            call_command("scan_contract_billing")
+        self.assertEqual(AuditEvent.objects.filter(action="contract_billing_due").count(),1)
+        result=self.api.get(self.root,{"month":self.month,"contract":self.contract.pk})
+        self.assertTrue(result.data["eligible"]["scheduled"])
+        self.assertEqual(Invoice.objects.count(),0)
+        self.assertEqual(JournalEntry.objects.count(),0)

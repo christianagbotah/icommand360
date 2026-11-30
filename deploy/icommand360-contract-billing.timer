@@ -1,0 +1,11 @@
+[Unit]
+Description=Schedule iCommand360 monthly billing reviews
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1h
+AccuracySec=1min
+Unit=icommand360-contract-billing.service
+
+[Install]
+WantedBy=timers.target

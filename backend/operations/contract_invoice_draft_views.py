@@ -16,6 +16,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import ValidationError
 from .branch_access import corporate_orgs,management_scopes
 from .contract_billing_math import billing_month,draft_number,quote
+from .contract_proration import service_subtotal
 from .control_room_reporting_views import GHANA,day,positive,reply
 from .customer_credit_math import parse_money
 from .ledger_views import text_field,validate
@@ -42,18 +43,20 @@ def event_scope(contract,start):
         resource_id__startswith=prefix,changes__contract_id=contract.pk,changes__branch_id=contract.branch_id)
 
 
-def make_snapshot(contract,start,last,today,tax_text,due):
-    if (contract.status!="active" or contract.branch.status!="active" or contract.signed_on is None or
-            contract.signed_on>start or contract.starts_on>start or contract.ends_on<last):
-        raise ValueError("Only signed active contracts covering the entire completed month are eligible. Partial periods require manual reconciliation.")
+def make_snapshot(contract,start,last,today,tax_text,due,basis="full_month"):
+    if contract.status not in ("active","expired") or contract.branch.status!="active":
+        raise ValueError("Only signed active or expired contracts in active branches are eligible.")
+    begin,finish,days,month_days,service_value=service_subtotal(contract.monthly_value,start,last,contract.starts_on,contract.ends_on,contract.signed_on,basis)
     if not today<=due<=today+timedelta(days=365):
         raise ValueError("Choose a due date from today through the next 365 days.")
-    subtotal,tax,total=quote(contract.monthly_value,tax_text,contract.currency)
+    subtotal,tax,total=quote(service_value,tax_text,contract.currency)
     return {"contract_id":contract.pk,"branch_id":contract.branch_id,"client_id":contract.client_id,
         "contract_number":contract.contract_number,"contract_status":contract.status,
         "signed_on":contract.signed_on.isoformat(),"starts_on":contract.starts_on.isoformat(),
         "ends_on":contract.ends_on.isoformat(),"billing_month":start.strftime("%Y-%m"),
-        "currency":contract.currency,"subtotal":format(subtotal,".2f"),"tax":format(tax,".2f"),
+        "currency":contract.currency,"billing_basis":basis,"service_start":begin.isoformat(),"service_end":finish.isoformat(),
+        "service_days":days,"month_days":month_days,"monthly_value":format(contract.monthly_value,".2f"),
+        "subtotal":format(subtotal,".2f"),"tax":format(tax,".2f"),
         "total":format(total,".2f"),"number":draft_number(contract.pk,start),
         "issued_on":today.isoformat(),"due_on":due.isoformat()}
 
@@ -63,7 +66,20 @@ def check_duplicate(contract,start,last,number):
     if existing.exclude(organisation_id=contract.organisation_id,branch_id=contract.branch_id,
             client_id=contract.client_id).exists():
         raise ValueError("Imported invoice scope is inconsistent; reconcile it first.")
-    if existing.filter(Q(issued_on__range=(start,last))|Q(due_on__range=(start,last))).exists():
+    known_ids=[]
+    # A previously reviewed, deterministically numbered contract-month draft is not
+    # evidence of billing for the month in which its due date happens to fall.
+    history=AuditEvent.objects.filter(organisation_id=contract.organisation_id,resource=RESOURCE,
+        action=CREATED,changes__contract_id=contract.pk,changes__branch_id=contract.branch_id)
+    for event in history[:101]:
+        proposal=AuditEvent.objects.filter(organisation_id=contract.organisation_id,resource=RESOURCE,
+            action=PROPOSE,pk=event.changes.get("proposal_id"),resource_id=event.resource_id).first()
+        if proposal and isinstance(proposal.changes.get("snapshot"),dict):
+            previous=proposal.changes["snapshot"]
+            other_number=previous.get("number");invoice_id=event.changes.get("invoice_id")
+            if isinstance(other_number,str) and other_number!=number and type(invoice_id) is int:
+                if existing.filter(pk=invoice_id,number=other_number).exists():known_ids.append(invoice_id)
+    if existing.exclude(pk__in=known_ids).filter(Q(issued_on__range=(start,last))|Q(due_on__range=(start,last))).exists():
         raise ValueError("Existing invoice dates overlap the billing month. Review the legacy billing records separately.")
     if Invoice.objects.filter(organisation_id=contract.organisation_id,number=number).exists():
         raise ValueError("This deterministic contract-month invoice number already exists.")
@@ -119,19 +135,23 @@ def draft_reviews(request):
             except (KeyError,TypeError):
                 return reply({"detail":"Malformed billing review history; independent reconciliation required."},409)
             try:
-                snap=make_snapshot(contract,start,last,today,"0.00",today)
+                snap=make_snapshot(contract,start,last,today,"0.00",today,"calendar_days")
                 check_duplicate(contract,start,last,snap["number"])
-                eligible={"allowed":True,"reason":None}
+                eligible={"allowed":True,"reason":None,"preview":snap,
+                    "scheduled":events.filter(action="contract_billing_due").exists()}
             except ValueError as exc:eligible={"allowed":False,"reason":str(exc)}
         return reply({"contracts":[{"id":x.pk,"number":x.contract_number,"title":x.title,
             "client":x.client.name,"branch":x.branch.name,"monthly_value":format(x.monthly_value,".2f"),
             "currency":x.currency} for x in choices],"contract_count":qs.count(),"results":results,
             "total":total,"eligible":eligible,"today":today.isoformat(),
-            "notice":"Full completed months only; independently confirm tax-exclusive contract value, tax and legacy coverage. No automatic issuance, email, payment or journal."})
+            "notice":"Completed months; partial periods use explicitly approved calendar-day proration. Independently confirm tax-exclusive contract value, tax and legacy coverage. No automatic issuance, email, payment or journal."})
     pk=d.get("contract")
     if type(pk) is not int or not 0<pk<2**63:raise ValidationError({"contract":"Choose a contract."})
     if d.get("coverage_confirmed") is not True:
         raise ValidationError({"coverage_confirmed":"Confirm independent review of legacy billing coverage and tax-exclusive terms."})
+    basis=d.get("billing_basis","full_month")
+    if not isinstance(basis,str) or basis not in ("full_month","calendar_days"):
+        raise ValidationError({"billing_basis":"Choose the reviewed billing basis."})
     reason=text_field(d.get("reason"),"reason",10,700)
     due=day(d.get("due_on"),"due_on")
     try:
@@ -148,7 +168,7 @@ def draft_reviews(request):
         if existing:
             old=existing.changes.get("snapshot",{})
             if (existing.actor_id!=request.user.pk or old.get("tax")!=tax or
-                    old.get("due_on")!=due.isoformat() or existing.changes.get("reason")!=reason):
+                    old.get("due_on")!=due.isoformat() or old.get("billing_basis","full_month")!=basis or existing.changes.get("reason")!=reason):
                 return reply({"detail":"Submission identifier already used."},409)
             decision=events.filter(action__in=DECISIONS,resource_id=identifier).first()
             return reply({**row(existing,decision,request.user,
@@ -160,7 +180,7 @@ def draft_reviews(request):
         if events.filter(action=CREATED).exists():
             return reply({"detail":"A draft was already created for this billing month."},409)
         try:
-            snap=make_snapshot(contract,start,last,today,tax,due)
+            snap=make_snapshot(contract,start,last,today,tax,due,basis)
             check_duplicate(contract,start,last,snap["number"])
         except ValueError as exc:return reply({"detail":str(exc)},409)
         event=AuditEvent.objects.create(organisation_id=contract.organisation_id,actor=request.user,
@@ -209,7 +229,7 @@ def decide(request,proposal_id):
             try:
                 today=current_day();start,last=billing_month(original.get("billing_month"),today)
                 due=day(original.get("due_on"),"due_on")
-                snap=make_snapshot(contract,start,last,today,original.get("tax"),due)
+                snap=make_snapshot(contract,start,last,today,original.get("tax"),due,original.get("billing_basis","full_month"))
                 if snap!=original:raise ValueError("Billing terms or proposed issue day changed. Reject and prepare a fresh proposal.")
                 if not event.resource_id.startswith(f"{contract.pk}:{start:%Y-%m}:"):
                     raise ValueError("Billing proposal identity is inconsistent.")
