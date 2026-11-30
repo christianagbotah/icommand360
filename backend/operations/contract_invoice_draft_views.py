@@ -64,48 +64,55 @@ def make_snapshot(contract,start,last,today,tax_text,due,basis="full_month"):
         "issued_on":today.isoformat(),"due_on":due.isoformat()}
 
 
-def verified_other_month(contract,invoice,start):
-    """An overlap is exempt only with intact, independently reviewed month provenance."""
+def reviewed_invoice_origin(contract,invoice,exclude_month=None):
+    """Return the unique intact independent draft-creation event, or None."""
+    if (contract is None or invoice.contract_id!=contract.pk or
+        invoice.organisation_id!=contract.organisation_id or invoice.branch_id!=contract.branch_id or
+        invoice.client_id!=contract.client_id or not invoice.branch_id):return None
     scope=AuditEvent.objects.filter(organisation_id=contract.organisation_id,resource=RESOURCE,
         changes__contract_id=contract.pk,changes__branch_id=contract.branch_id)
     decisions=list(scope.filter(action=CREATED,changes__invoice_id=invoice.pk)[:2])
-    if len(decisions)!=1:return False
+    if len(decisions)!=1:return None
     decision=decisions[0]
-    if not isinstance(decision.changes,dict):return False
+    if (not isinstance(decision.changes,dict) or
+        type(decision.changes.get("invoice_id")) is not int or
+        decision.changes["invoice_id"]!=invoice.pk or
+        decision.changes.get("issued") is not False or decision.changes.get("posted") is not False):return None
     proposal_id=decision.changes.get("proposal_id")
-    if type(proposal_id) is not int or not 0<proposal_id<2**63:return False
+    if type(proposal_id) is not int or not 0<proposal_id<2**63:return None
     proposals=list(scope.filter(action=PROPOSE,resource_id=decision.resource_id)[:2])
-    if len(proposals)!=1:return False
+    if len(proposals)!=1:return None
     proposal=proposals[0]
-    if (proposal.pk!=proposal_id or not proposal.actor_id or not decision.actor_id or
+    if (not isinstance(proposal.changes,dict) or proposal.pk!=proposal_id or not proposal.actor_id or not decision.actor_id or
         proposal.actor_id==decision.actor_id or proposal.occurred_at>decision.occurred_at or
         scope.filter(action__in=DECISIONS,resource_id=decision.resource_id).count()!=1 or
         proposal.changes.get("coverage_confirmed") is not True or
-        decision.changes.get("coverage_confirmed") is not True):return False
+        decision.changes.get("coverage_confirmed") is not True):return None
     snap=proposal.changes.get("snapshot")
-    if not isinstance(snap,dict):return False
+    if not isinstance(snap,dict):return None
     month=snap.get("billing_month")
-    if not isinstance(month,str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}",month):return False
+    if not isinstance(month,str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}",month):return None
     try:
         other=date.fromisoformat(month+"-01")
-        if other==start or other>=date.fromisoformat(snap["issued_on"]):return False
-        if not decision.resource_id.startswith(f"{contract.pk}:{month}:"):return False
+        if other==exclude_month or other>=date.fromisoformat(snap["issued_on"]).replace(day=1):return None
+        if not decision.resource_id.startswith(f"{contract.pk}:{month}:"):return None
         suffix=decision.resource_id.split(":")[-1]
-        if str(uuid.UUID(suffix))!=suffix:return False
-        if decision.resource_id!=f"{contract.pk}:{month}:{suffix}":return False
+        key=uuid.UUID(suffix)
+        if key.version!=4 or str(key)!=suffix:return None
+        if decision.resource_id!=f"{contract.pk}:{month}:{suffix}":return None
         expected=draft_number(contract.pk,other)
-        if invoice.number!=expected or snap.get("number")!=expected:return False
-        if invoice.status not in ("draft","issued","part_paid","paid","void"):return False
+        if invoice.number!=expected or snap.get("number")!=expected:return None
+        if invoice.status not in ("draft","issued","part_paid","paid","void"):return None
         subtotal,tax,total=quote(invoice.subtotal,snap.get("tax"),invoice.currency)
-        if (invoice.tax,invoice.total)!=(tax,total):return False
-        if snap.get("subtotal")!=format(subtotal,".2f") or snap.get("total")!=format(total,".2f"):return False
-        if snap.get("currency")!=invoice.currency or snap.get("due_on")!=invoice.due_on.isoformat():return False
-        if invoice.status=="draft" and snap.get("issued_on")!=invoice.issued_on.isoformat():return False
+        if (invoice.tax,invoice.total)!=(tax,total):return None
+        if snap.get("subtotal")!=format(subtotal,".2f") or snap.get("total")!=format(total,".2f"):return None
+        if snap.get("currency")!=invoice.currency or snap.get("due_on")!=invoice.due_on.isoformat():return None
+        if invoice.status=="draft" and snap.get("issued_on")!=invoice.issued_on.isoformat():return None
         if any(type(snap.get(k)) is not int or snap[k]!=v for k,v in (
-                ("contract_id",contract.pk),("branch_id",contract.branch_id),("client_id",contract.client_id))):return False
+                ("contract_id",contract.pk),("branch_id",contract.branch_id),("client_id",contract.client_id))):return None
     except (ValueError,TypeError,KeyError,AttributeError):
-        return False
-    return True
+        return None
+    return decision
 
 
 def check_duplicate(contract,start,last,number):
@@ -120,7 +127,7 @@ def check_duplicate(contract,start,last,number):
     overlapping=list(existing.filter(Q(issued_on__range=(start,last))|Q(due_on__range=(start,last))).order_by("pk")[:101])
     if len(overlapping)>100:
         raise ValueError("Overlapping invoice history exceeds the review limit; independently reconcile it.")
-    if any(not verified_other_month(contract,invoice,start) for invoice in overlapping):
+    if any(not reviewed_invoice_origin(contract,invoice,exclude_month=start) for invoice in overlapping):
         raise ValueError("Existing invoice dates overlap the billing month. Review the legacy billing records separately.")
 
 
