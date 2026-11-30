@@ -8,11 +8,17 @@ REPO=christianagbotah/icommand360
 RUNTIME="$ROOT/runtime"
 CMD="${1:-}"
 TAG="${2:-}"
-if [[ "$CMD" != rehearse && "$CMD" != activate && "$CMD" != prepare && "$CMD" != plan-chain ]]; then
-  echo "Usage: $0 prepare|plan-chain|rehearse|activate icommand360-vMAJOR.MINOR.PATCH" >&2; exit 2
+PLAN_SHA="${3:-}"
+if [[ "$CMD" != rehearse && "$CMD" != activate && "$CMD" != prepare && "$CMD" != plan-chain && "$CMD" != apply-chain ]]; then
+  echo "Usage: $0 prepare|plan-chain|apply-chain|rehearse|activate icommand360-vMAJOR.MINOR.PATCH [reviewed-plan-sha256]" >&2; exit 2
 fi
 if [[ ! "$TAG" =~ ^icommand360-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "Invalid iCommand360 release tag" >&2; exit 2
+fi
+if [[ "$CMD" = apply-chain ]]; then
+  [[ "$PLAN_SHA" =~ ^[0-9a-f]{64}$ && "$#" = 3 ]] || { echo "Exact reviewed plan digest required" >&2; exit 2; }
+else
+  [[ "$#" = 2 ]] || exit 2
 fi
 if [[ "$(id -u)" -ne 0 ]]; then echo "Root required for owned deploy lock and systemd" >&2; exit 2; fi
 test -f /home/lightworld/SHARED_VPS_DEPLOYMENT_POLICY_20261121.md
@@ -36,7 +42,11 @@ fi
 size_mib=$(( (asset_bytes + 1048575) / 1048576 ))
 /usr/local/sbin/lightworld-vps-capacity-check artifact "$size_mib"
 mkdir -p "$RUNTIME/releases"
-stage="$(mktemp -d "$RUNTIME/.incoming.XXXXXXXX")"
+if [[ "$CMD" = apply-chain ]]; then
+  stage="$(mktemp -d /var/tmp/icommand360-chain.XXXXXXXX)"
+else
+  stage="$(mktemp -d "$RUNTIME/.incoming.XXXXXXXX")"
+fi
 cleanup(){ rm -rf -- "$stage"; }
 trap cleanup EXIT
 gh release download "$TAG" --repo "$REPO" --pattern "icommand360-runtime-*.tar.gz" --pattern SHA256SUMS --dir "$stage"
@@ -67,6 +77,75 @@ asset_digest="$(gh api "repos/$REPO/releases/tags/$TAG" | python3 -c 'import jso
 [[ "$asset_digest" = "sha256:$checksum" ]] || { echo "GitHub asset digest does not match receipt"; exit 1; }
 python3 "$SCRIPT_DIR/verify-runtime-archive.py" "$bundle" "$sha" "$checksum"
 release="$RUNTIME/releases/$sha"
+if [[ "$CMD" = apply-chain ]]; then
+  # Never execute the migration from the service-account-writable runtime tree.
+  # Require prior staging, then extract a fresh verified protected copy.
+  source "$SCRIPT_DIR/stage-guard.sh"
+  verify_stage_target "$release"
+  [[ -f "$release/.migration-stage-only" && ! -L "$release/.migration-stage-only" ]] || exit 1
+  [[ "$(cat "$release/.migration-stage-only")" = "$TAG" ]] || exit 1
+  python3 "$SCRIPT_DIR/verify-runtime-archive.py" "$bundle" "$sha" "$checksum" --tree "$release"
+  former="$(readlink -f "$RUNTIME/current")"
+  baseline="${former##*/}"
+  [[ "$former" = "$RUNTIME/releases/$baseline" && "$baseline" =~ ^[0-9a-f]{40}$ ]] || exit 1
+  [[ -f "$former/.github-verified" ]] || exit 1
+  # Exact tagged successful publication workflow, not an arbitrary successful PR.
+  gh api "repos/$REPO/actions/workflows/runtime-release.yml/runs?event=push&head_sha=$sha&status=success&per_page=100" |
+    python3 -c 'import json,sys; runs=json.load(sys.stdin)["workflow_runs"]; assert any(r["head_sha"]==sys.argv[1] and r["head_branch"]==sys.argv[2] and r["event"]=="push" and r["conclusion"]=="success" for r in runs)' "$sha" "$TAG"
+  protected="$stage/$sha"
+  mkdir "$protected"
+  tar --extract --gzip --no-same-owner --no-same-permissions --file "$bundle" --directory "$protected"
+  python3 "$SCRIPT_DIR/verify-runtime-archive.py" "$bundle" "$sha" "$checksum" --tree "$protected"
+  chown -hR root:lightworld "$protected"
+  chmod -R g+rX,go-w "$protected"
+  printf '%s\n' "$TAG" > "$protected/.migration-stage-only"
+  chmod 0644 "$protected/.migration-stage-only"
+  chgrp lightworld "$stage"
+  chmod 0750 "$stage"
+  run_chain(){
+    runuser -u lightworld -- env ICOMMAND_NEXT_RELEASE="$protected" IC_APPROVED_SHA="$sha" IC_APPROVED_PLAN="$PLAN_SHA" IC_CHAIN_ACTION="$1" /bin/bash -c '
+      set -Eeuo pipefail
+      cd "$ICOMMAND_NEXT_RELEASE/backend"
+      set -a;source /home/lightworld/webapps/cedar-command360/backend/.env;set +a
+      export PYTHONPATH="$ICOMMAND_NEXT_RELEASE/python-deps"
+      export PYTHONDONTWRITEBYTECODE=1
+      export IC_EVIDENCE_ROOT=/home/lightworld/webapps/cedar-command360/backend/private-evidence
+      if [[ "$IC_CHAIN_ACTION" = plan ]]; then
+        /usr/bin/python3.11 manage.py plan_runtime_upgrade
+      else
+        /usr/bin/python3.11 manage.py apply_runtime_upgrade --source-sha "$IC_APPROVED_SHA" --plan-sha256 "$IC_APPROVED_PLAN"
+      fi
+    '
+  }
+  check_chain(){
+    local result
+    result="$(run_chain plan)"
+    printf '%s\n' "$result"
+    [[ "$(printf '%s\n' "$result" | grep -c '^PLAN_SHA256=')" = 1 ]]
+    [[ "$(printf '%s\n' "$result" | sed -n 's/^PLAN_SHA256=//p')" = "$PLAN_SHA" ]]
+    [[ "$(readlink -f "$RUNTIME/current")" = "$former" ]]
+    python3 "$SCRIPT_DIR/verify-upgrade-approval.py" "$TAG" "$sha" "$baseline" "$PLAN_SHA"
+  }
+  check_chain
+  systemctl is-active --quiet icommand360-evidence-backup.timer
+  [[ "$(systemctl show icommand360-evidence-backup.service -p ActiveState --value)" = inactive ]]
+  started="$(date +%s)"
+  systemctl start icommand360-evidence-backup.service
+  [[ "$(systemctl show icommand360-evidence-backup.service -p Result --value)" = success ]]
+  [[ "$(systemctl show icommand360-evidence-backup.service -p ExecMainStatus --value)" = 0 ]]
+  receipt=/home/lightworld/backups/icommand360/verified-local-snapshot.json
+  [[ -f "$receipt" && ! -L "$receipt" && "$(stat -c '%u:%a' "$receipt")" = 0:600 ]]
+  [[ "$(stat -c '%Y' "$receipt")" -ge "$started" ]]
+  python3 "$SCRIPT_DIR/verify-runtime-archive.py" "$bundle" "$sha" "$checksum" --tree "$protected"
+  check_chain
+  run_chain apply
+  [[ "$(readlink -f "$RUNTIME/current")" = "$former" ]]
+  [[ "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:8184/api/v1/health/)" = 200 ]]
+  [[ "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://icommand360.lightworldtech.com/)" = 200 ]]
+  echo "INTEGRATED_CHAIN_APPLIED_OLD_APP_STILL_SERVING tag=$TAG sha=$sha"
+  echo "Separate rehearsal and activation required; never reverse schema automatically."
+  exit 0
+fi
 if [[ "$CMD" = prepare || "$CMD" = plan-chain ]]; then
   source "$SCRIPT_DIR/stage-guard.sh"
   verify_stage_target "$release"
@@ -143,7 +222,7 @@ if settings.IC_EVIDENCE_ROOT != expected:
     raise SystemExit("Evidence vault path changed unexpectedly")
 if any((settings.IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS,
         settings.IC_CLIENT_SERVICE_RELEASE_ENABLED,settings.IC_POST_PROOF_ENABLED,
-        settings.IC_LOCAL_LOCATION_PREVIEW_ENABLED)):
+        settings.IC_LOCAL_LOCATION_PREVIEW_ENABLED,settings.IC_TENANT_PROVISIONING_LIMITS_ENABLED)):
     raise SystemExit("Reviewed private-evidence/client/post/location safety gate unexpectedly enabled")
 with connection.cursor() as cursor:
     cursor.execute("SELECT 1")

@@ -55,10 +55,29 @@ class BackendReleaseGuardTests(unittest.TestCase):
     def test_staging_guard_precedes_extraction_and_marker_write(self):
         script=(ROOT/"ops/deploy-github-runtime.sh").read_text()
         check='verify_stage_target "$release"'
-        self.assertEqual(script.count(check),2)
+        self.assertEqual(script.count(check),3)
         self.assertLess(script.index(check),script.index('tar --extract'))
         self.assertLess(script.rindex(check),script.index('> "$release/.migration-stage-only"'))
         self.assertIn('source "$SCRIPT_DIR/stage-guard.sh"',script)
+
+    def test_atomic_chain_requires_approval_backup_and_protected_copy(self):
+        script=(ROOT/"ops/deploy-github-runtime.sh").read_text()
+        import subprocess
+        subprocess.run(["bash","-n",str(ROOT/"ops/deploy-github-runtime.sh")],check=True)
+        start=script.index('release="$RUNTIME/releases/$sha"')
+        end=script.index('if [[ "$CMD" = prepare || "$CMD" = plan-chain ]]',start)
+        block=script[start:end]
+        for token in ("verify-upgrade-approval.py","runtime-release.yml/runs","chown -hR root:lightworld",
+                      "PLAN_SHA256=","verified-local-snapshot.json","systemctl start icommand360-evidence-backup.service"):
+            self.assertIn(token,block)
+        self.assertLess(block.index("systemctl start icommand360-evidence-backup.service"),block.index("run_chain apply"))
+        self.assertNotIn("systemctl restart",block)
+        command=(ROOT/"backend/operations/management/commands/apply_runtime_upgrade.py").read_text()
+        for token in ("transaction.atomic(durable=True)","pg_try_advisory_xact_lock",
+                      "checked_release(require_protected=True)","apply_reviewed_suffix(digest)"):
+            self.assertIn(token,command)
+        self.assertIn("apply_reviewed_suffix(reviewed_digest(remaining))",
+            (ROOT/"backend/operations/management/commands/rehearse_runtime_upgrade.py").read_text())
 
     def test_legacy_backup_is_not_implicitly_rewired(self):
         script=(ROOT/"ops/deploy-github-runtime.sh").read_text()

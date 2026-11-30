@@ -4,11 +4,12 @@ from datetime import timedelta
 from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand,CommandError
-from django.db import connection
+from django.db import connection,transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone
 from operations.runtime_upgrade_plan import BASELINE,CHAIN,TARGET,approved_suffix,verify_pinned_files
+from .plan_runtime_upgrade import apply_reviewed_suffix,reviewed_digest
 
 
 class Command(BaseCommand):
@@ -71,7 +72,10 @@ class Command(BaseCommand):
             [(m.app_label,m.name,backwards) for m,backwards in plan])
         if remaining!=CHAIN:raise CommandError("Expected entire additive chain from 0032.")
         # Apply all exactly reviewed forward migrations in a disposable rehearsal.
-        executor.migrate(executor.loader.graph.leaf_nodes())
+        with transaction.atomic(durable=True):
+            if apply_reviewed_suffix(reviewed_digest(remaining))!=len(CHAIN):
+                raise CommandError("Atomic rehearsal did not apply the exact chain.")
+        executor=MigrationExecutor(connection)
         new_apps=executor.loader.project_state().apps
         new=new_apps.get_model("operations","ShiftHandover")
         if new.objects.get(pk=pk).followup_policy_source!="legacy_default":
