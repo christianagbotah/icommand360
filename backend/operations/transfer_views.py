@@ -1,6 +1,7 @@
 """Staff mobility requires HQ approval and explicit operational clearance."""
 from django.db import transaction
-from django.db.models import Q
+from django.contrib.auth import get_user_model
+from django.db.models import F,Q
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.decorators import api_view
@@ -8,6 +9,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from . import models
 from .branch_access import corporate_orgs, managed_branch_ids
+from .control_room_reporting_views import GHANA
 
 
 REQUEST_ROLES = {"admin", "executive", "operations", "hr"}
@@ -44,7 +46,9 @@ def transfers(request):
             Q(organisation_id__in=corporate) |
             Q(from_branch_id__in=branches) |
             Q(to_branch_id__in=branches)
-        ).select_related("employee","from_branch","to_branch","requested_by","decided_by").distinct()
+        ).filter(employee__organisation_id=F("organisation_id"),from_branch__organisation_id=F("organisation_id"),
+            to_branch__organisation_id=F("organisation_id")).select_related(
+            "employee","from_branch","to_branch","requested_by","decided_by").distinct()
         org = request.query_params.get("organisation")
         if org:
             try: qs = qs.filter(organisation_id=int(org))
@@ -58,9 +62,13 @@ def transfers(request):
         return Response(TransferSerializer(qs[:100], many=True).data)
 
     data=request.data
+    if not isinstance(data,dict):
+        raise ValidationError({"detail":"Submit JSON."})
     try:
-        employee_id=int(data.get("employee",""))
-        to_id=int(data.get("to_branch",""))
+        values=(data.get("employee"),data.get("to_branch"))
+        if any(isinstance(v,bool) or not isinstance(v,(int,str)) for v in values):raise ValueError()
+        employee_id,to_id=map(int,values)
+        if not (0<employee_id<2**63 and 0<to_id<2**63):raise ValueError()
     except (ValueError, TypeError):
         raise ValidationError({"employee":"Choose a staff member and destination branch."})
     reason=str(data.get("reason") or "").strip()
@@ -71,14 +79,18 @@ def transfers(request):
         dest=models.Branch.objects.filter(pk=to_id,status="active").first()
         if not employee or not employee.branch_id or not dest:
             raise ValidationError({"detail":"Invalid employee or destination branch."})
-        if employee.organisation_id!=dest.organisation_id:
+        if employee.organisation_id!=dest.organisation_id or employee.branch.organisation_id!=employee.organisation_id:
             raise ValidationError({"to_branch":"Cross-company transfers are not permitted."})
         if employee.branch_id==dest.pk:
             raise ValidationError({"to_branch":"Choose a different destination branch."})
         if employee.status!="active":
             raise ValidationError({"employee":"Only active staff can be transferred."})
-        if employee.organisation_id not in corporate and employee.branch_id not in branches:
+        if employee.branch.status!="active":
+            raise ValidationError({"employee":"Source branch must be active."})
+        if employee.organisation_id not in corporate_orgs(request.user,REQUEST_ROLES) and employee.branch_id not in managed_branch_ids(request.user,REQUEST_ROLES):
             raise PermissionDenied("Only management at the source branch or head office may request a transfer.")
+        if employee.user_id==request.user.pk:
+            raise PermissionDenied("Staff may not request their own management transfer.")
         if models.StaffTransfer.objects.filter(employee=employee,status="pending").exists():
             raise ValidationError({"employee":"This staff member already has a pending transfer."})
         record=models.StaffTransfer(
@@ -103,10 +115,22 @@ def clearance_problems(employee):
     if models.Deployment.objects.filter(supervisor=employee,status__in=["active","scheduled"]).exists():
         blocking.append("Reassign active or scheduled supervised deployments first")
     if models.StaffLeaveReview.objects.filter(employee=employee,branch_id=employee.branch_id,
-            organisation_id=employee.organisation_id,state__in=("pending","acknowledged"),ends_on__gte=timezone.localdate()).exists():
+            organisation_id=employee.organisation_id,state__in=("pending","acknowledged"),ends_on__gte=timezone.localdate(timezone=GHANA)).exists():
         blocking.append("Reconcile pending or future reviewed leave before staff transfer")
     if models.ShiftAssignment.objects.filter(employee=employee,shift__ends_at__gt=now).exists():
         blocking.append("Reassign shifts that have not ended yet")
+    if models.SiteEquipment.objects.filter(custodian=employee,retired=False).exists():
+        blocking.append("Reconcile all tagged equipment custody before transfer")
+    if models.EquipmentReconciliation.objects.filter(Q(from_holder=employee)|Q(to_holder=employee),
+            state__in=("pending_receiver","pending_review")).exists():
+        blocking.append("Resolve pending equipment reconciliations before transfer")
+    if models.EquipmentRecovery.objects.filter(expected_holder=employee,state="pending").exists():
+        blocking.append("Resolve pending equipment recovery reviews before transfer")
+    if models.ShiftHandover.objects.filter(Q(outgoing__employee=employee)|Q(incoming__employee=employee),
+            status__in=("pending_receiver","pending_supervisor")).exists():
+        blocking.append("Complete or independently reject unresolved shift handovers before transfer")
+    if models.ControlRoomCase.objects.filter(assigned_to=employee).exclude(state="closed").exists():
+        blocking.append("Reassign or close open control-room cases before transfer")
     if models.Shift.objects.filter(supervisor=employee,ends_at__gt=now).exists():
         blocking.append("Replace this supervisor on ongoing or upcoming shifts")
     if models.Employee.objects.filter(supervisor=employee,status__in=["active","leave"]).exists():
@@ -125,8 +149,10 @@ def clearance_problems(employee):
 
 @api_view(["POST"])
 def transfer_decision(request, pk):
+    if not isinstance(request.data,dict):
+        raise ValidationError({"detail":"Submit JSON."})
     decision=request.data.get("decision")
-    if decision not in {"approve","reject","cancel"}:
+    if not isinstance(decision,str) or decision not in {"approve","reject","cancel"}:
         raise ValidationError({"decision":"Choose approve, reject or cancel."})
     note=str(request.data.get("decision_note") or "").strip()
     if len(note)>1200: raise ValidationError({"decision_note":"Decision note is too long."})
@@ -143,14 +169,24 @@ def transfer_decision(request, pk):
             raise PermissionDenied("A head-office manager must authorize transfers.")
         if record.status!="pending":
             raise ValidationError({"decision":"This request is no longer pending."})
-        if decision=="approve" and record.requested_by_id==request.user.pk:
-            raise PermissionDenied("A transfer requester cannot approve their own request.")
+        if (record.employee.organisation_id!=record.organisation_id or record.from_branch.organisation_id!=record.organisation_id or
+                record.to_branch.organisation_id!=record.organisation_id):
+            raise ValidationError({"transfer":"Transfer scope requires independent reconciliation."})
+        if decision=="approve" and request.user.pk in (record.requested_by_id,record.employee.user_id):
+            raise PermissionDenied("A different independent reviewer is required.")
         if decision=="approve":
             employee=models.Employee.objects.select_for_update().get(pk=record.employee_id)
-            if employee.branch_id!=record.from_branch_id:
+            if employee.organisation_id!=record.organisation_id or employee.branch_id!=record.from_branch_id:
                 raise ValidationError({"employee":"Staff member's current branch has changed; submit a new request."})
-            if employee.status!="active" or record.to_branch.status!="active":
-                raise ValidationError({"employee":"Staff and destination branch must be active."})
+            if employee.status!="active" or record.to_branch.status!="active" or record.from_branch.status!="active":
+                raise ValidationError({"employee":"Staff and both branches must be active."})
+            if employee.user_id==request.user.pk or record.organisation_id not in corporate_orgs(request.user,DECIDE_ROLES):
+                raise PermissionDenied("Current independent head-office authority required.")
+            author=get_user_model().objects.filter(pk=record.requested_by_id,is_active=True).first()
+            if (author is None or author.pk==employee.user_id or
+                (record.organisation_id not in corporate_orgs(author,REQUEST_ROLES) and
+                 record.from_branch_id not in managed_branch_ids(author,REQUEST_ROLES))):
+                raise ValidationError({"transfer":"Requester no longer has source-branch authority. Reject and submit a fresh request."})
             problems=clearance_problems(employee)
             if problems: raise ValidationError({"clearance":problems})
             prior=employee.branch_id

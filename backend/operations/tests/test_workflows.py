@@ -188,6 +188,62 @@ class StaffMobilityTests(TestCase):
         self.guard.refresh_from_db()
         self.assertEqual(self.guard.branch,self.source)
 
+    def test_revoked_transfer_requester_cannot_be_approved(self):
+        transfer=self.request_transfer()
+        self.assertEqual(transfer.status_code,201,transfer.data)
+        models.AccessGrant.objects.filter(user=self.source_manager).delete()
+        denied=self.approve(transfer.data["id"])
+        self.assertEqual(denied.status_code,400,denied.data)
+        self.guard.refresh_from_db()
+        self.assertEqual(self.guard.branch,self.source)
+        self.assertEqual(self.approve(transfer.data["id"],decision="reject",note="Source authorization changed").status_code,200)
+
+    def test_tagged_equipment_custody_blocks_staff_transfer(self):
+        client=models.Client.objects.create(organisation=self.org,branch=self.source,name="Synthetic equipment client")
+        site=models.Site.objects.create(organisation=self.org,branch=self.source,client=client,region=self.region,
+            name="Synthetic equipment site",code="EQ-S")
+        item=models.SiteEquipment.objects.create(organisation=self.org,branch=self.source,site=site,
+            tag="EQ-TRANSFER-1",name="Synthetic radio",custodian=self.guard,registered_by=self.source_manager)
+        transfer=self.request_transfer()
+        self.assertEqual(transfer.status_code,201,transfer.data)
+        denied=self.approve(transfer.data["id"])
+        self.assertEqual(denied.status_code,400,denied.data)
+        self.assertIn("equipment custody",str(denied.data).lower())
+        item.refresh_from_db()
+        self.assertEqual(item.custodian,self.guard)
+        self.guard.refresh_from_db()
+        self.assertEqual(self.guard.branch,self.source)
+
+    def test_unresolved_historical_handover_blocks_staff_transfer(self):
+        client=models.Client.objects.create(organisation=self.org,branch=self.source,name="Synthetic handover client")
+        site=models.Site.objects.create(organisation=self.org,branch=self.source,client=client,region=self.region,
+            name="Synthetic handover post",code="TR-HO")
+        other=models.Employee.objects.create(organisation=self.org,branch=self.source,employee_number="G-102",
+            first_name="Synthetic",last_name="Receiver",role="guard")
+        now=timezone.now()
+        outgoing=models.Shift.objects.create(organisation=self.org,branch=self.source,site=site,
+            starts_at=now-timedelta(hours=20),ends_at=now-timedelta(hours=12))
+        incoming=models.Shift.objects.create(organisation=self.org,branch=self.source,site=site,
+            starts_at=now-timedelta(hours=12),ends_at=now-timedelta(hours=4))
+        old=models.ShiftAssignment.objects.create(shift=outgoing,employee=self.guard)
+        new=models.ShiftAssignment.objects.create(shift=incoming,employee=other)
+        handover=models.ShiftHandover.objects.create(organisation=self.org,branch=self.source,site=site,
+            outgoing=old,incoming=new,initiated_by=self.staff_user,outgoing_summary="Synthetic unresolved handover.")
+        transfer=self.request_transfer()
+        self.assertEqual(transfer.status_code,201,transfer.data)
+        denied=self.approve(transfer.data["id"])
+        self.assertEqual(denied.status_code,400,denied.data)
+        self.assertIn("handovers",str(denied.data).lower())
+        handover.refresh_from_db()
+        self.assertEqual(handover.status,"pending_receiver")
+
+    def test_employee_cannot_request_or_approve_own_transfer(self):
+        models.AccessGrant.objects.create(user=self.staff_user,organisation=self.org,role="hr")
+        self.assertEqual(self.request_transfer(requester=self.staff_user).status_code,403)
+        transfer=self.request_transfer()
+        self.assertEqual(transfer.status_code,201,transfer.data)
+        self.assertEqual(self.approve(transfer.data["id"],user=self.staff_user).status_code,403)
+
 
 class InvitationTests(TestCase):
     @classmethod
