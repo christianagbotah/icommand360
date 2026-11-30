@@ -70,3 +70,19 @@ class WorkforceReviewTests(TestCase):
         result=self.api.post("/api/v1/shift-assignments/",{"shift":shift.pk,"employee":self.employee.pk},format="json")
         self.assertEqual(result.status_code,400,result.data)
         self.assertEqual(ShiftAssignment.objects.count(),0)
+
+    def test_revoked_requester_authority_blocks_acknowledgment_not_rejection(self):
+        credential=self.api.post(self.credential,{"employee":self.employee.pk,"category":"training",
+            "title":"Synthetic course","issuer":"Training provider","issued_on":self.today.isoformat()},format="json")
+        self.assertEqual(credential.status_code,201,credential.data)
+        date=(self.today+timedelta(days=2)).isoformat()
+        leave=self.api.post(self.leave,{"employee":self.employee.pk,"starts_on":date,"ends_on":date},format="json")
+        self.assertEqual(leave.status_code,201,leave.data)
+        AccessGrant.objects.filter(user=self.hr).delete()
+        self.api.force_authenticate(user=self.reviewer)
+        for path in (f"{self.credential}{credential.data['id']}/review/",f"{self.leave}{leave.data['id']}/review/"):
+            decision={"action":"acknowledge","note":"Independent synthetic review of the pending request."}
+            self.assertEqual(self.api.post(path,decision,format="json").status_code,409)
+            self.assertEqual(self.api.post(path,{**decision,"action":"reject"},format="json").status_code,200)
+        self.assertEqual(StaffCredential.objects.get(pk=credential.data["id"]).state,"rejected")
+        self.assertEqual(StaffLeaveReview.objects.get(pk=leave.data["id"]).state,"rejected")

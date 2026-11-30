@@ -1,5 +1,6 @@
 """Scoped HR credential review and leave planning, with no sensitive evidence uploads."""
 from datetime import timedelta
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import F,Q
 from django.utils import timezone
@@ -51,6 +52,11 @@ def _review_data(request):
     return d["action"],note.strip()
 
 
+def _author_still_authorized(user_id, employee_id):
+    author=get_user_model().objects.filter(pk=user_id,is_active=True).first()
+    return author is not None and _employees(author).filter(pk=employee_id).exists()
+
+
 def _active_employee(user,pk):
     return _employees(user).select_for_update(of=("self",)).filter(pk=pk,status="active",branch__status="active").first()
 
@@ -96,12 +102,16 @@ def credentials(request):
 def credential_review(request,credential_id):
     action,note=_review_data(request)
     with transaction.atomic():
-        item=StaffCredential.objects.select_for_update(of=("self",)).filter(pk=credential_id,employee_id__in=_employees(request.user).values("pk")).first()
-        if item is None:return reply({"detail":"Credential not found."},404)
-        e=_active_employee(request.user,item.employee_id)
+        employee_id=StaffCredential.objects.filter(pk=credential_id,employee_id__in=_employees(request.user).values("pk")).values_list("employee_id",flat=True).first()
+        if employee_id is None:return reply({"detail":"Credential not found."},404)
+        e=_active_employee(request.user,employee_id)
         if e is None:return reply({"detail":"Employee scope changed."},409)
+        item=StaffCredential.objects.select_for_update(of=("self",)).filter(pk=credential_id,employee=e).first()
+        if item is None:return reply({"detail":"Credential not found."},404)
         if request.user.pk in (item.requested_by_id,e.user_id):return reply({"detail":"Independent HR reviewer required."},403)
         if item.state!="pending":return reply({"detail":"Already reviewed."},409)
+        if action=="acknowledge" and not _author_still_authorized(item.requested_by_id,e.pk):
+            return reply({"detail":"Request author no longer has current HR authority. Reject and submit a fresh record."},409)
         item.state="acknowledged" if action=="acknowledge" else "rejected"
         item.reviewed_by=request.user;item.reviewed_at=timezone.now();item.review_note=note
         item.save(update_fields=["state","reviewed_by","reviewed_at","review_note"])
@@ -151,15 +161,20 @@ def leave_reviews(request):
 def leave_decision(request,leave_id):
     action,note=_review_data(request)
     with transaction.atomic():
-        row=StaffLeaveReview.objects.select_for_update(of=("self",)).filter(pk=leave_id,
+        scoped=StaffLeaveReview.objects.filter(pk=leave_id,
             employee_id__in=_employees(request.user).values("pk"),employee__organisation_id=F("organisation_id"),
-            employee__branch_id=F("branch_id"),branch__organisation_id=F("organisation_id")).first()
-        if row is None:return reply({"detail":"Leave review not found."},404)
-        e=_active_employee(request.user,row.employee_id)
-        if e is None or e.branch_id!=row.branch_id:return reply({"detail":"Employee scope changed."},409)
+            employee__branch_id=F("branch_id"),branch__organisation_id=F("organisation_id"))
+        employee_id=scoped.values_list("employee_id",flat=True).first()
+        if employee_id is None:return reply({"detail":"Leave review not found."},404)
+        e=_active_employee(request.user,employee_id)
+        if e is None:return reply({"detail":"Employee scope changed."},409)
+        row=scoped.select_for_update(of=("self",)).filter(employee=e,branch_id=e.branch_id).first()
+        if row is None:return reply({"detail":"Employee scope changed."},409)
         if request.user.pk in (row.requested_by_id,e.user_id):return reply({"detail":"Independent HR reviewer required."},403)
         if row.state!="pending":return reply({"detail":"Already reviewed."},409)
         if action=="acknowledge":
+            if not _author_still_authorized(row.requested_by_id,e.pk):
+                return reply({"detail":"Request author no longer has current HR authority. Reject and submit a fresh record."},409)
             if row.starts_on<timezone.localdate(timezone=GHANA):
                 return reply({"detail":"Leave period has already started. Use a reviewed historical process."},409)
             start,end=bounds(row.starts_on,row.ends_on)
