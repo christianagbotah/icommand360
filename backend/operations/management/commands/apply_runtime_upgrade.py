@@ -6,7 +6,22 @@ This command never changes service pointers, runs a reverse migration or fakes h
 import re
 from django.core.management.base import BaseCommand,CommandError
 from django.db import connection,transaction
-from .plan_runtime_upgrade import checked_release,apply_reviewed_suffix
+from .plan_runtime_upgrade import checked_release,inspect_reviewed_plan,reviewed_digest
+
+
+def apply_reviewed_suffix(expected_digest):
+    # Caller must have established the transaction, advisory lock and operator
+    # approval. The CI rehearsal invokes this same function on synthetic data.
+    if connection.vendor!="postgresql" or not connection.in_atomic_block:
+        raise ValueError("Atomic PostgreSQL transaction required.")
+    executor,targets,plan,pending=inspect_reviewed_plan()
+    if reviewed_digest(pending)!=expected_digest:
+        raise ValueError("Migration plan changed since independent approval.")
+    if pending:
+        executor.migrate(targets,plan=plan)
+    _,_,_,remaining=inspect_reviewed_plan()
+    if remaining:raise ValueError("Unexpected pending migrations after atomic upgrade.")
+    return len(pending)
 
 
 class Command(BaseCommand):

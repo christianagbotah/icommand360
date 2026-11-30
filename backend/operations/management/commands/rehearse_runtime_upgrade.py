@@ -9,7 +9,8 @@ from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone
 from operations.runtime_upgrade_plan import BASELINE,CHAIN,TARGET,approved_suffix,verify_pinned_files
-from .plan_runtime_upgrade import apply_reviewed_suffix,reviewed_digest
+from .apply_runtime_upgrade import apply_reviewed_suffix
+from .plan_runtime_upgrade import reviewed_digest
 
 
 class Command(BaseCommand):

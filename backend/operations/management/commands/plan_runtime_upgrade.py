@@ -73,21 +73,6 @@ def inspect_reviewed_plan():
     return executor,targets,plan,pending
 
 
-def apply_reviewed_suffix(expected_digest):
-    # Caller must have established the transaction, advisory lock and operator
-    # approval. The CI rehearsal invokes this same function on synthetic data.
-    if connection.vendor!="postgresql" or not connection.in_atomic_block:
-        raise ValueError("Atomic PostgreSQL transaction required.")
-    executor,targets,plan,pending=inspect_reviewed_plan()
-    if reviewed_digest(pending)!=expected_digest:
-        raise ValueError("Migration plan changed since independent approval.")
-    if pending:
-        executor.migrate(targets,plan=plan)
-    _,_,_,remaining=inspect_reviewed_plan()
-    if remaining:raise ValueError("Unexpected pending migrations after atomic upgrade.")
-    return len(pending)
-
-
 class Command(BaseCommand):
     help="Report the exact missing additive migration suffix in a PostgreSQL READ ONLY transaction; never apply schema changes."
 
