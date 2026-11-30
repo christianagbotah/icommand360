@@ -197,8 +197,7 @@ CANCEL_REJECTED="staff_leave_cancellation_rejected"
 
 def _cancellation_scope(row):
     return AuditEvent.objects.filter(organisation_id=row.organisation_id,resource=CANCEL_RESOURCE,
-        resource_id__startswith=f"{row.pk}:",changes__leave_id=row.pk,
-        changes__employee_id=row.employee_id,changes__branch_id=row.branch_id)
+        resource_id__startswith=f"{row.pk}:")
 
 
 def _cancellation_snapshot(row):
@@ -214,7 +213,16 @@ def _cancellation_history(row):
     requests={};decisions={}
     for event in events:
         changes=event.changes
-        if not isinstance(changes,dict) or not event.actor_id:raise ValueError("Malformed cancellation history.")
+        if (not isinstance(changes,dict) or not event.actor_id or not isinstance(changes.get("note"),str) or
+                not 10<=len(changes["note"].strip())<=700 or any(type(changes.get(k)) is not int or changes[k]!=v for k,v in (
+                    ("leave_id",row.pk),("employee_id",row.employee_id),("branch_id",row.branch_id))):
+            raise ValueError("Malformed cancellation history.")
+        try:
+            suffix=event.resource_id.split(":")[-1]
+            key=uuid.UUID(suffix)
+            if key.version!=4 or event.resource_id!=f"{row.pk}:{key}":raise ValueError()
+        except (ValueError,TypeError,AttributeError):
+            raise ValueError("Malformed cancellation identifier.")
         if changes.get("snapshot")!=_cancellation_snapshot(row):
             raise ValueError("Leave terms changed; reconcile the cancellation history.")
         if event.action==CANCEL_REQUEST:
@@ -223,7 +231,9 @@ def _cancellation_history(row):
         elif event.action in (CANCEL_APPROVED,CANCEL_REJECTED):
             origin=requests.get(event.resource_id)
             if (origin is None or event.resource_id in decisions or
-                changes.get("request_id")!=origin.pk or origin.actor_id==event.actor_id):
+                type(changes.get("request_id")) is not int or changes["request_id"]!=origin.pk or
+                origin.actor_id==event.actor_id or changes.get("roster_changed") is not False or
+                changes.get("payroll_changed") is not False):
                 raise ValueError("Conflicting cancellation decisions.")
             decisions[event.resource_id]=event
         else:raise ValueError("Unexpected cancellation event.")
@@ -240,7 +250,8 @@ def _cancellation_info(row,user):
         return {"state":"reconcile","can_request":False,"can_review":False,"request_id":None}
     future=(row.state=="acknowledged" and row.starts_on>timezone.localdate(timezone=GHANA) and
             row.employee.status=="active" and row.branch.status=="active" and
-            row.reviewed_by_id is not None and row.reviewed_at is not None)
+            row.reviewed_by_id is not None and row.reviewed_at is not None and
+            row.reviewed_by_id!=row.requested_by_id)
     eligible=future and user.pk!=row.employee.user_id
     last=next(reversed(decisions.values()),None) if decisions else None
     return {"state":"pending" if pending else "cancelled" if row.state=="cancelled" else
@@ -306,7 +317,8 @@ def leave_cancellation(request,leave_id):
             if existing.action==target and existing.actor_id==request.user.pk and existing.changes.get("note")==note:
                 return reply({"cancellation":_cancellation_info(row,request.user),"replayed":True})
             return reply({"detail":"Cancellation request already decided."},409)
-        if row.state!="acknowledged" or row.starts_on<=timezone.localdate(timezone=GHANA):
+        if (row.state!="acknowledged" or row.starts_on<=timezone.localdate(timezone=GHANA) or
+                row.reviewed_by_id is None or row.reviewed_at is None or row.reviewed_by_id==row.requested_by_id):
             return reply({"detail":"Leave has started or is no longer acknowledged; use historical reconciliation."},409)
         if action=="approve" and not _author_still_authorized(origin.actor_id,e.pk):
             return reply({"detail":"Requester no longer has current HR authority. Reject and submit a fresh request."},409)

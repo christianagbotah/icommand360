@@ -149,3 +149,19 @@ class WorkforceReviewTests(TestCase):
         second=self.api.post(url,{"action":"request","note":"New synthetic cancellation request.","submission_id":str(uuid.uuid4())},format="json")
         self.assertEqual(second.status_code,201,second.data)
         self.assertNotEqual(first.data["id"],second.data["id"])
+
+    def test_malformed_cancellation_scope_is_not_silently_ignored(self):
+        pk,_=self._approved_leave()
+        url=f"{self.leave}{pk}/cancellation/"
+        body={"action":"request","note":"Synthetic cancellation request.","submission_id":str(uuid.uuid4())}
+        result=self.api.post(url,body,format="json")
+        self.assertEqual(result.status_code,201,result.data)
+        audit=AuditEvent.objects.get(pk=result.data["id"])
+        AuditEvent.objects.filter(pk=audit.pk).update(changes={**audit.changes,"branch_id":self.sibling.pk})
+        listing=self.api.get(self.leave).data["results"]
+        self.assertEqual(next(x for x in listing if x["id"]==pk)["cancellation"]["state"],"reconcile")
+        self.assertEqual(self.api.post(url,{**body,"submission_id":str(uuid.uuid4())},format="json").status_code,409)
+        self.api.force_authenticate(user=self.reviewer)
+        self.assertEqual(self.api.post(url,{"action":"approve","request_id":audit.pk,
+            "note":"Independent synthetic cancellation review."},format="json").status_code,409)
+        self.assertEqual(StaffLeaveReview.objects.get(pk=pk).state,"acknowledged")
