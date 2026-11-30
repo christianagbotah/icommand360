@@ -1,0 +1,92 @@
+from datetime import timedelta
+from decimal import Decimal
+import uuid
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.utils import timezone
+from rest_framework.test import APIClient
+from operations.contract_billing_math import billing_month
+from operations.control_room_reporting_views import GHANA
+from operations.models import AccessGrant,AuditEvent,Branch,Client,Contract,Invoice,JournalEntry,Organisation,Payment
+
+
+class ContractInvoiceDraftTests(TestCase):
+    def setUp(self):
+        self.today=timezone.localdate(timezone=GHANA)
+        previous=self.today.replace(day=1)-timedelta(days=1)
+        self.month=previous.strftime("%Y-%m")
+        self.start,self.last=billing_month(self.month,self.today)
+        self.org=Organisation.objects.create(name="Synthetic billing",slug="synthetic-billing")
+        self.branch=Branch.objects.create(organisation=self.org,name="Main",code="BILL")
+        sibling=Branch.objects.create(organisation=self.org,name="Sibling",code="SIB")
+        client=Client.objects.create(organisation=self.org,branch=self.branch,name="Synthetic client")
+        self.contract=Contract.objects.create(organisation=self.org,branch=self.branch,client=client,
+            contract_number="BILL-1",title="Synthetic monthly services",signed_on=self.start,
+            starts_on=self.start,ends_on=self.today+timedelta(days=120),status="active",
+            monthly_value=Decimal("1000.00"))
+        User=get_user_model()
+        self.author=User.objects.create_user("billing-author")
+        self.reviewer=User.objects.create_user("billing-reviewer")
+        self.other=User.objects.create_user("billing-sibling")
+        for user,branch in ((self.author,self.branch),(self.reviewer,None),(self.other,sibling)):
+            AccessGrant.objects.create(user=user,organisation=self.org,branch=branch,role="finance")
+        self.api=APIClient();self.api.force_authenticate(user=self.author)
+        self.root="/api/v1/receivables/contract-invoice-drafts/"
+        self.body={"contract":self.contract.pk,"month":self.month,"tax":"150.00",
+            "due_on":(self.today+timedelta(days=30)).isoformat(),"coverage_confirmed":True,
+            "reason":"Synthetic prior billing and tax basis independently checked.","submission_id":str(uuid.uuid4())}
+        self.decision={"action":"create_draft","note":"Synthetic independent draft and coverage review.","coverage_confirmed":True}
+
+    def propose(self,**changes):
+        return self.api.post(self.root,{**self.body,**changes},format="json")
+
+    def decide(self,pk,**changes):
+        return self.api.post(f"{self.root}{pk}/decision/",{**self.decision,**changes},format="json")
+
+    def test_monthly_draft_requires_review_and_cannot_duplicate(self):
+        first=self.propose();self.assertEqual(first.status_code,201,first.data)
+        pk=first.data["id"]
+        self.assertEqual(Invoice.objects.count(),0)
+        self.assertTrue(self.propose().data["replayed"])
+        self.assertEqual(self.propose(submission_id=str(uuid.uuid4())).status_code,409)
+        self.assertIn(self.decide(pk).status_code,(403,404))
+        self.api.force_authenticate(user=self.other)
+        self.assertEqual(self.api.get(self.root,{"month":self.month}).data["contract_count"],0)
+        self.assertEqual(self.propose().status_code,404)
+        self.api.force_authenticate(user=self.reviewer)
+        result=self.decide(pk)
+        self.assertEqual(result.status_code,201,result.data)
+        self.assertEqual(result.data["state"],"draft_created")
+        self.assertTrue(self.decide(pk).data["replayed"])
+        invoice=Invoice.objects.get()
+        self.assertEqual(invoice.status,"draft")
+        self.assertEqual(invoice.total,Decimal("1150.00"))
+        self.assertEqual(invoice.contract_id,self.contract.pk)
+        self.assertEqual(invoice.currency,"GHS")
+        self.api.force_authenticate(user=self.author)
+        self.assertEqual(self.propose(submission_id=str(uuid.uuid4())).status_code,409)
+        self.assertEqual(AuditEvent.objects.filter(action="contract_invoice_draft_created").count(),1)
+        self.assertEqual(Payment.objects.count(),0)
+        self.assertEqual(JournalEntry.objects.count(),0)
+
+    def test_stale_or_unapproved_terms_cannot_generate_invoice(self):
+        self.assertEqual(self.propose(coverage_confirmed=False).status_code,400)
+        first=self.propose();self.assertEqual(first.status_code,201,first.data)
+        Contract.objects.filter(pk=self.contract.pk).update(monthly_value=Decimal("1100.00"))
+        self.api.force_authenticate(user=self.reviewer)
+        self.assertEqual(self.decide(first.data["id"],coverage_confirmed=False).status_code,400)
+        self.assertEqual(self.decide(first.data["id"]).status_code,409)
+        self.assertEqual(self.decide(first.data["id"],action="reject").status_code,200)
+        self.api.force_authenticate(user=self.author)
+        self.assertEqual(self.propose(submission_id=str(uuid.uuid4())).status_code,201)
+        self.assertEqual(Invoice.objects.count(),0)
+
+    def test_legacy_overlap_and_partial_month_require_reconciliation(self):
+        Contract.objects.filter(pk=self.contract.pk).update(starts_on=self.start+timedelta(days=1))
+        self.assertEqual(self.propose().status_code,409)
+        Contract.objects.filter(pk=self.contract.pk).update(starts_on=self.start)
+        Invoice.objects.create(organisation=self.org,branch=self.branch,client=self.contract.client,
+            contract=self.contract,number="LEGACY-1",issued_on=self.start,due_on=self.last,
+            subtotal=Decimal("1000.00"),total=Decimal("1000.00"),status="issued")
+        self.assertEqual(self.propose().status_code,409)
+        self.assertEqual(Invoice.objects.count(),1)

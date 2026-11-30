@@ -13,6 +13,7 @@ import BranchNetwork, { type BranchSummary } from "../components/BranchNetwork";
 import BranchWorkflows from "../components/BranchWorkflows";
 import BranchFinance from "../components/BranchFinance";
 import ReceivableReminders from "../components/ReceivableReminders";
+import ContractInvoiceDrafts from "../components/ContractInvoiceDrafts";
 import CustomerCreditProposals from "../components/CustomerCreditProposals";
 import PayrollAdjustmentProposals from "../components/PayrollAdjustmentProposals";
 import PayrollReleaseReviews from "../components/PayrollReleaseReviews";
@@ -773,7 +774,8 @@ export default function Home() {
         {section==="employees"&&orgId&&canEdit&&<WorkforceReviews key={"workforce:"+orgId+":"+String(branchId)} orgId={orgId} branchId={branchId}/>}
         {section==="payroll-runs"&&orgId&&(person.is_superuser||person.grants.some(g=>g.organisation_id===orgId&&["admin","executive","finance"].includes(g.role)&&!g.branch_id&&!g.region_id&&!g.site_id&&!g.client_id))&&<PayrollReleaseReviews orgId={orgId} branchId={branchId}/>}
         {section==="payroll-runs"&&orgId&&<PayrollAdjustmentProposals orgId={orgId} branchId={branchId}/>}
-        {section==="invoices"&&orgId&&<CustomerCreditProposals orgId={orgId} branchId={branchId}/>}
+        {section==="invoices"&&orgId&&<ContractInvoiceDrafts key={"contract-billing:"+orgId+":"+String(branchId)} orgId={orgId} branchId={branchId}/>}
+        {section==="invoices"&&orgId&&<CustomerCreditProposals key={"customer-credit:"+orgId+":"+String(branchId)} orgId={orgId} branchId={branchId}/>}
         {section==="invoices"&&orgId&&<ReceivableReminders key={"receivables:"+orgId+":"+String(branchId)} orgId={orgId} branchId={branchId}/>}
         {section==="my-shifts"&&<AttendanceCorrections mode="mine" organisation={orgId} branch={branchId}/>}
         {section==="my-shifts"&&<p className="duty-attestation-hint"><ShieldCheck size={16}/> Duty check-in/out records your personal declaration and the server timestamp. It does not independently verify your location.</p>}
