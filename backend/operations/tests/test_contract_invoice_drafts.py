@@ -1,6 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
 import uuid
+from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
@@ -124,3 +125,38 @@ class ContractInvoiceDraftTests(TestCase):
         self.assertEqual(self.api.get(self.root,{"month":self.month,"scheduled_only":"1"}).data["scheduled_count"],0)
         self.assertEqual(Invoice.objects.count(),0)
         self.assertEqual(JournalEntry.objects.count(),0)
+
+    def _prior_reviewed_invoice(self):
+        prior_day=self.start+timedelta(days=2)
+        earlier=self.start-timedelta(days=1)
+        earlier_start=earlier.replace(day=1)
+        Contract.objects.filter(pk=self.contract.pk).update(signed_on=earlier_start,starts_on=earlier_start)
+        with patch("operations.contract_invoice_draft_views.current_day",return_value=prior_day):
+            first=self.propose(month=earlier.strftime("%Y-%m"),due_on=self.last.isoformat())
+            self.assertEqual(first.status_code,201,first.data)
+            self.api.force_authenticate(user=self.reviewer)
+            decision=self.decide(first.data["id"])
+            self.assertEqual(decision.status_code,201,decision.data)
+        self.api.force_authenticate(user=self.author)
+        self.body["submission_id"]=str(uuid.uuid4())
+        return first.data["id"],Invoice.objects.get()
+
+    def test_independently_reviewed_other_month_overlap_is_allowed(self):
+        self._prior_reviewed_invoice()
+        response=self.propose()
+        self.assertEqual(response.status_code,201,response.data)
+
+    def test_corrupted_prior_snapshot_cannot_exempt_overlap(self):
+        proposal,invoice=self._prior_reviewed_invoice()
+        event=AuditEvent.objects.get(pk=proposal)
+        changes={**event.changes,"snapshot":{**event.changes["snapshot"],"total":"999.00"}}
+        AuditEvent.objects.filter(pk=proposal).update(changes=changes)
+        self.assertEqual(self.propose().status_code,409)
+        self.assertEqual(Invoice.objects.count(),1)
+
+    def test_duplicate_prior_decision_cannot_exempt_overlap(self):
+        self._prior_reviewed_invoice()
+        event=AuditEvent.objects.get(action="contract_invoice_draft_created")
+        AuditEvent.objects.create(organisation=event.organisation,actor=event.actor,resource=event.resource,
+            resource_id=event.resource_id,action=event.action,changes=event.changes)
+        self.assertEqual(self.propose().status_code,409)
