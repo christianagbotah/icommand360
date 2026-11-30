@@ -80,6 +80,7 @@ urlpatterns = [
     path("workforce/credentials/<int:credential_id>/review/", workforce_review_views.credential_review),
     path("workforce/leave-reviews/", workforce_review_views.leave_reviews),
     path("workforce/leave-reviews/<int:leave_id>/review/", workforce_review_views.leave_decision),
+    path("workforce/leave-reviews/<int:leave_id>/cancellation/", workforce_review_views.leave_cancellation),
     path("receivables/postings/", receivable_action_views.actions),
     path("receivables/postings/<int:pk>/decision/", receivable_action_views.decide),
     path("receivables/credit-proposals/", customer_credit_views.credit_proposals),

@@ -1,4 +1,5 @@
 from datetime import datetime,time,timedelta
+import uuid
 from zoneinfo import ZoneInfo
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -86,3 +87,81 @@ class WorkforceReviewTests(TestCase):
             self.assertEqual(self.api.post(path,{**decision,"action":"reject"},format="json").status_code,200)
         self.assertEqual(StaffCredential.objects.get(pk=credential.data["id"]).state,"rejected")
         self.assertEqual(StaffLeaveReview.objects.get(pk=leave.data["id"]).state,"rejected")
+
+    def _approved_leave(self):
+        self.api.force_authenticate(user=self.hr)
+        start=self.today+timedelta(days=3)
+        body={"employee":self.employee.pk,"starts_on":start.isoformat(),"ends_on":start.isoformat()}
+        created=self.api.post(self.leave,body,format="json")
+        self.assertEqual(created.status_code,201,created.data)
+        pk=created.data["id"]
+        self.api.force_authenticate(user=self.reviewer)
+        result=self.api.post(f"{self.leave}{pk}/review/",{"action":"acknowledge",
+            "note":"Independent future leave review."},format="json")
+        self.assertEqual(result.status_code,200,result.data)
+        self.api.force_authenticate(user=self.hr)
+        return pk,start
+
+    def test_leave_cancellation_keeps_roster_block_until_independent_approval(self):
+        pk,start=self._approved_leave()
+        row=StaffLeaveReview.objects.get(pk=pk)
+        reviewed=(row.reviewed_by_id,row.reviewed_at,row.review_note)
+        url=f"{self.leave}{pk}/cancellation/"
+        payload={"action":"request","note":"Synthetic leave cancellation request.","submission_id":str(uuid.uuid4())}
+        result=self.api.post(url,payload,format="json")
+        self.assertEqual(result.status_code,201,result.data)
+        self.assertTrue(self.api.post(url,payload,format="json").data["replayed"])
+        self.assertEqual(self.api.post(url,{**payload,"submission_id":str(uuid.uuid4())},format="json").status_code,409)
+        decision={"action":"approve","request_id":result.data["id"],"note":"Independent cancellation approval."}
+        self.assertEqual(self.api.post(url,decision,format="json").status_code,403)
+        self.api.force_authenticate(user=self.other)
+        self.assertEqual(self.api.post(url,decision,format="json").status_code,404)
+        duty=datetime.combine(start,time(hour=8),ZoneInfo("Africa/Accra"))
+        shift=Shift.objects.create(organisation=self.org,branch=self.branch,site=self.site,
+            starts_at=duty,ends_at=duty+timedelta(hours=8))
+        self.api.force_authenticate(user=self.operations)
+        self.assertEqual(self.api.post("/api/v1/shift-assignments/",{"shift":shift.pk,"employee":self.employee.pk},format="json").status_code,400)
+        self.api.force_authenticate(user=self.reviewer)
+        approved=self.api.post(url,decision,format="json")
+        self.assertEqual(approved.status_code,200,approved.data)
+        self.assertTrue(self.api.post(url,decision,format="json").data["replayed"])
+        row.refresh_from_db()
+        self.assertEqual(row.state,"cancelled")
+        self.assertEqual((row.reviewed_by_id,row.reviewed_at,row.review_note),reviewed)
+        self.assertEqual(ShiftAssignment.objects.count(),0)
+        self.api.force_authenticate(user=self.operations)
+        assigned=self.api.post("/api/v1/shift-assignments/",{"shift":shift.pk,"employee":self.employee.pk},format="json")
+        self.assertEqual(assigned.status_code,201,assigned.data)
+
+    def test_revoked_cancellation_author_can_be_rejected_but_not_approved(self):
+        pk,_=self._approved_leave()
+        url=f"{self.leave}{pk}/cancellation/"
+        first=self.api.post(url,{"action":"request","note":"Synthetic cancellation request.","submission_id":str(uuid.uuid4())},format="json")
+        self.assertEqual(first.status_code,201,first.data)
+        AccessGrant.objects.filter(user=self.hr).delete()
+        self.api.force_authenticate(user=self.reviewer)
+        decision={"action":"approve","request_id":first.data["id"],"note":"Independent cancellation decision."}
+        self.assertEqual(self.api.post(url,decision,format="json").status_code,409)
+        self.assertEqual(self.api.post(url,{**decision,"action":"reject"},format="json").status_code,200)
+        self.assertEqual(StaffLeaveReview.objects.get(pk=pk).state,"acknowledged")
+        AccessGrant.objects.create(user=self.hr,organisation=self.org,branch=self.branch,role="hr")
+        self.api.force_authenticate(user=self.hr)
+        second=self.api.post(url,{"action":"request","note":"New synthetic cancellation request.","submission_id":str(uuid.uuid4())},format="json")
+        self.assertEqual(second.status_code,201,second.data)
+        self.assertNotEqual(first.data["id"],second.data["id"])
+
+    def test_malformed_cancellation_scope_is_not_silently_ignored(self):
+        pk,_=self._approved_leave()
+        url=f"{self.leave}{pk}/cancellation/"
+        body={"action":"request","note":"Synthetic cancellation request.","submission_id":str(uuid.uuid4())}
+        result=self.api.post(url,body,format="json")
+        self.assertEqual(result.status_code,201,result.data)
+        audit=AuditEvent.objects.get(pk=result.data["id"])
+        AuditEvent.objects.filter(pk=audit.pk).update(changes={**audit.changes,"branch_id":self.sibling.pk})
+        listing=self.api.get(self.leave).data["results"]
+        self.assertEqual(next(x for x in listing if x["id"]==pk)["cancellation"]["state"],"reconcile")
+        self.assertEqual(self.api.post(url,{**body,"submission_id":str(uuid.uuid4())},format="json").status_code,409)
+        self.api.force_authenticate(user=self.reviewer)
+        self.assertEqual(self.api.post(url,{"action":"approve","request_id":audit.pk,
+            "note":"Independent synthetic cancellation review."},format="json").status_code,409)
+        self.assertEqual(StaffLeaveReview.objects.get(pk=pk).state,"acknowledged")
