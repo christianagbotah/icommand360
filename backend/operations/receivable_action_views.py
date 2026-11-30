@@ -15,7 +15,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import ValidationError
 from .branch_access import corporate_orgs
 from .control_room_reporting_views import day,positive,reply
-from .contract_invoice_draft_views import current_day,RESOURCE,PROPOSE,CREATED
+from .contract_invoice_draft_views import current_day,reviewed_invoice_origin
 from .customer_credit_views import snapshot,RESERVED
 from .customer_credit_math import parse_money
 from .ledger_views import text_field,validate,audit
@@ -47,20 +47,9 @@ def normalized(data):
 
 
 def verified_draft(invoice):
-    events=list(models.AuditEvent.objects.filter(organisation_id=invoice.organisation_id,resource=RESOURCE,
-        action=CREATED,changes__invoice_id=invoice.pk,changes__contract_id=invoice.contract_id,
-        changes__branch_id=invoice.branch_id)[:2])
-    if len(events)!=1:raise ValueError("Only a reviewed contract invoice draft may enter this posting workflow.")
-    event=events[0]
-    proposal=models.AuditEvent.objects.filter(pk=event.changes.get("proposal_id"),organisation_id=invoice.organisation_id,
-        resource=RESOURCE,action=PROPOSE,resource_id=event.resource_id).first()
-    snap=proposal.changes.get("snapshot") if proposal else None
-    if not isinstance(snap,dict) or any(snap.get(k)!=v for k,v in {
-        "contract_id":invoice.contract_id,"branch_id":invoice.branch_id,"client_id":invoice.client_id,
-        "number":invoice.number,"currency":invoice.currency,"subtotal":format(invoice.subtotal,".2f"),
-        "tax":format(invoice.tax,".2f"),"total":format(invoice.total,".2f"),
-        "issued_on":invoice.issued_on.isoformat(),"due_on":invoice.due_on.isoformat()}.items()):
-        raise ValueError("Invoice no longer matches its approved draft; finance reconciliation required.")
+    event=reviewed_invoice_origin(invoice.contract,invoice)
+    if invoice.status!="draft" or event is None:
+        raise ValueError("Invoice lacks intact independently reviewed draft provenance; finance reconciliation required.")
     return event
 
 

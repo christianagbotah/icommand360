@@ -126,3 +126,38 @@ class ReceivablePostingWorkflowTests(TestCase):
             self.assertEqual(self.post(proposal.data["id"]).status_code,409)
         self.assertEqual(models.JournalEntry.objects.count(),0)
         self.invoice.refresh_from_db();self.assertEqual(self.invoice.status,"draft")
+
+    def _creation_history(self):
+        created=models.AuditEvent.objects.get(action="contract_invoice_draft_created")
+        proposal=models.AuditEvent.objects.get(pk=created.changes["proposal_id"])
+        return proposal,created
+
+    def _assert_issuance_blocked(self):
+        response=self.propose("issue","SYNTHETIC-ISSUE",ar=self.ar.pk,revenue=self.revenue.pk,tax_account=self.tax.pk)
+        self.assertEqual(response.status_code,409,response.data)
+        self.assertEqual(models.ReceivableAction.objects.count(),0)
+        self.assertEqual(models.JournalEntry.objects.count(),0)
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.status,"draft")
+
+    def test_issue_rejects_same_actor_draft_review_history(self):
+        proposal,created=self._creation_history()
+        models.AuditEvent.objects.filter(pk=created.pk).update(actor=proposal.actor)
+        self._assert_issuance_blocked()
+
+    def test_issue_rejects_conflicting_historical_decision(self):
+        proposal,created=self._creation_history()
+        models.AuditEvent.objects.create(organisation=created.organisation,actor=self.reverser,
+            resource=created.resource,resource_id=created.resource_id,
+            action="contract_invoice_draft_rejected",changes=created.changes)
+        self._assert_issuance_blocked()
+
+    def test_issue_revalidates_origin_before_independent_post(self):
+        proposal=self.propose("issue","SYNTHETIC-ISSUE",ar=self.ar.pk,revenue=self.revenue.pk,tax_account=self.tax.pk)
+        self.assertEqual(proposal.status_code,201,proposal.data)
+        prior,created=self._creation_history()
+        models.AuditEvent.objects.filter(pk=created.pk).update(changes={**created.changes,"coverage_confirmed":False})
+        self.assertEqual(self.post(proposal.data["id"]).status_code,409)
+        self.assertEqual(models.JournalEntry.objects.count(),0)
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.status,"draft")
