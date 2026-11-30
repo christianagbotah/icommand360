@@ -158,3 +158,33 @@ class TenantPlanTests(TestCase):
             self.assertEqual(inactive.status,"exited")
         # Disabled by default, the rollout must not silently change old capacity.
         self.assertEqual(self.api.post("/api/v1/branches/",{"organisation":self.org.pk,"name":"Extra","code":"EXTRA"},format="json").status_code,201)
+
+    def test_onboarding_is_scoped_read_only_and_does_not_certify_go_live(self):
+        self.api.force_authenticate(user=self.admin)
+        initial=AuditEvent.objects.count()
+        result=self.api.get(self.root,{"organisation":self.org.pk})
+        self.assertEqual(result.status_code,200,result.data)
+        onboarding=result.data["onboarding"]
+        states={x["code"]:x["state"] for x in onboarding["items"]}
+        self.assertEqual(states["hq"],"configured")
+        self.assertEqual(states["admin"],"configured")
+        self.assertEqual(states["terms"],"missing")
+        self.assertEqual(states["finance"],"missing")
+        self.assertEqual(states["privacy"],"external_review")
+        self.assertFalse(onboarding["production_approved"])
+        self.assertEqual(AuditEvent.objects.count(),initial)
+        self.assertEqual(self.api.get(self.root,{"organisation":self.other.pk}).status_code,403)
+
+    def test_onboarding_excludes_platform_accounts_and_unrelated_tenant_grants(self):
+        User=get_user_model()
+        self.api.force_authenticate(user=self.operator)
+        AccessGrant.objects.filter(organisation=self.org,user=self.admin).delete()
+        AccessGrant.objects.create(organisation=self.org,user=self.operator,role="admin")
+        AccessGrant.objects.create(organisation=self.other,user=self.reviewer,role="finance")
+        result=self.api.get(self.root,{"organisation":self.org.pk})
+        self.assertEqual(result.status_code,200,result.data)
+        states={x["code"]:x["state"] for x in result.data["onboarding"]["items"]}
+        self.assertEqual(states["admin"],"missing")
+        self.assertEqual(states["finance"],"missing")
+        self.assertFalse(result.data["onboarding"]["production_approved"])
+        self.assertTrue(self.api.get(self.root,{"organisation":self.demo.pk}).data["onboarding"]["synthetic"])
