@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 
@@ -25,7 +26,7 @@ import django
 django.setup()
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db import connection
+from django.db import connection, connections
 from django.utils import timezone
 from operations.models import (
     AccessGrant, Branch, Client, ControlRoomCase, Employee, EquipmentReconciliation,
@@ -118,6 +119,18 @@ def card(page, handover_id):
         re.compile(rf"HANDOVER #{handover_id}$")))
 
 
+def db_call(fn):
+    """Run ORM assertions outside Playwright's active asyncio loop."""
+    def worker():
+        try:
+            assert_isolated_db()
+            return fn()
+        finally:
+            connections.close_all()
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        return executor.submit(worker).result(timeout=30)
+
+
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
     contexts = []
@@ -174,7 +187,7 @@ with sync_playwright() as p:
         guard.keyboard.press("Escape")
         expect(modal).to_have_count(0)
         expect(submit).to_be_focused()
-        assert not ShiftHandover.objects.filter(outgoing=outgoing).exists()
+        assert not db_call(lambda: ShiftHandover.objects.filter(outgoing_id=outgoing.pk).exists())
 
         # Simulate server commit followed by loss of the HTTP response.
         committed = []
@@ -193,21 +206,21 @@ with sync_playwright() as p:
         expect(submit).to_be_enabled()
         guard.unroute(pattern, drop_response)
         assert committed == [201], committed
-        h = ShiftHandover.objects.get(outgoing=outgoing)
+        h = db_call(lambda: ShiftHandover.objects.get(outgoing_id=outgoing.pk))
         assert h.client_submission_id
         submit.click()
         dialog(guard, "Submit for receipt")
         expect(studio.get_by_text("No duplicate created.", exact=False)).to_be_visible()
-        assert ShiftHandover.objects.filter(outgoing=outgoing).count() == 1
+        assert db_call(lambda: ShiftHandover.objects.filter(outgoing_id=outgoing.pk).count()) == 1
         assert guard.evaluate("(key)=>sessionStorage.getItem(key)", SLOT) is None
         overflow = guard.evaluate("document.documentElement.scrollWidth - innerWidth")
         assert overflow <= 2, f"Mobile handover overflow {overflow}px"
         print("A13_BROWSER_OFFLINE_ENCRYPTION_REPLAY_AND_KEYBOARD_PASSED")
 
         # Persist a synthetic overdue deadline, then use the real reminder scanner.
-        ShiftHandover.objects.filter(pk=h.pk).update(receiver_followup_due_at=timezone.now()-timedelta(minutes=1))
-        scan_handover_reminders()
-        assert scan_handover_reminders() == 0
+        db_call(lambda: ShiftHandover.objects.filter(pk=h.pk).update(receiver_followup_due_at=timezone.now()-timedelta(minutes=1)))
+        db_call(scan_handover_reminders)
+        assert db_call(scan_handover_reminders) == 0
         receiver_ctx, receiver = login(browser, fixture["incoming_guard"])
         contexts.append(receiver_ctx)
         inbox = receiver.get_by_role("region", name="My handover reminders")
@@ -215,7 +228,7 @@ with sync_playwright() as p:
         expect(reminder.get_by_role("button", name="Mark read")).to_be_visible()
         reminder.get_by_role("button", name="Mark read").click()
         expect(reminder.get_by_text("Read", exact=True)).to_be_visible()
-        h.refresh_from_db()
+        db_call(h.refresh_from_db)
         assert h.status == "pending_receiver"
 
         manager_ctx, manager = login(browser, fixture["supervisor"])
@@ -228,7 +241,7 @@ with sync_playwright() as p:
         assert get(sibling, f"shift-handovers/{h.pk}/escalations/").status == 404
 
         # A future policy must not rewrite the existing deadline.
-        h.refresh_from_db()
+        db_call(h.refresh_from_db)
         current_due = h.receiver_followup_due_at
         policy = {"organisation": site.organisation_id, "branch": site.branch_id,
                   "receiver_minutes": 45, "supervisor_minutes": 180,
@@ -239,7 +252,7 @@ with sync_playwright() as p:
         saved = post(manager, "shift-handovers/followup-policy/", policy)
         assert saved.status == 200, saved.status
         assert saved.json()["source"] == "branch"
-        h.refresh_from_db()
+        db_call(h.refresh_from_db)
         assert h.receiver_followup_due_at == current_due
         print("A13_POLICY_SCOPE_AND_IMMUTABLE_EXISTING_DEADLINE_PASSED")
 
@@ -251,13 +264,13 @@ with sync_playwright() as p:
         guard_card.get_by_role("button", name="Request review", exact=True).click()
         dialog(guard, "Submit request")
         expect(guard_card.get_by_text("A13-SYNTHETIC", exact=True)).to_be_visible()
-        escalation = HandoverEscalation.objects.get(handover=h, incident=incident)
+        escalation = db_call(lambda: HandoverEscalation.objects.get(handover_id=h.pk, incident_id=incident.pk))
         assert post(sibling, f"control-room/handover-escalations/{escalation.pk}/review/",
                     {"action":"approve","note":"Unauthorized synthetic sibling decision."}).status == 404
         approved = post(manager, f"control-room/handover-escalations/{escalation.pk}/review/",
                         {"action":"approve","note":"Independent synthetic incident review."})
         assert approved.status == 200, approved.status
-        case = ControlRoomCase.objects.get(incident=incident)
+        case = db_call(lambda: ControlRoomCase.objects.get(incident_id=incident.pk))
         assert case.state == "queued" and case.assigned_to_id is None
 
         guard_card.get_by_role("button", name="Tagged equipment reconciliation", exact=True).click()
@@ -266,7 +279,7 @@ with sync_playwright() as p:
         guard_card.get_by_role("button", name="Record request", exact=True).click()
         dialog(guard, "Record")
         expect(guard_card.get_by_text("A13-RADIO-01", exact=False)).to_be_visible()
-        transfer = EquipmentReconciliation.objects.get(handover=h, equipment=item)
+        transfer = db_call(lambda: EquipmentReconciliation.objects.get(handover_id=h.pk, equipment_id=item.pk))
         receiver_card = card(receiver, h.pk)
         receiver_card.get_by_role("button", name="Tagged equipment reconciliation", exact=True).click()
         receiver_card.get_by_role("button", name="Report received condition").click()
@@ -283,7 +296,7 @@ with sync_playwright() as p:
         decision = post(manager, f"equipment/reconciliations/{transfer.pk}/action/",
                         {"action":"approve","note":"Synthetic independent radio reconciliation."})
         assert decision.status == 200
-        item.refresh_from_db()
+        db_call(item.refresh_from_db)
         assert item.custodian_id == incoming_employee.pk and item.revision == 2
         print("A13_BROWSER_REMINDER_ESCALATION_AND_EQUIPMENT_REPORTS_PASSED")
 
@@ -304,9 +317,9 @@ with sync_playwright() as p:
         assert get(sibling, f"equipment/{item.pk}/history/").status == 404
         print("A13_BROWSER_REGISTER_SEARCH_PAGINATION_HISTORY_AND_ISOLATION_PASSED")
         # Recovery request through manager UI and distinct HQ approval.
-        damaged = SiteEquipment.objects.create(organisation_id=site.organisation_id,
-            branch_id=site.branch_id, site=site, tag="A13-FAULTY-01", name="Synthetic faulty torch",
-            custodian=outgoing_employee, condition="faulty", quarantined=True, registered_by=manager_user)
+        damaged = db_call(lambda: SiteEquipment.objects.create(organisation_id=site.organisation_id,
+            branch_id=site.branch_id, site_id=site.pk, tag="A13-FAULTY-01", name="Synthetic faulty torch",
+            custodian_id=outgoing_employee.pk, condition="faulty", quarantined=True, registered_by_id=manager_user.pk))
         register.get_by_label("Search equipment").fill("A13-FAULTY-01")
         expect(register.locator(".command-inbox-list article")).to_have_count(1)
         expect(register.get_by_text("A13-FAULTY-01", exact=False)).to_be_visible()
@@ -318,7 +331,7 @@ with sync_playwright() as p:
         dialog(manager, "Submit request")
         expect(recovery_panel.get_by_text("Pending repaired", exact=False)).to_be_visible()
         from operations.models import EquipmentRecovery
-        recovery = EquipmentRecovery.objects.get(equipment=damaged)
+        recovery = db_call(lambda: EquipmentRecovery.objects.get(equipment_id=damaged.pk))
         assert post(manager, f"equipment/recoveries/{recovery.pk}/review/",
             {"action":"approve","note":"Synthetic forbidden self-review."}).status == 403
         hq_ctx, head_office = login(browser, hq.username)
@@ -326,7 +339,7 @@ with sync_playwright() as p:
         result = post(head_office, f"equipment/recoveries/{recovery.pk}/review/",
             {"action":"approve","note":"Synthetic independent inspection report review."})
         assert result.status == 200, result.status
-        damaged.refresh_from_db()
+        db_call(damaged.refresh_from_db)
         assert damaged.condition == "good" and not damaged.quarantined and damaged.revision == 2
         assert damaged.custodian_id == outgoing_employee.pk
         print("A13_BROWSER_RECOVERY_REQUEST_AND_INDEPENDENT_APPROVAL_PASSED")
