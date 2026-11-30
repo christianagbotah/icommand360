@@ -188,3 +188,19 @@ class TenantPlanTests(TestCase):
         self.assertEqual(states["finance"],"missing")
         self.assertFalse(result.data["onboarding"]["production_approved"])
         self.assertTrue(self.api.get(self.root,{"organisation":self.demo.pk}).data["onboarding"]["synthetic"])
+
+    def test_onboarding_approved_current_terms_then_expiry(self):
+        first=self.propose()
+        self.assertEqual(first.status_code,201,first.data)
+        self.api.force_authenticate(user=self.reviewer)
+        self.assertEqual(self.decide(first.data["id"]).status_code,200)
+        self.api.force_authenticate(user=self.admin)
+        def term():
+            data=self.api.get(self.root,{"organisation":self.org.pk}).data
+            self.assertFalse(data["onboarding"]["production_approved"])
+            return next(x["state"] for x in data["onboarding"]["items"] if x["code"]=="terms")
+        self.assertEqual(term(),"configured")
+        today=timezone.localdate(timezone=GHANA)
+        TenantPlanProposal.objects.filter(pk=first.data["id"]).update(
+            effective_on=today-timedelta(days=31),expires_on=today-timedelta(days=1))
+        self.assertEqual(term(),"missing")

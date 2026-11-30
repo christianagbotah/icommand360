@@ -88,7 +88,7 @@ def onboarding_checklist(org,plan):
     item("identity","Company identity recorded",bool(org.registration_number.strip()),"Registration number metadata only; verify company identity independently.")
     item("hq","Active head office",branches.filter(is_head_office=True).count()==1,"Exactly one active head office is required.")
     item("admin","Named tenant administrator",admin>0,f"{admin} active corporate administrator accounts; platform operators excluded.")
-    item("terms","Current reviewed plan",bool(plan and admission.plan_status(plan)=="active" and
+    item("terms","Current reviewed plan",bool(plan and admission.plan_status(plan)=="current" and
          plan.reviewed_by_id and plan.requested_by_id!=plan.reviewed_by_id and org.slug!="icommand360-demo"),
          "Commercial terms only; no collection or existing-service restriction.")
     item("operations","Operations access",role_count("operations")>0,"Assign a named operations manager to the company or an active branch.")
