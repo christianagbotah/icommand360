@@ -3,13 +3,13 @@ from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import check_password
 from django.core.cache import cache
-from django.test import TestCase
+from django.test import TestCase,override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from operations.models import (
     AccessGrant, AuditEvent, Branch, Client, Deployment, Employee, Organisation,
-    PatrolCheckpoint, PatrolRound, PatrolRoute, PatrolVisit, Region, Site,
+    PatrolCheckpoint, PatrolRound, PatrolRoute, PatrolVisit, Region, Site, PostVerifierDevice, PostProofChallenge,
 )
 
 
@@ -180,3 +180,141 @@ class PatrolWorkflowsTests(TestCase):
         AccessGrant.objects.filter(user=self.guard).delete()
         self.assertEqual(self.api.get("/api/v1/patrol/my-rounds/").data["results"], [])
         self.assertEqual(self.api.post(f"/api/v1/patrol/rounds/{round_id}/start/",{},format="json").status_code,403)
+
+    def test_offline_patrol_claim_is_not_a_checkpoint_or_start_record(self):
+        from operations.models import OfflineDutyReceipt
+        route_id=self.route()
+        self.checkpoint(route_id,"North gate")
+        round_id=self.schedule(route_id)
+        self.api.force_authenticate(user=self.guard)
+        ticket=self.api.post("/api/v1/offline-duty/prepare/",{"kind":"patrol","target_id":round_id,"action":"start"},format="json")
+        self.assertEqual(ticket.status_code,201,ticket.data)
+        result=self.api.post("/api/v1/offline-duty/sync/",{"ticket":ticket.data["ticket"],"claimed_at":timezone.now().isoformat()},format="json")
+        self.assertEqual(result.status_code,201,result.data)
+        self.assertEqual(PatrolRound.objects.get(pk=round_id).status,"scheduled")
+        self.assertEqual(PatrolVisit.objects.count(),0)
+        self.assertEqual(OfflineDutyReceipt.objects.count(),1)
+        self.api.force_authenticate(user=self.other_manager)
+        self.assertEqual(self.api.get("/api/v1/offline-duty/review/").data["total"],0)
+        AccessGrant.objects.filter(user=self.guard).delete()
+        self.api.force_authenticate(user=self.guard)
+        self.assertEqual(self.api.get("/api/v1/patrol/my-rounds/").data["results"],[])
+
+    def test_durable_checkpoint_attempt_limit_survives_cache_reset(self):
+        route_id=self.route()
+        checkpoint,code=self.checkpoint(route_id,"Gate")
+        round_id=self.schedule(route_id)
+        self.api.force_authenticate(user=self.guard)
+        self.assertEqual(self.api.post(f"/api/v1/patrol/rounds/{round_id}/start/",{},format="json").status_code,200)
+        path=f"/api/v1/patrol/rounds/{round_id}/checkpoints/{checkpoint}/verify/"
+        wrong="000000000000" if code!="000000000000" else "111111111111"
+        for _ in range(5):
+            self.assertEqual(self.api.post(path,{"code":wrong},format="json").status_code,403)
+        cache.clear()
+        blocked=self.api.post(path,{"code":code},format="json")
+        self.assertEqual(blocked.status_code,429,blocked.data)
+        self.assertEqual(PatrolVisit.objects.count(),0)
+        self.assertEqual(AuditEvent.objects.filter(action="patrol_checkpoint_denied").count(),5)
+        self.assertNotIn(wrong,str(list(AuditEvent.objects.filter(action="patrol_checkpoint_denied").values("changes"))))
+        AuditEvent.objects.filter(action="patrol_checkpoint_denied").update(occurred_at=timezone.now()-timedelta(minutes=16))
+        self.assertEqual(self.api.post(path,{"code":code},format="json").status_code,200)
+
+    def test_revoked_deployment_prevents_checkpoint_recording(self):
+        route_id=self.route()
+        point,code=self.checkpoint(route_id,"Gate")
+        round_id=self.schedule(route_id)
+        self.api.force_authenticate(user=self.guard)
+        self.assertEqual(self.api.post(f"/api/v1/patrol/rounds/{round_id}/start/",{},format="json").status_code,200)
+        Deployment.objects.filter(employee=self.officer).update(status="ended")
+        result=self.api.post(f"/api/v1/patrol/rounds/{round_id}/checkpoints/{point}/verify/",{"code":code},format="json")
+        self.assertEqual(result.status_code,403,result.data)
+        self.assertEqual(PatrolVisit.objects.count(),0)
+
+    def _paired_proof_fixture(self):
+        import base64
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives.serialization import Encoding,PublicFormat
+        self.api.force_authenticate(user=self.manager)
+        route=self.route()
+        cp,code=self.checkpoint(route,"Synthetic verifier post")
+        round_id=self.schedule(route)
+        self.api.force_authenticate(user=self.guard)
+        self.assertEqual(self.api.post(f"/api/v1/patrol/rounds/{round_id}/start/",{},format="json").status_code,200)
+        self.assertEqual(self.api.post(f"/api/v1/patrol/rounds/{round_id}/checkpoints/{cp}/verify/",{"code":code},format="json").status_code,200)
+        visit=PatrolVisit.objects.get(round_id=round_id,checkpoint_id=cp)
+        User=get_user_model()
+        verifier=User.objects.create_user("synthetic-paired-supervisor")
+        supervisor=Employee.objects.create(organisation=self.org,branch=self.branch,user=verifier,
+            employee_number="VERIFY-1",first_name="Synthetic",last_name="Supervisor",role="supervisor")
+        AccessGrant.objects.create(user=verifier,organisation=self.org,branch=self.branch,role="supervisor")
+        Deployment.objects.create(organisation=self.org,branch=self.branch,site=self.site,
+            employee=supervisor,starts_on=timezone.localdate(),status="active")
+        hq=User.objects.create_user("synthetic-proof-hq")
+        AccessGrant.objects.create(user=hq,organisation=self.org,role="executive")
+        private=Ed25519PrivateKey.generate()
+        public=base64.urlsafe_b64encode(private.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)).decode().rstrip("=")
+        root="/api/v1/patrol/post-verifiers/"
+        self.api.force_authenticate(user=self.manager)
+        paired=self.api.post(root,{"site":self.site.pk,"label":"Synthetic device","verifier":verifier.username,
+            "public_key":public,"approval_reference":"SYNTHETIC-001"},format="json")
+        self.assertEqual(paired.status_code,201,paired.data)
+        device=paired.data["id"]
+        review={"action":"approve","note":"Synthetic independent pairing review."}
+        self.assertEqual(self.api.post(f"{root}{device}/decision/",review,format="json").status_code,403)
+        self.api.force_authenticate(user=self.other_manager)
+        self.assertEqual(self.api.post(f"{root}{device}/decision/",review,format="json").status_code,404)
+        self.api.force_authenticate(user=hq)
+        self.assertEqual(self.api.post(f"{root}{device}/decision/",review,format="json").status_code,200)
+        return visit,device,private,verifier
+
+    @override_settings(IC_POST_PROOF_ENABLED=True)
+    def test_independent_paired_proof_is_single_use_and_scope_bound(self):
+        import base64
+        visit,device,key,verifier=self._paired_proof_fixture()
+        root="/api/v1/patrol/post-proofs/"
+        self.api.force_authenticate(user=self.guard)
+        result=self.api.post(root,{"visit":visit.pk,"device":device},format="json")
+        self.assertEqual(result.status_code,201,result.data)
+        self.assertTrue(self.api.post(root,{"visit":visit.pk,"device":device},format="json").data["replayed"])
+        message=result.data["message"].encode("ascii")
+        signature=base64.urlsafe_b64encode(key.sign(message)).decode().rstrip("=")
+        path=f"{root}{result.data['challenge']}/confirm/"
+        self.assertEqual(self.api.post(path,{"signature":signature},format="json").status_code,404)
+        self.api.force_authenticate(user=self.other_guard)
+        self.assertEqual(self.api.post(path,{"signature":signature},format="json").status_code,404)
+        self.api.force_authenticate(user=verifier)
+        self.assertEqual(self.api.post(path,{"signature":"A"*86},format="json").status_code,403)
+        confirmed=self.api.post(path,{"signature":signature},format="json")
+        self.assertEqual(confirmed.status_code,200,confirmed.data)
+        self.assertFalse(confirmed.data["physical_presence_verified"])
+        self.assertEqual(self.api.post(path,{"signature":signature},format="json").status_code,409)
+        self.assertEqual(PostProofChallenge.objects.filter(consumed_at__isnull=False).count(),1)
+        self.assertEqual(PatrolVisit.objects.count(),1)
+
+    @override_settings(IC_POST_PROOF_ENABLED=True)
+    def test_revoked_device_and_expiry_refuse_confirmation(self):
+        import base64
+        visit,device,key,verifier=self._paired_proof_fixture()
+        root="/api/v1/patrol/post-proofs/"
+        self.api.force_authenticate(user=self.guard)
+        issued=self.api.post(root,{"visit":visit.pk,"device":device},format="json")
+        self.assertEqual(issued.status_code,201,issued.data)
+        sig=base64.urlsafe_b64encode(key.sign(issued.data["message"].encode("ascii"))).decode().rstrip("=")
+        path=f"{root}{issued.data['challenge']}/confirm/"
+        PostProofChallenge.objects.filter(public_id=issued.data["challenge"]).update(expires_at=timezone.now()-timedelta(seconds=1))
+        self.api.force_authenticate(user=verifier)
+        self.assertEqual(self.api.post(path,{"signature":sig},format="json").status_code,409)
+        self.api.force_authenticate(user=self.guard)
+        issued=self.api.post(root,{"visit":visit.pk,"device":device},format="json")
+        sig=base64.urlsafe_b64encode(key.sign(issued.data["message"].encode("ascii"))).decode().rstrip("=")
+        self.api.force_authenticate(user=self.manager)
+        revoked=self.api.post(f"/api/v1/patrol/post-verifiers/{device}/decision/",{"action":"revoke","note":"Synthetic device revocation approved."},format="json")
+        self.assertEqual(revoked.status_code,200,revoked.data)
+        self.api.force_authenticate(user=verifier)
+        self.assertEqual(self.api.post(f"{root}{issued.data['challenge']}/confirm/",{"signature":sig},format="json").status_code,403)
+        self.assertFalse(PostProofChallenge.objects.filter(consumed_at__isnull=False).exists())
+
+    @override_settings(IC_POST_PROOF_ENABLED=False)
+    def test_post_proof_default_off(self):
+        self.assertFalse(self.api.get("/api/v1/patrol/post-verifiers/").data["enabled"])
+        self.assertEqual(self.api.post("/api/v1/patrol/post-verifiers/",{},format="json").status_code,403)

@@ -1,4 +1,4 @@
-"""Synthetic attendance browser acceptance data: isolated SQLite + CI only.
+"""Synthetic attendance browser acceptance data: isolated database + CI only.
 
 No production or customer database can pass these preconditions.
 The fixture password is generated at runtime and never printed.
@@ -29,11 +29,8 @@ from operations.models import (
     Organisation, Region, Shift, ShiftAssignment, Site,
 )
 
-if connection.vendor != "sqlite" or settings.DATABASES["default"]["NAME"] == ":memory:":
-    raise SystemExit("Browser acceptance requires an isolated on-disk SQLite database.")
-test_db = Path(settings.DATABASES["default"]["NAME"]).resolve()
-if not str(test_db).startswith(str(Path(os.environ["RUNNER_TEMP"]).resolve()) + "/"):
-    raise SystemExit("Refusing any database outside GitHub's temporary runner directory.")
+from isolated_db import assert_isolated_db
+assert_isolated_db()
 
 password = secrets.token_urlsafe(32) + "-BrowserOnly9!"
 User = get_user_model()
@@ -147,4 +144,4 @@ fixture = {
 }
 Path(sys.argv[1]).write_text(json.dumps(fixture), encoding="utf-8")
 os.chmod(sys.argv[1], 0o600)
-print("SYNTHETIC_CI_SQLITE_FIXTURE_SEEDED_WITHOUT_REAL_CLIENT_DATA")
+print("SYNTHETIC_CI_FIXTURE_SEEDED_WITHOUT_REAL_CLIENT_DATA")

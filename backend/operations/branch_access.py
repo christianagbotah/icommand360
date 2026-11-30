@@ -1,11 +1,11 @@
 """Branch-level management grants, intentionally excluding regional/site/client scopes."""
-from django.db.models import Q
+from django.db.models import F, Q
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from . import models
 
 
 def corporate_orgs(user, roles=None):
-    if not user.is_authenticated: return []
+    if not user.is_authenticated or not user.is_active: return []
     if user.is_superuser:
         return list(models.Organisation.objects.values_list("id", flat=True))
     qs = models.AccessGrant.objects.filter(
@@ -17,12 +17,13 @@ def corporate_orgs(user, roles=None):
 
 
 def managed_branch_ids(user, roles=None):
-    if not user.is_authenticated: return []
+    if not user.is_authenticated or not user.is_active: return []
     # Superuser access to branches is via corporate_orgs, never tenant grant.
     if user.is_superuser: return []
     qs = models.AccessGrant.objects.filter(
         user=user, branch__isnull=False, region__isnull=True,
-        client__isnull=True, site__isnull=True, branch__status="active"
+        client__isnull=True, site__isnull=True, branch__status="active",
+        branch__organisation_id=F("organisation_id")
     )
     if roles: qs = qs.filter(role__in=roles)
     return list(qs.values_list("branch_id", flat=True).distinct())

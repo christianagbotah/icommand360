@@ -153,7 +153,7 @@ def supplier_bank_fees(request):
                 "statement", "bank_account"
             ).filter(pk__in=bank_ids).order_by("pk")
         }
-        record = models.SupplierPaymentReconciliation.objects.select_for_update().select_related(
+        record = models.SupplierPaymentReconciliation.objects.select_for_update(of=("self",)).select_related(
             "plan", "entry", "journal"
         ).get(pk=settlement_id)
         permitted(request, record.organisation_id, record.branch_id, FINANCE)
@@ -229,7 +229,7 @@ def supplier_bank_fee_decision(request, pk):
                 "statement", "bank_account"
             ).filter(pk__in=bank_ids).order_by("pk")
         }
-        settlement = models.SupplierPaymentReconciliation.objects.select_for_update().select_related(
+        settlement = models.SupplierPaymentReconciliation.objects.select_for_update(of=("self",)).select_related(
             "plan", "entry", "journal"
         ).get(pk=info["reconciliation_id"])
         fee = models.SupplierBankFee.objects.select_for_update().get(pk=pk)

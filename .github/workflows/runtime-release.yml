@@ -2,7 +2,6 @@ name: Build and release iCommand360 minimal runtime
 
 on:
   push:
-    branches: [main]
     tags: ['icommand360-v*']
   workflow_dispatch:
 
@@ -14,59 +13,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  backend-verification:
+  source-verification:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-      - run: python -m pip install -r backend/requirements.txt
-      - run: DJANGO_TESTING=1 python backend/manage.py check
-      - run: DJANGO_TESTING=1 python backend/manage.py makemigrations --check --dry-run
-      - run: DJANGO_TESTING=1 python backend/manage.py test operations.tests
+          fetch-depth: 0
+      - name: Reject release tags outside reviewed main history
+        if: startsWith(github.ref, 'refs/tags/icommand360-v')
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
 
-  postgres-isolation:
-    # PostgreSQL-only relational lock and tenant-scope acceptance on an
-    # ephemeral GitHub runner, never using live tenant credentials or VPS DB.
-    runs-on: ubuntu-24.04
-    env:
-      DJANGO_TESTING: '1'
-      DATABASE_URL: 'postgresql://postgres:ci-only-synthetic@127.0.0.1:5432/icommand_ci'
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ci-only-synthetic
-          POSTGRES_DB: icommand_ci
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres -d icommand_ci"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - run: python -m pip install -r backend/requirements.txt
-      - name: Validate real PostgreSQL row locks, independent approval and isolation
-        run: |
-          python backend/manage.py test             operations.tests.test_shift_handovers             operations.tests.test_attendance_corrections
-      - run: python backend/manage.py makemigrations --check --dry-run
+  full-verification:
+    uses: ./.github/workflows/checks.yml
 
-  ops-verification:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - run: python -m unittest discover -s ops -p 'test_*.py' -v
+  browser-verification:
+    uses: ./.github/workflows/browser-acceptance.yml
 
   runtime-bundle:
+    needs: [source-verification, full-verification, browser-verification]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -89,7 +53,7 @@ jobs:
         working-directory: frontend
         env:
           NEXT_TELEMETRY_DISABLED: '1'
-      - run: python -m pip install -r backend/requirements.txt
+      - run: python -m pip install -r backend/runtime-requirements.lock
       - run: DJANGO_TESTING=1 python backend/manage.py collectstatic --noinput --clear
       - name: Assemble exact-locked deploy-only Python dependencies on GitHub
         run: |
@@ -102,11 +66,14 @@ jobs:
           python ops/package-runtime.py --root . --output dist/runtime --sha "$GITHUB_SHA"
           cd dist/runtime
           sha256sum -c SHA256SUMS
+          cd ../..
+          python ops/verify-runtime-archive.py "dist/runtime/icommand360-runtime-$GITHUB_SHA.tar.gz" "$GITHUB_SHA" "$(cut -d ' ' -f1 dist/runtime/SHA256SUMS)"
       - name: Smoke-test extracted standalone runtime (not just compilation)
         run: |
           set -Eeuo pipefail
           mkdir -p "$RUNNER_TEMP/icommand-smoke"
           tar -xzf "dist/runtime/icommand360-runtime-$GITHUB_SHA.tar.gz" -C "$RUNNER_TEMP/icommand-smoke"
+          python ops/verify-runtime-archive.py "dist/runtime/icommand360-runtime-$GITHUB_SHA.tar.gz" "$GITHUB_SHA" "$(cut -d ' ' -f1 dist/runtime/SHA256SUMS)" --tree "$RUNNER_TEMP/icommand-smoke"
           cd "$RUNNER_TEMP/icommand-smoke/frontend"
           HOSTNAME=127.0.0.1 PORT=3159 NODE_ENV=production node server.js > "$RUNNER_TEMP/icommand-smoke.log" 2>&1 &
           pid=$!
@@ -134,7 +101,7 @@ jobs:
           if-no-files-found: error
 
   github-release:
-    needs: [backend-verification, postgres-isolation, ops-verification, runtime-bundle]
+    needs: [source-verification, full-verification, browser-verification, runtime-bundle]
     if: startsWith(github.ref, 'refs/tags/icommand360-v')
     runs-on: ubuntu-latest
     permissions:

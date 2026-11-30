@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import ControlRoomAlertBoard from "./ControlRoomAlerts";
+import CommandOperations from "./CommandOperations";
+import ContractResponseTargets from "./ContractResponseTargets";
+import ControlRoomTraining from "./ControlRoomTraining";
 import ControlRoomEscalations from "./ControlRoomEscalations";
+import HandoverEscalationQueue from "./HandoverEscalations";
 import ControlRoomBackupRosters from "./ControlRoomBackupRosters";
 import ControlRoomEvidence from "./ControlRoomEvidence";
 import RetentionReviewQueue from "./RetentionReviewQueue";
@@ -26,6 +30,7 @@ type IncidentCandidate = {
 type Responder = {
   id:number; name:string; role:string;
   backup?:boolean;backup_priority?:number|null;backup_scope?:"site"|"branch"|null;
+  roster_status?:string;active_response_assignments?:number;capacity_available?:boolean;
 };
 type CaseEvent = {
   id:number; action:string; actor:string; note:string;
@@ -88,7 +93,7 @@ function actionFor(item:CommandCase):{action:Action;label:string}|null{
 }
 function date(value:string|null){
   if(!value)return "—";
-  return new Date(value).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"});
+  return new Date(value).toLocaleString("en-GH",{timeZone:"Africa/Accra",dateStyle:"medium",timeStyle:"short"});
 }
 
 export default function ControlRoomStudio({orgId,branchId}:{
@@ -244,6 +249,10 @@ export default function ControlRoomStudio({orgId,branchId}:{
     </div>
     <RetentionReviewQueue key={`${orgId}-${branchId??"all"}`} orgId={orgId} branchId={branchId}/>
     <ControlRoomAlertBoard orgId={orgId} branchId={branchId}/>
+    <ContractResponseTargets key={"contract-targets:"+orgId+":"+String(branchId)} orgId={orgId} branchId={branchId}/>
+    <ControlRoomTraining key={"training:"+orgId+":"+String(branchId)}/>
+    <CommandOperations key={"command-ops:"+orgId+":"+String(branchId)} orgId={orgId} branchId={branchId}/>
+    <HandoverEscalationQueue key={orgId+"-"+(branchId??"all")} orgId={orgId} branchId={branchId} onReviewed={()=>{setEscalationRefresh(x=>x+1);void refresh();}}/>
     <ControlRoomEscalations orgId={orgId} branchId={branchId} refreshKey={escalationRefresh}/>
     <ControlRoomBackupRosters orgId={orgId} branchId={branchId} onRosterChange={()=>setEscalationRefresh(x=>x+1)}/>
     <div className="command-room-grid">
@@ -315,8 +324,8 @@ export default function ControlRoomStudio({orgId,branchId}:{
               {(actionTarget.action==="assign"||actionTarget.action==="reassign")&&<label>Choose responder
                 <select value={responderId} required onChange={e=>setResponderId(e.target.value)}>
                   <option value="">Select control-room operator or supervisor</option>
-                  {responders.map(x=><option key={x.id} value={x.id}>
-                    {x.backup?`★ ${x.backup_scope==="site"?"Site":"Branch"} backup #${x.backup_priority} · `:""}{x.name} · {x.role.replaceAll("_"," ")}
+                  {responders.map(x=><option key={x.id} value={x.id} disabled={x.capacity_available===false}>
+                    {x.backup?`★ ${x.backup_scope==="site"?"Site":"Branch"} backup #${x.backup_priority} · `:""}{x.name} · {x.role.replaceAll("_"," ")} · {(x.roster_status??"not measured").replaceAll("_"," ")}{x.capacity_available===false?" · busy":""}
                   </option>)}
                 </select>
               </label>}

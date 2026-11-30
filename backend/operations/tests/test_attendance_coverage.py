@@ -135,3 +135,46 @@ class AttendanceCoverageTests(TestCase):
         result=self.read()
         self.assertEqual(result.status_code,200)
         self.assertEqual(result.data["total"],0)
+
+    def test_quality_metrics_distinguish_recorded_from_verified_presence(self):
+        self.duty(2)
+        self.duty(3, attendance="absent")
+        self.duty(4, attendance="present", check_in=True, check_out=True)
+        self.duty(5, attendance="late", check_in=True)
+        self.duty(0.01, duration_hours=3)
+        result = self.read("?status=unconfirmed_check_in")
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.data["quality"], {
+            "scheduled_duties": 4, "recorded_check_in": 2, "recorded_complete": 1,
+            "recorded_absent": 1, "recorded_completeness_pct": 25.0,
+            "independently_verified_presence": None, "verification_status": "not_measured",
+        })
+        self.assertEqual(result.data["branch_quality_total"], 1)
+        self.assertEqual(result.data["branch_quality"][0]["shift__branch_id"], self.branch.pk)
+        self.assertEqual(result["Cache-Control"], "private, no-store")
+        self.api.force_authenticate(user=self.outsider)
+        hidden = self.read()
+        self.assertEqual(hidden.data["quality"]["scheduled_duties"], 0)
+        self.assertIsNone(hidden.data["quality"]["recorded_completeness_pct"])
+        self.assertEqual(hidden.data["branch_quality"], [])
+        self.assertEqual(AuditEvent.objects.count(), 0)
+
+    def test_thousand_ended_duties_exact_totals_and_bounded_page(self):
+        from django.test.utils import CaptureQueriesContext
+        from django.db import connection
+        starts=self.now-timedelta(days=4)
+        shifts=Shift.objects.bulk_create([Shift(organisation=self.org,branch=self.branch,site=self.site,
+            starts_at=starts+timedelta(minutes=n),ends_at=starts+timedelta(minutes=n+1))
+            for n in range(1000)],batch_size=200)
+        ShiftAssignment.objects.bulk_create([ShiftAssignment(shift=s,employee=self.employee) for s in shifts],batch_size=200)
+        with CaptureQueriesContext(connection) as captured:
+            first=self.read("?limit=25")
+        self.assertEqual(first.status_code,200,first.data)
+        self.assertEqual(first.data["total"],1000)
+        self.assertEqual(len(first.data["results"]),25)
+        self.assertEqual(first.data["quality"]["scheduled_duties"],1000)
+        self.assertLess(len(captured),30,"Coverage queries should not scale with page rows.")
+        second=self.read("?limit=25&offset=25")
+        self.assertFalse({x["assignment_id"] for x in first.data["results"]}&{x["assignment_id"] for x in second.data["results"]})
+        self.api.force_authenticate(user=self.outsider)
+        self.assertEqual(self.read().data["total"],0)

@@ -1,4 +1,5 @@
 "use client";
+import {formatMoney} from "../lib/ghanaFormat";
 import { ArrowRight, Building2, HardHat, Layers3, MapPin, ShieldCheck, Users, Wallet } from "lucide-react";
 
 export type BranchSummary = {
@@ -6,7 +7,7 @@ export type BranchSummary = {
   metrics:{active_staff:number;guards:number;supervisors:number;sites:number;clients:number;
     open_incidents:number;outstanding_receivables:string;active_deployments:number}
 };
-const ced=(amount:string)=>"₵"+Number(amount||0).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
+const ced=formatMoney;
 
 export default function BranchNetwork({branches,selected,onSelect}:{
   branches:BranchSummary[];selected:number|null;onSelect:(id:number|null)=>void

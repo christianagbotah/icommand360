@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django import forms
 from . import models
 
 
@@ -66,14 +67,56 @@ class IncidentAdmin(admin.ModelAdmin):
     list_display = ("reference", "title", "site", "severity", "status", "occurred_at")
 
 
+def protected_invoice(obj):
+    return obj is not None and (obj.number.upper().startswith("SYS-CI-") or obj.receivable_actions.exists())
+
+
+class InvoiceAdminForm(forms.ModelForm):
+    class Meta:
+        model=models.Invoice
+        fields="__all__"
+    def clean_number(self):
+        number=self.cleaned_data["number"]
+        if number.upper().startswith("SYS-CI-"):
+            raise forms.ValidationError("Contract billing references are reserved for the reviewed workflow.")
+        return number
+
+
+class PaymentAdminForm(forms.ModelForm):
+    class Meta:
+        model=models.Payment
+        exclude=("reversed_at",)
+    def clean_invoice(self):
+        invoice=self.cleaned_data["invoice"]
+        if protected_invoice(invoice):
+            raise forms.ValidationError("Use the independent receivable posting workflow for this invoice.")
+        return invoice
+
+
 @admin.register(models.Invoice)
 class InvoiceAdmin(admin.ModelAdmin):
+    form=InvoiceAdminForm
     list_display = ("number", "client", "total", "currency", "status", "due_on")
+    def has_change_permission(self, request, obj=None):
+        return not protected_invoice(obj) and super().has_change_permission(request,obj)
+    def has_delete_permission(self, request, obj=None):
+        return not protected_invoice(obj) and super().has_delete_permission(request,obj)
+    # Bulk admin deletion does not perform per-object checks; omit that action.
+    def get_actions(self,request):
+        actions=super().get_actions(request);actions.pop("delete_selected",None);return actions
 
 
 @admin.register(models.Payment)
 class PaymentAdmin(admin.ModelAdmin):
-    list_display = ("reference", "invoice", "amount", "received_on")
+    form=PaymentAdminForm
+    readonly_fields=("reversed_at",)
+    list_display = ("reference", "invoice", "amount", "received_on", "reversed_at")
+    def has_change_permission(self, request, obj=None):
+        return not (obj and protected_invoice(obj.invoice)) and super().has_change_permission(request,obj)
+    def has_delete_permission(self, request, obj=None):
+        return not (obj and protected_invoice(obj.invoice)) and super().has_delete_permission(request,obj)
+    def get_actions(self,request):
+        actions=super().get_actions(request);actions.pop("delete_selected",None);return actions
 
 
 @admin.register(models.PayrollRun)
@@ -383,6 +426,13 @@ class SupplierBankFeeRefundAdmin(admin.ModelAdmin):
     list_display = ("id", "organisation", "branch", "fee", "entry", "status", "posting_date")
     list_filter = ("organisation", "status")
     readonly_fields = [field.name for field in models.SupplierBankFeeRefund._meta.fields]
+    def has_add_permission(self, request): return False
+    def has_change_permission(self, request, obj=None): return False
+    def has_delete_permission(self, request, obj=None): return False
+
+@admin.register(models.ReceivableAction)
+class ReceivableActionAdmin(admin.ModelAdmin):
+    list_display = ("invoice", "kind", "state", "journal", "reviewed_at")
     def has_add_permission(self, request): return False
     def has_change_permission(self, request, obj=None): return False
     def has_delete_permission(self, request, obj=None): return False

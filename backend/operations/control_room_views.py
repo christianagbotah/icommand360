@@ -4,7 +4,7 @@ These actions record internal coordination, not confirmation of external dispatc
 """
 from django.db import transaction
 from types import SimpleNamespace
-from django.db.models import Q
+from django.db.models import Q, F
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes
@@ -14,11 +14,11 @@ from rest_framework.response import Response
 
 from .branch_access import management_scopes
 from .models import (
-    AccessGrant, AuditEvent, ControlRoomCase, ControlRoomEvent,
+    AccessGrant, AuditEvent, Branch, ControlRoomCase, ControlRoomEvent,
     Employee, Incident,
 )
 from .control_room_alert_service import evaluate_case, set_deadlines
-from .control_room_assignment_service import create_assignment, is_valid_responder
+from .control_room_assignment_service import create_assignment, is_valid_responder, responder_availability
 
 CONTROL_ROLES = {"admin", "executive", "operations", "supervisor"}
 ACTIONS = {
@@ -36,14 +36,14 @@ def _management_filter(user, org_field="incident__organisation_id", branch_field
 
 
 def _can_manage(user, incident):
-    return bool(incident.branch_id) and (
+    return bool(incident.branch_id) and incident.branch.organisation_id==incident.organisation_id and incident.site.organisation_id==incident.organisation_id and incident.site.branch_id==incident.branch_id and (
         incident.organisation_id in management_scopes(user, CONTROL_ROLES)[0]
         or incident.branch_id in management_scopes(user, CONTROL_ROLES)[1]
     )
 
 
 def _cases(user):
-    return ControlRoomCase.objects.filter(_management_filter(user)).select_related(
+    return ControlRoomCase.objects.filter(_management_filter(user),incident__branch__organisation_id=F("incident__organisation_id"),incident__site__organisation_id=F("incident__organisation_id"),incident__site__branch_id=F("incident__branch_id")).select_related(
         "incident", "incident__site", "incident__branch", "assigned_to",
         "opened_by", "acknowledged_by",
     ).prefetch_related("events", "events__actor", "events__assigned_to")
@@ -115,6 +115,7 @@ def _record(case, actor, action, note, assigned_to=None):
     event.save()
     _audit(actor, case, "control_room_" + action, note, {
         "assigned_to": assigned_to.pk if assigned_to else None, "state": case.state,
+        **({"assignment_generation":case.assignment_generation,"availability_at_assignment":responder_availability(assigned_to,case)} if assigned_to and action in ("assign","reassign") else {}),
     })
     return event
 
@@ -159,6 +160,8 @@ def cases(request):
         )
         if not _can_manage(request.user, incident):
             raise PermissionDenied("You cannot open response cases for this incident.")
+        if incident.branch.status!="active" or incident.site.status!="active":
+            return Response({"detail":"Only active operating branches and sites can open new cases."},status=409)
         if incident.status not in (Incident.Status.OPEN, Incident.Status.INVESTIGATING):
             return Response({"detail": "Only unresolved incidents can enter the control room."}, status=409)
         if incident.site.branch_id != incident.branch_id:
@@ -182,7 +185,8 @@ def incident_candidates(request):
             org_field="organisation_id", branch_field="branch_id"
         ),
         status__in=[Incident.Status.OPEN, Incident.Status.INVESTIGATING],
-        branch__isnull=False, control_room_case__isnull=True,
+        branch__status="active",site__status="active", control_room_case__isnull=True,
+        branch__organisation_id=F("organisation_id"),site__organisation_id=F("organisation_id"),site__branch_id=F("branch_id"),
     ).select_related("site", "branch")
     org = request.query_params.get("organisation")
     branch = request.query_params.get("branch")
@@ -211,7 +215,7 @@ def available_responders(request):
         raise ValidationError({"detail": "Choose a company and branch."})
     org_id, branch_id = int(org_id), int(branch_id)
     scopes, branches = management_scopes(request.user, CONTROL_ROLES)
-    if org_id not in scopes and branch_id not in branches:
+    if (org_id not in scopes and branch_id not in branches) or not Branch.objects.filter(pk=branch_id,organisation_id=org_id,status="active").exists():
         raise PermissionDenied("No responder-management access for this branch.")
     # Only show people who can actually acknowledge an assignment via their own account.
     scope = SimpleNamespace(incident=SimpleNamespace(
@@ -223,7 +227,7 @@ def available_responders(request):
         user__is_active=True,
     ).select_related("user").order_by("first_name", "last_name")[:150]
     return Response({
-        "results": [{"id": person.pk, "name": person.full_name, "role": person.role}
+        "results": [{"id": person.pk, "name": person.full_name, "role": person.role, **responder_availability(person,scope)}
                     for person in employees if is_valid_responder(person, scope)][:100],
         "notice": "Digital assignment does not constitute confirmation of field response.",
     })
@@ -249,6 +253,8 @@ def case_action(request, case_id):
         if case.state == ControlRoomCase.State.CLOSED:
             return Response({"detail": "This control-room case is already closed."}, status=409)
 
+        if action in ("assign","reassign","start_response") and (case.incident.branch.status!="active" or case.incident.site.status!="active"):
+            return Response({"detail":"New response assignments require an active branch and site."},status=409)
         person = None
         now = timezone.now()
         # Preserve SLA breaches that occurred before this action (even if a scan
@@ -261,7 +267,7 @@ def case_action(request, case_id):
             if type(raw) is not int or raw < 1:
                 raise ValidationError({"assigned_to": "Choose a replacement responder."})
             person = get_object_or_404(
-                Employee.objects.select_related("user"),
+                Employee.objects.select_for_update(of=("self",)).select_related("user"),
                 pk=raw, organisation_id=case.incident.organisation_id,
                 branch_id=case.incident.branch_id,
             )
@@ -269,6 +275,8 @@ def case_action(request, case_id):
                 raise ValidationError({"assigned_to": "Select a different responder."})
             if not is_valid_responder(person, case):
                 raise ValidationError({"assigned_to": "Replacement must have active branch access and a login."})
+            if not responder_availability(person,case,now)["capacity_available"]:
+                return Response({"detail":"Responder already has an active response assignment."},status=409)
             create_assignment(case, person, now=now)
             _record(case, request.user, "reassign", note, assigned_to=person)
         elif action in ACTIONS:
@@ -283,12 +291,14 @@ def case_action(request, case_id):
                 if type(raw) is not int or raw < 1:
                     raise ValidationError({"assigned_to": "Select a response officer."})
                 person = get_object_or_404(
-                    Employee.objects.select_related("user"), pk=raw,
+                    Employee.objects.select_for_update(of=("self",)).select_related("user"), pk=raw,
                     organisation_id=case.incident.organisation_id,
                     branch_id=case.incident.branch_id,
                 )
                 if not is_valid_responder(person, case):
                     raise ValidationError({"assigned_to": "An active branch responder login and access grant are required."})
+                if not responder_availability(person,case,now)["capacity_available"]:
+                    return Response({"detail":"Responder already has an active response assignment."},status=409)
                 case.assigned_to = person
             elif action == "acknowledge":
                 case.acknowledged_by = request.user
@@ -296,10 +306,14 @@ def case_action(request, case_id):
             elif action == "start_response":
                 if not case.assigned_to_id:
                     raise ValidationError({"detail": "Assign an officer before starting response."})
-                if not is_valid_responder(case.assigned_to, case):
+                responder=Employee.objects.select_for_update(of=("self",)).select_related("user").get(pk=case.assigned_to_id)
+                case.assigned_to=responder
+                if not is_valid_responder(responder, case):
                     raise ValidationError({"assigned_to": "Assigned responder is no longer authorized in this branch."})
                 if case.assignment_status != "accepted":
                     return Response({"detail": "Assigned responder must explicitly accept before response may begin."}, status=409)
+                if not responder_availability(responder,case,now)["capacity_available"]:
+                    return Response({"detail":"Another active response assignment exists."},status=409)
                 case.responding_at = now
             elif action == "contain":
                 case.contained_at = now

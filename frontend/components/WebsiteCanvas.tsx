@@ -21,7 +21,7 @@ export type Branding = {
   website_email: string;
   website_phone: string;
   website_published: boolean;
-  updated_at: string;
+  updated_at: string|null;
 };
 
 export const siteTemplates: {id:WebsiteTemplate; title:string; subtitle:string}[] = [

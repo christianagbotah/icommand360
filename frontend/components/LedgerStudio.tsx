@@ -1,4 +1,5 @@
 "use client";
+import {formatMoney} from "../lib/ghanaFormat";
 import {useConfirmAction} from "./ConfirmationProvider";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -21,7 +22,7 @@ type DraftLine={account:string;debit:string;credit:string;memo:string};
 type Decision={type:"post"|"void"|"reverse";journal:Journal}|{type:"lock";period:Period};
 const today=()=>new Date().toISOString().slice(0,10);
 const month=()=>today().slice(0,7);
-const money=(value:string|number)=>"₵"+Number(value||0).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
+const money=formatMoney;
 const defaultLines=():DraftLine[]=>[{account:"",debit:"",credit:"",memo:""},{account:"",debit:"",credit:"",memo:""}];
 function csrf(){const match=typeof document==="undefined"?null:document.cookie.match(/(?:^|; )csrftoken=([^;]*)/);return match?decodeURIComponent(match[1]):""}
 async function api<T>(url:string,config?:RequestInit):Promise<T>{

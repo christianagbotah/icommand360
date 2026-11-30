@@ -1,7 +1,7 @@
 "use client";
 import {useConfirmAction} from "./ConfirmationProvider";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle, BellRing, CheckCircle2, Clock3, ExternalLink,
   Flag, RefreshCw, ShieldAlert, ShieldCheck,
@@ -15,8 +15,9 @@ type ExceptionItem = {
   checkpoint_name:string|null; review_note:string;
   acknowledged_at:string|null; resolved_at:string|null;
   incident:number|null; incident_reference:string|null; escalated_at:string|null;
+  control_room_case:number|null;control_room_state:string|null;
 };
-type ExceptionResponse = {results:ExceptionItem[];status_filter:string;as_of:string;notice:string;limit:number};
+type ExceptionResponse = {results:ExceptionItem[];status_filter:string;as_of:string;notice:string;limit:number;page:number;total:number;summary:Record<string,number>};
 type ReviewAction = "acknowledge"|"resolve"|"escalate";
 const API="/api/v1/patrol/exceptions/";
 function csrfCookie(){
@@ -25,7 +26,7 @@ function csrfCookie(){
 }
 function formatDate(value:string|null){
   if(!value)return "—";
-  return new Date(value).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"});
+  return new Date(value).toLocaleString("en-GH",{timeZone:"Africa/Accra",dateStyle:"medium",timeStyle:"short"});
 }
 function title(kind:ExceptionItem["kind"]){
   return kind==="missed_round"?"Missed patrol":
@@ -59,44 +60,43 @@ export default function PatrolExceptions({orgId,branchId}:{orgId:number;branchId
   const [selection,setSelection]=useState<{id:number;action:ReviewAction}|null>(null);
   const [reviewNote,setReviewNote]=useState("");
   const [lastRefresh,setLastRefresh]=useState("");
+  const [page,setPage]=useState(1),[total,setTotal]=useState(0),[summary,setSummary]=useState<Record<string,number>>({});
+  const generation=useRef(0);
   const refresh=useCallback(async()=>{
-    setLoading(true);setError("");
+    const current=++generation.current;setLoading(true);setError("");setItems([]);
     try{
-      const params=new URLSearchParams({organisation:String(orgId),status:filter});
+      const params=new URLSearchParams({organisation:String(orgId),status:filter,page:String(page)});
       if(branchId)params.set("branch",String(branchId));
       const result=await fetchJson<ExceptionResponse>(API+"?"+params.toString());
-      setItems(result.results);
+      if(current!==generation.current)return;
+      setItems(result.results);setTotal(result.total);setSummary(result.summary);
       setLastRefresh(result.as_of);
     }catch(e){
-      setError(e instanceof Error?e.message:"Supervisor alerts could not be loaded.");
-    }finally{setLoading(false)}
-  },[orgId,branchId,filter]);
-  useEffect(()=>{void refresh()},[refresh]);
+      if(current===generation.current){setError(e instanceof Error?e.message:"Supervisor alerts could not be loaded.");setTotal(0);setSummary({});}
+    }finally{if(current===generation.current)setLoading(false)}
+  },[orgId,branchId,filter,page]);
+  useEffect(()=>{setSelection(null);void refresh();return()=>{generation.current++;};},[refresh]);
 
-  const counts=useMemo(()=>({
-    open:items.filter(x=>x.status==="open").length,
-    acknowledged:items.filter(x=>x.status==="acknowledged").length,
-    escalated:items.filter(x=>x.incident!==null).length,
-  }),[items]);
+  const counts={open:summary.open||0,acknowledged:summary.acknowledged||0,escalated:summary.escalated||0};
 
   async function decide(e:React.FormEvent){
     e.preventDefault();
     if(!selection || busy || reviewNote.trim().length<10)return;
     if(selection.action==="escalate"&&!(await confirmAction({
       title:"Escalate patrol exception",
-      description:"Create a formal security incident linked to this patrol exception. The control room will receive an internal record; no external dispatch, call or SMS is sent.",
-      confirmLabel:"Create security incident",tone:"caution",
+      description:"Create or link a scoped incident and open an internal control-room case. No external dispatch, call or SMS is sent.",
+      confirmLabel:"Open control-room case",tone:"caution",
     })))return;
     setBusy(true);setError("");setNotice("");
     try{
       const path=API+selection.id+"/"+(selection.action==="escalate"?"escalate/":"review/");
       const body=selection.action==="escalate"?
         {note:reviewNote.trim()}:{action:selection.action,note:reviewNote.trim()};
-      const result=await fetchJson<{incident_reference?:string}>(path,{
+      const result=await fetchJson<{incident_reference?:string;case_id?:number}>(path,{
         method:"POST",body:JSON.stringify(body),
       });
       setNotice(selection.action==="escalate"?
-        `Incident ${result.incident_reference||""} created in the formal security incident register.`:
+        `Incident ${result.incident_reference||""} queued for internal control-room review as case #${result.case_id}.`:
         selection.action==="acknowledge"?"Supervisor acknowledgment saved in the audit log.":
         "Exception resolved. The review history is retained.");
       setSelection(null);setReviewNote("");
@@ -113,7 +113,7 @@ export default function PatrolExceptions({orgId,branchId}:{orgId:number;branchId
       <div><h3><ShieldAlert size={20}/> Supervisor exception inbox</h3>
         <p>Review missed patrols, unfinished rounds and officer-reported checkpoint conditions.</p></div>
       <div className="patrol-exception-controls">
-        <select value={filter} aria-label="Filter patrol exceptions" onChange={e=>setFilter(e.target.value as "active"|"all")}>
+        <select value={filter} aria-label="Filter patrol exceptions" onChange={e=>{setFilter(e.target.value as "active"|"all");setPage(1);}}>
           <option value="active">Active reviews</option><option value="all">All, including resolved</option>
         </select>
         <button aria-label="Refresh exceptions" onClick={()=>void refresh()} disabled={loading||busy}><RefreshCw size={17}/></button>
@@ -138,6 +138,7 @@ export default function PatrolExceptions({orgId,branchId}:{orgId:number;branchId
         </div>
         <div className="patrol-exception-description">{item.description}</div>
         {item.incident_reference&&<div className="patrol-escalated-label"><ExternalLink size={14}/> Linked security incident: <strong>{item.incident_reference}</strong></div>}
+        {item.control_room_case&&<p>Control-room case #{item.control_room_case} · {item.control_room_state}</p>}
         {(item.acknowledged_at||item.resolved_at)&&<div className="patrol-exception-history">
           <Clock3 size={14}/>
           {item.acknowledged_at&&<span>Acknowledged {formatDate(item.acknowledged_at)}</span>}
@@ -147,7 +148,7 @@ export default function PatrolExceptions({orgId,branchId}:{orgId:number;branchId
         {item.status!=="resolved"&&<div className="patrol-exception-actions">
           {item.status==="open"&&<button disabled={busy} onClick={()=>choose(item,"acknowledge")}><CheckCircle2 size={15}/> Acknowledge</button>}
           {item.status==="acknowledged"&&<button disabled={busy} onClick={()=>choose(item,"resolve")}><ShieldCheck size={15}/> Resolve</button>}
-          {!item.incident&&<button className="escalate" disabled={busy} onClick={()=>choose(item,"escalate")}><AlertTriangle size={15}/> Escalate incident</button>}
+          {!item.control_room_case&&<button className="escalate" disabled={busy} onClick={()=>choose(item,"escalate")}><AlertTriangle size={15}/> {item.incident?"Open control-room case":"Escalate incident"}</button>}
         </div>}
         {selection?.id===item.id&&<form className="patrol-exception-review" onSubmit={e=>void decide(e)}>
           <strong>{selection.action==="escalate"?"Escalate to control room":selection.action==="acknowledge"?"Acknowledge exception":"Resolve exception"}</strong>
@@ -158,6 +159,7 @@ export default function PatrolExceptions({orgId,branchId}:{orgId:number;branchId
               {busy?"Saving…":"Confirm "+selection.action}</button></div>
         </form>}
       </article>)}</div>}
-    <small className="patrol-exception-refresh">Latest 200 matching alerts · Last refresh {formatDate(lastRefresh)} · Acknowledgments and incident escalation are audited.</small>
+    <div className="handover-pagination"><button type="button" className="secondary" disabled={page<=1||loading||busy} onClick={()=>setPage(p=>p-1)}>Previous</button><button type="button" className="secondary" disabled={page*25>=total||loading||busy} onClick={()=>setPage(p=>p+1)}>Next</button></div>
+    <small className="patrol-exception-refresh">{total} matching alerts · Page {page} · Last refresh {formatDate(lastRefresh)} · Acknowledgments and incident escalation are audited.</small>
   </section>;
 }

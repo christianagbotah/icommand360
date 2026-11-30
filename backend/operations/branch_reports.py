@@ -29,7 +29,7 @@ def receivables(invoices):
     """Only issued/part-paid invoices, minus recorded payments, never negative."""
     amount=Decimal("0")
     for invoice in invoices.prefetch_related("payments"):
-        settled=sum((p.amount for p in invoice.payments.all()),Decimal("0"))
+        settled=sum((p.amount for p in invoice.payments.all() if p.reversed_at is None),Decimal("0"))
         amount+=max(Decimal("0"),invoice.total-settled)
     return amount
 
@@ -149,7 +149,7 @@ def client_account(request):
         status__in=["draft","void"]).prefetch_related("payments")
     invoiced=Decimal("0");paid=Decimal("0");outstanding=Decimal("0")
     for bill in invoices:
-        settled=sum((p.amount for p in bill.payments.all()),Decimal("0"))
+        settled=sum((p.amount for p in bill.payments.all() if p.reversed_at is None),Decimal("0"))
         invoiced+=bill.total;paid+=settled;outstanding+=max(Decimal("0"),bill.total-settled)
     sites=models.Site.objects.filter(client=client,branch_id=client.branch_id).select_related("region")
     deps=models.Deployment.objects.filter(site__client=client,branch_id=client.branch_id,status="active")

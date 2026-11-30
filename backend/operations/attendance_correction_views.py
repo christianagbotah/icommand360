@@ -7,7 +7,7 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Q
+from django.db.models import Count, F, Q
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import ValidationError
@@ -16,6 +16,7 @@ from rest_framework.response import Response
 from rest_framework.serializers import DateTimeField
 
 from .branch_access import management_scopes
+from .duty_access import current_guard_assignments, can_attest
 from .models import AccessGrant, AuditEvent, AttendanceCorrection, ShiftAssignment, Employee
 
 REVIEW_ROLES = {"supervisor", "operations", "hr", "admin", "executive"}
@@ -125,9 +126,13 @@ def _manager_scope(user):
 def _visible(user):
     orgs, branches = _manager_scope(user)
     return AttendanceCorrection.objects.filter(
-        Q(requested_by=user) |
+        Q(requested_by=user, assignment_id__in=current_guard_assignments(user).values('pk')) |
         Q(assignment__shift__organisation_id__in=orgs) |
         Q(assignment__shift__branch_id__in=branches)
+    ).filter(assignment__shift__site__organisation_id=F("assignment__shift__organisation_id")).filter(
+        Q(assignment__shift__branch__isnull=True, assignment__shift__site__branch__isnull=True)
+        | Q(assignment__shift__branch__organisation_id=F("assignment__shift__organisation_id"),
+            assignment__shift__site__branch_id=F("assignment__shift__branch_id"))
     ).select_related(
         "assignment", "assignment__shift", "assignment__shift__site",
         "assignment__shift__branch", "assignment__employee",
@@ -225,26 +230,15 @@ def corrections(request):
         # PostgreSQL to reject locking the nullable side of an OUTER JOIN.
         # Lock only required nonnullable relations and load branch lazily
         # for response metadata after validation.
-        assignment = (ShiftAssignment.objects.select_for_update()
+        assignment = (ShiftAssignment.objects.select_for_update(of=("self",))
                       .select_related("shift", "shift__site", "employee")
                       .filter(pk=request.data["assignment_id"], employee__user=request.user)
                       .first())
         if assignment is None:
             return Response({"detail": "Assigned duty not found."}, status=404)
         shift = assignment.shift
-        if assignment.employee.status != Employee.Status.ACTIVE or shift.site.status != "active":
-            return Response({"detail": "Only active officer duties may be corrected."}, status=403)
-        if (assignment.employee.organisation_id != shift.organisation_id or
-                (shift.branch_id and assignment.employee.branch_id != shift.branch_id)):
-            return Response({"detail": "Duty scope is inconsistent."}, status=403)
-        grant_scope = Q(branch__isnull=True)
-        if shift.branch_id:
-            grant_scope |= Q(branch_id=shift.branch_id)
-        if not AccessGrant.objects.filter(
-            user=request.user, organisation_id=shift.organisation_id,
-            region__isnull=True, site__isnull=True, client__isnull=True
-        ).filter(grant_scope).exists():
-            return Response({"detail": "Duty access has been revoked."}, status=403)
+        if not can_attest(request.user, assignment):
+            return Response({"detail": "Duty access has been revoked or duty is inactive."}, status=403)
         now = timezone.now()
         if not (shift.starts_at - timedelta(hours=1) <= now <= shift.ends_at + timedelta(days=14)):
             return Response({"detail": "Corrections may be requested during duty or within 14 days after its end."}, status=409)
@@ -266,7 +260,8 @@ def corrections(request):
         except DjangoValidationError as exc:
             raise ValidationError({"detail": exc.messages})
         try:
-            record.save()
+            with transaction.atomic():
+                record.save()
         except IntegrityError:
             return Response({"detail": "A correction is already awaiting review."}, status=409)
         AuditEvent.objects.create(
@@ -283,6 +278,40 @@ def corrections(request):
     return Response({"ok": True, "correction": _payload(record)}, status=201)
 
 
+def _duty_evidence(assignment):
+    # Only application-generated self-attestation audit records for this
+    # exact duty and original operating scope. No URLs or evidence uploads.
+    shift = assignment.shift
+    return AuditEvent.objects.filter(
+        organisation_id=shift.organisation_id, resource="ShiftAssignment",
+        resource_id=str(assignment.pk), action__in=("self_check_in", "self_check_out"),
+        changes__shift_id=shift.pk, changes__site_id=shift.site_id,
+        changes__branch_id=shift.branch_id,
+    ).order_by("-occurred_at", "-pk")
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def correction_evidence(request, correction_id):
+    record = _visible(request.user).filter(pk=correction_id).first()
+    if not request.user.is_active or record is None or not _managed(request.user, record):
+        return Response({"detail": "Correction not found."}, status=404)
+    candidates = _duty_evidence(record.assignment)
+    decision = AuditEvent.objects.filter(organisation_id=record.assignment.shift.organisation_id,
+        resource="AttendanceCorrection", resource_id=str(record.pk),
+        action__in=("attendance_correction_approved", "attendance_correction_rejected")
+    ).order_by("-pk").first()
+    response = Response({
+        "results": [{"id": event.pk, "action": event.action, "occurred_at": _iso(event.occurred_at)}
+                    for event in candidates[:50]],
+        "total": candidates.count(),
+        "reviewed_evidence_ids": decision.changes.get("evidence_event_ids", []) if decision else [],
+        "notice": "Application self-attestations only; not independent evidence of physical presence.",
+    })
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def decide_correction(request, correction_id):
@@ -294,6 +323,12 @@ def decide_correction(request, correction_id):
     if action not in ("approve", "reject"):
         raise ValidationError({"action": "Choose approve or reject."})
     note = _review_note(request.data.get("note"))
+    raw_evidence = request.data.get("evidence_event_ids", [])
+    if (not isinstance(raw_evidence, list) or len(raw_evidence)>20
+            or any(type(value) is not int or value<1 or value>2**63-1 for value in raw_evidence)):
+        raise ValidationError({"evidence_event_ids": "Choose up to 20 internal audit event identifiers."})
+    if len(set(raw_evidence)) != len(raw_evidence):
+        raise ValidationError({"evidence_event_ids": "Duplicate evidence references are not permitted."})
     with transaction.atomic():
         # First enforce tenant/branch visibility; then acquire the assignment
         # lock BEFORE the correction row. Avoid SELECT FOR UPDATE on nullable
@@ -305,12 +340,19 @@ def decide_correction(request, correction_id):
             return Response({"detail": "A supervisor or manager must review this branch."}, status=403)
         if request.user.pk in (visible.requested_by_id, visible.assignment.employee.user_id):
             return Response({"detail": "You cannot review your own attendance correction."}, status=403)
-        assignment = (ShiftAssignment.objects.select_for_update()
+        assignment = (ShiftAssignment.objects.select_for_update(of=("self",))
                       .select_related("shift", "employee")
                       .get(pk=visible.assignment_id))
         record = AttendanceCorrection.objects.select_for_update().get(pk=visible.pk)
+        if not _managed(request.user, record) or not _visible(request.user).filter(pk=record.pk).exists():
+            return Response({"detail": "Correction not found."}, status=404)
+        if request.user.pk in (record.requested_by_id, assignment.employee.user_id):
+            return Response({"detail": "You cannot review your own attendance correction."}, status=403)
         if record.status != AttendanceCorrection.Status.PENDING:
             return Response({"detail": "This correction has already been reviewed."}, status=409)
+        evidence_ids = sorted(_duty_evidence(assignment).filter(pk__in=raw_evidence).values_list("pk", flat=True))
+        if evidence_ids != sorted(raw_evidence):
+            raise ValidationError({"evidence_event_ids": "One or more references are not eligible for this duty."})
         source_at_review = _snapshot(assignment)
         stale_source = source_at_review != {
             "attendance": record.original_attendance,
@@ -325,6 +367,8 @@ def decide_correction(request, correction_id):
         # supervisor to reject a stale claim closes an otherwise permanent
         # pending-request blocker without destroying newer duty evidence.
         if action == "approve":
+            if assignment.employee.user_id != record.requested_by_id or not can_attest(record.requested_by, assignment):
+                return Response({"detail": "Officer duty access changed. Reject and investigate; no attendance changes applied."}, status=409)
             _validate_proposed(
                 assignment, record.proposed_attendance,
                 record.proposed_check_in, record.proposed_check_out,
@@ -343,7 +387,9 @@ def decide_correction(request, correction_id):
         record.reviewed_by = request.user
         record.reviewed_at = timezone.now()
         record.review_note = note
-        record.full_clean()
+        # A rejected historical claim remains closable after staff reassignment.
+        if action == "approve":
+            record.full_clean()
         record.save(update_fields=["status", "reviewed_by", "reviewed_at", "review_note", "updated_at"])
         AuditEvent.objects.create(
             organisation_id=assignment.shift.organisation_id, actor=request.user,
@@ -364,6 +410,8 @@ def decide_correction(request, correction_id):
                 },
                 "physical_presence_verified": False,
                 "automatic_payroll_adjustment": False,
+                "evidence_event_ids": evidence_ids,
+                "evidence_kind": "self_attestation_audit_only",
                 "source_was_stale_at_review": stale_source,
                 "recorded_source_at_review": source_at_review,
             },

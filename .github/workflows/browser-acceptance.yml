@@ -2,6 +2,7 @@ name: iCommand360 isolated browser acceptance
 
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     branches: [main]
     paths:
@@ -22,16 +23,33 @@ permissions:
   contents: read
 
 concurrency:
-  group: browser-acceptance-${{ github.ref }}
+  group: browser-acceptance-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   officer-supervisor-acceptance:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: icommand_ci
+          POSTGRES_PASSWORD: synthetic-runner-only
+          POSTGRES_DB: icommand_ci
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U icommand_ci -d icommand_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     env:
       CI: 'true'
       DJANGO_TESTING: '1'
+      IC_BROWSER_DB: 'postgresql'
+      DATABASE_URL: postgresql://icommand_ci:synthetic-runner-only@127.0.0.1:55432/icommand_ci
+      IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS: '0'
       COOKIE_SECURE: '0'
       DJANGO_CSRF_TRUSTED_ORIGINS: 'http://127.0.0.1:3158'
       ICOMMAND_API_UPSTREAM: 'http://127.0.0.1:8184'
@@ -50,19 +68,18 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - name: Install GitHub-runner-only browser and backend dependencies
         run: |
-          python -m pip install -r backend/requirements.txt playwright==1.58.0
+          python -m pip install -r backend/runtime-requirements.lock playwright==1.58.0
           python -m playwright install --with-deps chromium
           pnpm --dir frontend install --frozen-lockfile
       - name: Compile standalone browser-test portal (GitHub only)
         run: pnpm --dir frontend build
-      - name: Browser E2E in ephemeral SQLite and synthetic company
+      - name: Browser E2E in disposable PostgreSQL 16 and synthetic company
         env:
           BROWSER_UAT_ARTIFACTS: ${{ runner.temp }}/icommand-browser-uat-artifacts
         run: |
           set -Eeuo pipefail
-          # This database is NOT the live VPS/PostgreSQL database. It only
-          # exists inside this disposable GitHub runner.
-          export DATABASE_URL="sqlite:///${RUNNER_TEMP}/icommand-browser-acceptance.sqlite3"
+          # Disposable job service; never accept a live database URL.
+          python tests/browser/isolated_db.py
           python backend/manage.py migrate --noinput
           python tests/browser/seed_attendance.py "${RUNNER_TEMP}/icommand-browser-fixture.json"
           python backend/manage.py runserver --noreload 127.0.0.1:8184 >"${RUNNER_TEMP}/icommand-browser-backend.log" 2>&1 &
@@ -85,8 +102,8 @@ jobs:
             sleep 2
           done
           python tests/browser/test_attendance.py "${RUNNER_TEMP}/icommand-browser-fixture.json"
-          # Exercise paging and sibling-branch isolation in the SAME disposable CI DB.
           python tests/browser/test_handover_pagination.py "${RUNNER_TEMP}/icommand-browser-fixture.json"
+          python tests/browser/test_handover_expanded.py "${RUNNER_TEMP}/icommand-browser-fixture.json"
       - name: Preserve isolated screenshots after failure
         if: failure()
         uses: actions/upload-artifact@v4

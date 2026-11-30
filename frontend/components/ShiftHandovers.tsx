@@ -3,6 +3,11 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {AlertTriangle,ArrowRight,CheckCircle2,ClipboardList,Clock3,FileCheck2,PackageCheck,Plus,RefreshCw,ShieldCheck,Trash2,Users} from "lucide-react";
 import {useConfirmAction} from "./ConfirmationProvider";
+import HandoverPolicyEditor from "./HandoverPolicyEditor";
+import HandoverReminderInbox from "./HandoverReminderInbox";
+import {HandoverEscalationPanel} from "./HandoverEscalations";
+import HandoverDraftRecovery,{type Draft} from "./HandoverDraftRecovery";
+import EquipmentRegister,{EquipmentReconciliationPanel} from "./EquipmentCustody";
 
 type Equipment={name:string;quantity:number;condition:"good"|"worn"|"faulty"|"missing";note:string};
 type Duty={id:number;site_name:string;ends_at:string;incoming:{id:number;officer:string;starts_at:string}[]};
@@ -29,7 +34,7 @@ const labels:Record<Filter,string>={
 };
 const progress:Record<Handover["status"],number>={pending_receiver:1,pending_supervisor:2,approved:3,rejected:0};
 const blankEquipment=():Equipment=>({name:"",quantity:1,condition:"good",note:""});
-const timestamp=(value:string|null)=>value?new Date(value).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"}):"—";
+const timestamp=(value:string|null)=>value?new Date(value).toLocaleString("en-GH",{timeZone:"Africa/Accra",dateStyle:"medium",timeStyle:"short"}):"—";
 const csrf=()=>typeof document==="undefined"?"":decodeURIComponent(
   (document.cookie.match(/(?:^|; )csrftoken=([^;]*)/)||[])[1]||""
 );
@@ -43,7 +48,10 @@ async function fetchJson<T>(url:string,options:RequestInit={}):Promise<T>{
     Object.entries(data).map(([k,v])=>k+": "+String(v)).join(" • ")||"Request failed ("+response.status+").");
   return data as T;
 }
-export default function ShiftHandovers({organisation,branch}:{organisation:number|null;branch:number|null}){
+export default function ShiftHandovers(props:{organisation:number|null;branch:number|null}){
+  return <ScopedShiftHandovers key={String(props.organisation)+":"+String(props.branch)} {...props}/>;
+}
+function ScopedShiftHandovers({organisation,branch}:{organisation:number|null;branch:number|null}){
   const confirm=useConfirmAction();
   const [rows,setRows]=useState<Handover[]>([]),[duties,setDuties]=useState<Duty[]>([]);
   const [filter,setFilter]=useState<Filter>("all"),[offset,setOffset]=useState(0);
@@ -58,6 +66,14 @@ export default function ShiftHandovers({organisation,branch}:{organisation:numbe
   const [outgoing,setOutgoing]=useState<number|null>(null),[incoming,setIncoming]=useState<number|null>(null);
   const [summary,setSummary]=useState(""),[incidentNotes,setIncidentNotes]=useState("");
   const [equipment,setEquipment]=useState<Equipment[]>([]);
+  const [account,setAccount]=useState<string|null>(null);
+  const [submissionId,setSubmissionId]=useState<string|null>(null);
+  const [online,setOnline]=useState(true);
+  const submitLock=useRef(false);
+  const accountRef=useRef<string|null>(null);
+  const persist=useRef<((draft:Draft)=>Promise<void>)|null>(null);
+  const clearSaved=useRef<(()=>void)|null>(null);
+  useEffect(()=>{const sync=()=>setOnline(navigator.onLine);sync();window.addEventListener("online",sync);window.addEventListener("offline",sync);return()=>{window.removeEventListener("online",sync);window.removeEventListener("offline",sync);};},[]);
   const [decision,setDecision]=useState<{id:number;action:Decision}|null>(null),[note,setNote]=useState("");
   const generation=useRef(0);
   const auditGeneration=useRef(0);
@@ -71,15 +87,18 @@ export default function ShiftHandovers({organisation,branch}:{organisation:numbe
       const params=new URLSearchParams({status:filter,limit:"20",offset:String(offset)});
       if(organisation)params.set("organisation",String(organisation));
       if(branch)params.set("branch",String(branch));
+      const scope=new URLSearchParams();if(organisation)scope.set("organisation",String(organisation));if(branch)scope.set("branch",String(branch));
       const [response,candidates]=await Promise.all([
         fetchJson<ListResponse>("/api/v1/shift-handovers/?"+params),
-        fetchJson<{results:Duty[]}>("/api/v1/shift-handovers/candidates/"),
+        fetchJson<{results:Duty[];draft_account:string}>("/api/v1/shift-handovers/candidates/?"+scope),
       ]);
       if(token!==generation.current)return;
       if(offset>0&&offset>=response.total){setOffset(v=>Math.max(0,v-20));return;}
+      if(accountRef.current!==null&&accountRef.current!==candidates.draft_account){setOutgoing(null);setIncoming(null);setSummary("");setIncidentNotes("");setEquipment([]);setSubmissionId(null);}
+      accountRef.current=candidates.draft_account;setAccount(candidates.draft_account);
       setRows(response.results);setTotal(response.total);setCounts(response.summary);
       setHasMore(response.has_more);setCanExport(response.can_export);setDuties(candidates.results);
-    }catch(e){if(token===generation.current)setError(e instanceof Error?e.message:"Unable to load handovers.");
+    }catch(e){if(token===generation.current){setError(e instanceof Error?e.message:"Unable to load handovers.");setRows([]);setDuties([]);setCanExport(false);setTotal(0);setHasMore(false);setCounts({all:0,pending_receiver:0,pending_supervisor:0,overdue_all:0,overdue_receiver:0,overdue_supervisor:0,approved:0,rejected:0});}
     }finally{if(token===generation.current)setLoading(false);}
   },[organisation,branch,filter,offset]);
   useEffect(()=>{void reload();return()=>{generation.current+=1;}},[reload]);
@@ -104,25 +123,38 @@ export default function ShiftHandovers({organisation,branch}:{organisation:numbe
   const selected=duties.find(d=>d.id===outgoing);
   const eligible=duties.filter(d=>d.incoming.length>0);
 
+  useEffect(()=>{const reconnect=()=>void reload();window.addEventListener("online",reconnect);return()=>window.removeEventListener("online",reconnect);},[reload]);
+  const draft:Draft={outgoing,incoming,summary,incidentNotes,equipment,submissionId};
+  function restoreDraft(d:Draft){setOutgoing(d.outgoing);setIncoming(d.incoming);setSummary(d.summary);setIncidentNotes(d.incidentNotes);setEquipment(d.equipment);setSubmissionId(d.submissionId);}
   async function submit(e:React.FormEvent){
     e.preventDefault();
-    if(busy||outgoing===null||incoming===null||summary.trim().length<12)return;
+    if(busy||submitLock.current||!online||!account||outgoing===null||incoming===null||summary.trim().length<12)return;
+    // Keep the submit control focusable until the confirmation settles.
+    // The synchronous ref prevents duplicate submissions while the dialog is open.
+    submitLock.current=true;
+    setError("");setNotice("");
+    try{
     if(!(await confirm({
       title:"Record officer shift handover",tone:"caution",confirmLabel:"Submit for receipt",
       description:"The recorded briefing, equipment declaration and open incident snapshot will await the incoming officer and independent supervisor. No proof of physical presence, inventory transfer, payroll update or incident closure is implied.",
     })))return;
-    setBusy(true);setError("");setNotice("");
-    try{
-      await fetchJson("/api/v1/shift-handovers/",{method:"POST",body:JSON.stringify({
-        outgoing_assignment_id:outgoing,incoming_assignment_id:incoming,
+      setBusy(true);
+      const scope=new URLSearchParams();if(organisation)scope.set("organisation",String(organisation));if(branch)scope.set("branch",String(branch));
+      const fresh=await fetchJson<{results:Duty[];draft_account:string}>("/api/v1/shift-handovers/candidates/?"+scope);
+      if(fresh.draft_account!==account||accountRef.current!==account){accountRef.current=null;setAccount(null);setOutgoing(null);setIncoming(null);setSummary("");setIncidentNotes("");setEquipment([]);setSubmissionId(null);throw new Error("Account changed. Reopen this workspace before submitting.");}
+      if(!submissionId&&!fresh.results.some(x=>x.id===outgoing&&x.incoming.some(y=>y.id===incoming)))throw new Error("Duty pairing is no longer eligible. Refresh and select a current duty.");
+      const key=submissionId??crypto.randomUUID();setSubmissionId(key);
+      await persist.current?.({...draft,submissionId:key});
+      const result=await fetchJson<{replayed?:boolean;handover:Handover}>("/api/v1/shift-handovers/",{method:"POST",body:JSON.stringify({
+        client_submission_id:key,outgoing_assignment_id:outgoing,incoming_assignment_id:incoming,
         outgoing_summary:summary.trim(),incident_notes:incidentNotes.trim(),
         equipment_manifest:equipment.map(item=>({...item,name:item.name.trim(),note:item.note.trim()})),
       })});
-      setOutgoing(null);setIncoming(null);setSummary("");setIncidentNotes("");setEquipment([]);
-      setFilter("all");setOffset(0);setNotice("Handover submitted for incoming officer acknowledgment.");
+      clearSaved.current?.();setOutgoing(null);setIncoming(null);setSummary("");setIncidentNotes("");setEquipment([]);setSubmissionId(null);
+      setFilter("all");setOffset(0);setNotice(result.replayed?"Recovered existing handover #"+result.handover.id+" ("+labels[result.handover.status]+"). No duplicate created.":"Handover submitted for incoming officer acknowledgment.");
       await reload();
     }catch(e){setError(e instanceof Error?e.message:"Handover submission failed.");
-    }finally{setBusy(false);}
+    }finally{setBusy(false);submitLock.current=false;}
   }
 
   async function process(e:React.FormEvent){
@@ -162,21 +194,30 @@ export default function ShiftHandovers({organisation,branch}:{organisation:numbe
       Manual declarations only—not verified GPS, biometrics, physical custody, payroll or closed incidents.</p>
     {error&&<p className="handover-alert" role="alert"><AlertTriangle size={17}/>{error}</p>}
     {notice&&<p className="handover-ok" role="status"><CheckCircle2 size={17}/>{notice}</p>}
+    {canExport&&organisation!==null&&<HandoverPolicyEditor
+      organisation={organisation} branch={branch}/>}
+    {canExport&&<EquipmentRegister key={String(organisation)+":"+String(branch)} organisation={organisation} branch={branch}/>}
+    <HandoverReminderInbox/>
     <section className="handover-start panel">
       <div className="handover-section-head"><div><h3><Plus size={18}/> Start a shift handover</h3>
         <p>Declare outstanding issues and equipment to the incoming guard.</p></div>
         <span className="handover-meta">{eligible.length} eligible duties</span></div>
-      {eligible.length===0?<p className="handover-empty">No eligible same-site outgoing and incoming duties. First roster two officers on consecutive shifts at a security site.</p>:
+      <HandoverDraftRecovery key={String(account)} scope={account===null?null:JSON.stringify([account,organisation,branch])} draft={draft} onRestore={restoreDraft} online={online} disabled={busy} persist={persist} clearSaved={clearSaved}/>
+      {!online&&<p className="handover-alert" role="status">Offline: keep drafting. Reconnect and explicitly submit; no background submission.</p>}
+      {submissionId&&<p className="handover-review-note">Submission may already have reached the server. Retry the unchanged briefing or check the register before discarding this draft.</p>}
+      {eligible.length===0&&!outgoing?<p className="handover-empty">No eligible same-site outgoing and incoming duties. First roster two officers on consecutive shifts at a security site.</p>:
         <form className="handover-form" onSubmit={e=>void submit(e)}>
           <div className="handover-form-grid">
             <label>Outgoing duty<select required value={outgoing??""}
               onChange={e=>{setOutgoing(e.target.value?Number(e.target.value):null);setIncoming(null);}}>
               <option value="">Select your outgoing duty…</option>
+              {outgoing!==null&&!selected&&<option value={outgoing}>Previously selected duty (server will recheck)</option>}
               {eligible.map(d=><option key={d.id} value={d.id}>{d.site_name} · ends {timestamp(d.ends_at)}</option>)}
             </select></label>
             <label>Incoming officer<select required value={incoming??""} disabled={!outgoing}
               onChange={e=>setIncoming(e.target.value?Number(e.target.value):null)}>
               <option value="">Select the incoming officer…</option>
+              {incoming!==null&&!selected?.incoming.some(x=>x.id===incoming)&&<option value={incoming}>Previously selected incoming duty</option>}
               {(selected?.incoming||[]).map(item=><option key={item.id} value={item.id}>
                 {item.officer} · starts {timestamp(item.starts_at)}
               </option>)}
@@ -206,7 +247,7 @@ export default function ShiftHandovers({organisation,branch}:{organisation:numbe
               onClick={()=>setEquipment(items=>items.filter((_,j)=>i!==j))}><Trash2 size={17}/></button>
           </div>)}
           <div className="handover-form-footer"><span><Clock3 size={15}/> 12 hours before to 72 hours after the outgoing duty ends</span>
-            <button className="primary" type="submit" disabled={busy||!incoming||summary.trim().length<12}>
+            <button className="primary" type="submit" disabled={busy||!online||!account||!incoming||summary.trim().length<12}>
               {busy?"Submitting…":"Submit handover"}<ArrowRight size={17}/></button></div>
         </form>}
     </section>
@@ -276,6 +317,8 @@ export default function ShiftHandovers({organisation,branch}:{organisation:numbe
           </div>
           {h.receiver_note&&<p className="handover-review-note"><strong>Incoming officer: </strong>{h.receiver_note}</p>}
           {h.supervisor_note&&<p className="handover-review-note"><strong>Supervisor: </strong>{h.supervisor_note}</p>}
+          <EquipmentReconciliationPanel key={"equipment-"+h.id} handoverId={h.id}/>
+          <HandoverEscalationPanel key={h.id+"-"+(organisation??"all")+"-"+(branch??"all")} handoverId={h.id}/>
           <div className="handover-audit">
             <button type="button" className="secondary" aria-expanded={auditOpen===h.id}
               onClick={()=>void toggleAudit(h.id)}>

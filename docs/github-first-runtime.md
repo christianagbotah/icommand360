@@ -3,8 +3,7 @@
 ## Ownership and immutable source
 
 Only `christianagbotah/icommand360` (private) builds this application.
-Commit and merge source in GitHub. A **main** commit runs runtime packaging on
-GitHub Actions and retains the exact-SHA bundle for 30 days. A Git tag
+Commit and merge source in GitHub. Main/PR checks verify source; runtime packaging is reserved for reviewed tags or explicit dispatch. A Git tag
 `icommand360-vMAJOR.MINOR.PATCH` triggers the full suite and publishes a
 checksum-verifiable server-only archive and `SHA256SUMS` in GitHub Releases.
 
@@ -212,3 +211,21 @@ The installed weekly timer remains on ordinary `--apply`, which retains its
 **age >29 days** gate and removes no more than one eligible GitHub-recoverable
 release per run. Only the explicit operator `--apply-superseded` mode can
 retire an obsolete frontend-only bundle earlier.
+
+## Integrated candidate migration rehearsal (0032 to 0050)
+
+PR #19 contains multiple additive migrations. The old single-leaf production helpers intentionally reject an integrated tag with later migrations; do not bypass their guards or claim this chain has already been deployed. The new CI-only `rehearse_runtime_upgrade` command runs against the empty disposable PostgreSQL service on 127.0.0.1:55432, verifies all exact migration Git blob pins, creates a synthetic baseline 0032 handover, verifies the ordered full forward suffix, applies it, and checks old-model read/INSERT/UPDATE compatibility. The command refuses any existing tables and any non-CI database. It does not perform a backward schema migration. Before production, require real successful CI, separately approved independent recovery, a staged checksum-verified candidate, an operator-reviewed integrated migration execution helper with the existing locks/backup gates, and production-like rehearsal. The live helper remains unchanged; never use this CI command on the VPS.
+
+### Candidate archive integrity hardening
+
+Install `ops/verify-runtime-archive.py` beside the reviewed deployment script. A new runtime must match a single canonical checksum receipt and the GitHub asset SHA-256 digest, declare the exact source and full Python/web runtime, contain only explicit real-directory parents, and have bounded members/expanded size and confined, resolvable links. Extraction happens in an incoming directory before atomic placement. An existing release is compared byte-for-byte and by link identity to the verified archive; a marker alone is insufficient. Unexpected extra files, changed bytes or runtime-generated caches cause refusal rather than deletion or silent replacement. Active and rollback directories are never repaired in place. These are candidate controls, not proof of a successful live deployment.
+
+### Integrated additive plan preflight (0032 to 0050)
+
+The single-leaf migration script cannot apply an integrated release. After ALL exact-tag CI checks pass and a verified runtime is published, a reviewed root operator can run `deploy-github-runtime.sh prepare TAG` then `deploy-github-runtime.sh plan-chain TAG`. The latter independently re-downloads and validates the exact archive and staged tree; refuses current/rollback; runs the candidate's pinned plan check in a PostgreSQL repeatable-read READ ONLY transaction with short lock/statement timeouts and rolls it back. It prints only forward migration names and counts, no customer data. It rejects unknown applied history, missing baseline, inconsistent dependencies and unexpected schema operations. This is a plan, not authorization to apply it. The production multi-step executor remains a separate review gate; do not use ad hoc manage.py migrate or bypass independent recovery. No schema or service is switched by plan-chain.
+
+### Coordinated runtime activation and compensation
+
+Install `ops/activate-runtime.py` beside the reviewed deployment wrapper and archive verifier. It replaces the legacy unit-file rewire path: both API and web must already use `runtime/current`, as the present services do. The wrapper keeps both deployment locks, validates the archive, checks Django migration compatibility and privacy flags, and smokes the candidate before invoking the activation helper. The helper requires existing valid current/rollback symlinks, checks baseline health, atomically switches current, restarts both services, checks local and public endpoints and anonymous API denial, then advances rollback. Any ordinary error or catchable interruption restores both original pointers and restarts/checks the prior release. Failed restoration is explicitly reported as unverified and needs operator intervention. No unit-file edits, implicit migration, or reverse migration. SIGKILL, machine power loss and filesystem failure still require independent operator recovery. Synthetic fault injection is not a witnessed live failover drill.
+
+The activation helper also verifies the inherited project/shared lock file descriptors against their actual file identities and nonblocking exclusive locks. If restoring the rollback pointer fails, it still attempts to restart and check the former current release if that pointer is confirmed, but reports incomplete recovery rather than success.

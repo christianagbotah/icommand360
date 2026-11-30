@@ -45,6 +45,8 @@ def demo_login(request):
     if not enabled():
         return HttpResponseNotFound()
     try:
+        if len(request.body)>16384:
+            return JsonResponse({"detail": "Invalid demonstration request."}, status=400)
         data = json.loads(request.body)
     except (ValueError, UnicodeError):
         return JsonResponse({"detail": "Invalid demonstration request."}, status=400)
@@ -67,7 +69,8 @@ def demo_login(request):
     _, _, expected_role, branch_code = persona
     if (grant.organisation_id != organisation.id or grant.role != expected_role or
         grant.region_id is not None or grant.client_id is not None or grant.site_id is not None or
-        (grant.branch.code if grant.branch_id else None) != branch_code):
+        (grant.branch.code if grant.branch_id else None) != branch_code or
+        (grant.branch_id is not None and (grant.branch.organisation_id != organisation.id or grant.branch.status != "active"))):
         return JsonResponse({"detail": "Demo permissions unavailable."}, status=503)
 
     login(request, user, backend="django.contrib.auth.backends.ModelBackend")

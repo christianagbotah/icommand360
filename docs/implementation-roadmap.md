@@ -475,3 +475,11 @@ Search a region → filter supervisors → show assigned officers and client sit
 - [ ] The corrected submission links back to the latest rejected handover via read-only derived reference and audit change. Old rejected records and their original incident/equipment snapshots remain unchanged.
 - [ ] A pending or APPROVED handover locks out another submission for the same outgoing duty. Candidate picker excludes those assignments rather than leading officers to guaranteed duplicate errors.
 - [ ] Regression tests cover retry lineage, approved duplicate denial, preserved rejection and audit, with GitHub CI and tagged production release required before claiming live.
+
+## Company and branch handover follow-up policies (2026-11-26, proposed v0.4.3)
+
+- [ ] Authorized HQ managers can configure company-wide example receiver and supervisor follow-up targets (1–2880 minutes); branch managers can edit only an authorized active branch override.
+- [ ] Effective priority is branch override → company default → built-in 30-minute incoming and 120-minute supervisor illustration. Existing records with no snapshot retain their historic defaults.
+- [ ] Every new handover snapshots policy source, both minute limits, and incoming due time; the supervisor due time is stamped on the incoming officer's signed-in acknowledgment. Later policy updates must NEVER mutate old deadlines, original audit events, attendance or payroll.
+- [ ] Overdue filtering and totals must respect per-record due times while preserving read-only behavior and branch/HQ isolation. Policy changes require a written reason and audit event, no external SMS/push implied.
+- [ ] Explicit additive PostgreSQL 0033 migration, verified encrypted pre-migration backup/recovery, GitHub browser and backend/isolated PostgreSQL tests, tagged runtime/checksum, rehearsed deployment and live checks REQUIRED before confirming production.

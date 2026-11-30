@@ -7,7 +7,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from operations.models import (
-    AccessGrant, AuditEvent, Branch, Client, Employee, Incident,
+    AccessGrant, AuditEvent, Branch, Client, Employee, Incident, ControlRoomCase, ControlRoomEvent,
     Organisation, PatrolCheckpoint, PatrolException, PatrolRound,
     PatrolRoute, PatrolVisit, Region, Site,
 )
@@ -146,6 +146,11 @@ class PatrolExceptionTests(TestCase):
         second=self.api.post(url,{"note":"Should not duplicate the incident."},format="json")
         self.assertEqual(second.status_code,409)
         self.assertEqual(Incident.objects.count(),1)
+        case=ControlRoomCase.objects.get(incident=incident)
+        self.assertEqual(case.state,"queued")
+        self.assertIsNone(case.assigned_to_id)
+        self.assertEqual(ControlRoomEvent.objects.filter(case=case,action="opened").count(),1)
+        self.assertEqual(first.data["case_id"],case.pk)
 
     def test_revoked_manager_has_no_exception_access(self):
         self.scan()
@@ -164,3 +169,32 @@ class PatrolExceptionTests(TestCase):
         item.refresh_from_db()
         self.assertEqual(item.status,PatrolException.Status.RESOLVED)
         self.assertEqual(PatrolException.objects.count(),1)
+
+    def test_bounded_scan_skips_already_registered_older_rounds(self):
+        later=PatrolRound.objects.create(route=self.route,officer=self.officer,
+            scheduled_start=self.round.scheduled_start+timedelta(minutes=10),
+            scheduled_end=self.round.scheduled_end+timedelta(minutes=10),created_by=self.manager)
+        self.assertEqual(scan_overdue(now=self.now,batch_limit=1)["missed_round"],1)
+        self.assertEqual(scan_overdue(now=self.now,batch_limit=1)["missed_round"],1)
+        self.assertTrue(PatrolException.objects.filter(round=later).exists())
+        self.assertEqual(scan_overdue(now=self.now,batch_limit=1)["missed_round"],0)
+
+    def test_existing_legacy_incident_can_be_triaged_without_duplicate(self):
+        self.scan()
+        item=PatrolException.objects.get()
+        incident=Incident.objects.create(organisation=self.org,branch=self.branch,site=self.site,
+            reference="LEGACY-PATROL",title="Synthetic legacy incident",description="Synthetic test.",
+            occurred_at=self.now,severity="medium",status="open")
+        item.incident=incident;item.save(update_fields=["incident"])
+        result=self.api.post(f"/api/v1/patrol/exceptions/{item.pk}/escalate/",{"note":"Review existing incident for internal coordination."},format="json")
+        self.assertEqual(result.status_code,201,result.data)
+        self.assertEqual(Incident.objects.count(),1)
+        self.assertEqual(ControlRoomCase.objects.filter(incident=incident).count(),1)
+        self.assertEqual(self.api.get("/api/v1/patrol/exceptions/").data["results"][0]["control_room_case"],result.data["case_id"])
+        self.api.force_authenticate(user=self.sibling)
+        self.assertEqual(self.api.get("/api/v1/patrol/exceptions/").data["total"],0)
+
+    def test_exception_row_lock_targets_base_table_only(self):
+        from pathlib import Path
+        source=Path(__file__).resolve().parents[1].joinpath("patrol_exception_views.py").read_text()
+        self.assertEqual(source.count('_permitted(request.user).select_for_update(of=("self",))'),2)

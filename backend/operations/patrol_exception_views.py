@@ -1,6 +1,6 @@
 """Supervisor-only patrol exceptions, reviews and deliberate control-room escalation."""
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q, Count
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes
@@ -9,7 +9,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .branch_access import management_scopes
-from .models import AuditEvent, Incident, PatrolException
+from .models import AuditEvent, Incident, PatrolException, ControlRoomCase
+from .control_room_views import _record
+from .control_room_alert_service import set_deadlines
 
 REVIEW_ROLES = {"admin", "executive", "operations", "supervisor"}
 
@@ -18,16 +20,24 @@ def _permitted(user):
     org_ids, branch_ids = management_scopes(user, REVIEW_ROLES)
     return PatrolException.objects.filter(
         Q(round__route__organisation_id__in=org_ids) |
-        Q(round__route__branch_id__in=branch_ids)
+        Q(round__route__branch_id__in=branch_ids),
+        round__route__branch__organisation_id=F("round__route__organisation_id"),
+        round__route__site__organisation_id=F("round__route__organisation_id"),
+        round__route__site__branch_id=F("round__route__branch_id"),
+    ).filter(Q(visit__isnull=True)|Q(visit__round_id=F("round_id"),
+        visit__checkpoint__route_id=F("round__route_id"))).filter(
+        Q(incident__isnull=True)|Q(incident__organisation_id=F("round__route__organisation_id"),
+        incident__branch_id=F("round__route__branch_id"),incident__site_id=F("round__route__site_id"))
     ).select_related(
         "round", "round__officer", "round__route", "round__route__site",
         "round__route__branch", "visit", "visit__checkpoint",
-        "acknowledged_by", "resolved_by", "incident"
+        "acknowledged_by", "resolved_by", "incident", "incident__control_room_case"
     )
 
 
 def _data(item):
     patrol = item.round
+    case=getattr(item.incident,"control_room_case",None) if item.incident_id else None
     return {
         "id": item.pk, "kind": item.kind, "status": item.status,
         "description": item.description, "opened_at": item.opened_at.isoformat(),
@@ -44,6 +54,8 @@ def _data(item):
         "resolved_at": item.resolved_at.isoformat() if item.resolved_at else None,
         "incident": item.incident_id,
         "incident_reference": item.incident.reference if item.incident_id else None,
+        "control_room_case":case.pk if case else None,
+        "control_room_state":case.state if case else None,
         "escalated_at": item.escalated_at.isoformat() if item.escalated_at else None,
     }
 
@@ -89,20 +101,27 @@ def exceptions(request):
         if not branch.isdecimal():
             raise ValidationError({"branch": "Invalid branch."})
         queryset = queryset.filter(round__route__branch_id=int(branch))
+    summary={x["status"]:x["n"] for x in queryset.order_by().values("status").annotate(n=Count("pk"))}
+    summary["escalated"]=queryset.filter(incident__isnull=False).count()
     if status == "active":
         queryset = queryset.exclude(status=PatrolException.Status.RESOLVED)
     elif status in PatrolException.Status.values:
         queryset = queryset.filter(status=status)
     elif status != "all":
         raise ValidationError({"status": "Choose active, open, acknowledged, resolved or all."})
-    # Bounded response for the initial operations dashboard, latest first.
-    items = queryset.order_by("-opened_at", "-pk")[:200]
-    return Response({
+    raw_page=request.query_params.get("page","1")
+    if not raw_page.isascii() or not raw_page.isdecimal() or len(raw_page)>6 or int(raw_page)<1:
+        raise ValidationError({"page":"Invalid page."})
+    page=int(raw_page);total=queryset.count()
+    items = queryset.order_by("-opened_at", "-pk")[(page-1)*25:page*25]
+    response=Response({
         "results": [_data(item) for item in items],
-        "limit": 200, "status_filter": status,
+        "limit":25,"page":page,"total":total,"summary":summary,"status_filter":status,
         "as_of": timezone.now().isoformat(),
         "notice": "Server-detected patrol exceptions; no automated SMS, email or push delivery.",
     })
+    response["Cache-Control"]="private, no-store"
+    return response
 
 
 @api_view(["POST"])
@@ -113,7 +132,7 @@ def review_exception(request, exception_id):
     note = _note(request)
     with transaction.atomic():
         item = get_object_or_404(
-            _permitted(request.user).select_for_update(), pk=exception_id
+            _permitted(request.user).select_for_update(of=("self",)), pk=exception_id
         )
         if item.round.officer.user_id == request.user.pk:
             raise PermissionDenied("An officer cannot approve their own patrol exception.")
@@ -147,42 +166,46 @@ def escalate_exception(request, exception_id):
     note = _note(request)
     with transaction.atomic():
         item = get_object_or_404(
-            _permitted(request.user).select_for_update(), pk=exception_id
+            _permitted(request.user).select_for_update(of=("self",)), pk=exception_id
         )
         if item.round.officer.user_id == request.user.pk:
             raise PermissionDenied("An officer cannot escalate their own patrol exception.")
         if item.status == PatrolException.Status.RESOLVED:
             return Response({"detail": "Resolved exceptions cannot be escalated."}, status=409)
-        if item.incident_id:
-            return Response({"detail": "Exception is already linked to an incident."}, status=409)
-        patrol = item.round
-        route = patrol.route
-        incident = Incident(
-            organisation=route.organisation, branch=route.branch, site=route.site,
-            reference=f"PTRL-EX-{item.pk}",
-            title=("Patrol exception: " + route.name)[:220],
-            description=(
-                "Escalated by a supervisor from an iCommand360 patrol exception. "
-                "This report is based on patrol schedules and officer-entered observations; "
-                "it does not independently verify physical presence.\n"
-                f"Exception: {item.kind}\n"
-                f"Patrol: {patrol.pk}, officer: {patrol.officer.full_name}\n"
-                f"Detail: {item.description}\n"
-                f"Supervisor rationale: {note}"
-            ),
-            occurred_at=item.opened_at,
-            severity=(Incident.Severity.HIGH if item.kind != PatrolException.Kind.CHECKPOINT
-                      else Incident.Severity.MEDIUM),
-            status=Incident.Status.OPEN,
-        )
-        incident.full_clean()
-        incident.save()
-        item.incident = incident
-        item.escalated_by = request.user
-        item.escalated_at = timezone.now()
-        item.save(update_fields=["incident", "escalated_by", "escalated_at"])
-        _audit(request.user, item, "patrol_exception_escalated",
-               {"incident_id": incident.pk, "reference": incident.reference,
-                "rationale": note})
-    return Response({"ok": True, "incident_id": incident.pk,
-                     "incident_reference": incident.reference}, status=201)
+        patrol=item.round
+        route=patrol.route
+        if route.branch.status!="active" or route.site.status!="active":
+            return Response({"detail":"Active site and branch required for control-room triage."},status=409)
+        existing=bool(item.incident_id)
+        if existing:
+            incident=Incident.objects.select_for_update().get(pk=item.incident_id)
+            if (incident.organisation_id,incident.branch_id,incident.site_id)!=(route.organisation_id,route.branch_id,route.site_id):
+                return Response({"detail":"Incident scope is inconsistent."},status=409)
+            if incident.status not in (Incident.Status.OPEN,Incident.Status.INVESTIGATING):
+                return Response({"detail":"Linked incident is no longer open."},status=409)
+            if ControlRoomCase.objects.filter(incident=incident).exists():
+                return Response({"detail":"Exception already has a control-room case."},status=409)
+        else:
+            incident=Incident(
+                organisation=route.organisation,branch=route.branch,site=route.site,
+                reference=f"PTRL-EX-{item.pk}",title=("Patrol exception: "+route.name)[:220],
+                description=(
+                    "Escalated by a supervisor from an iCommand360 patrol exception. "
+                    "This report is based on patrol schedules and officer-entered observations; "
+                    "it does not independently verify physical presence.\n"
+                    f"Exception: {item.kind}\nPatrol: {patrol.pk}, officer: {patrol.officer.full_name}\n"
+                    f"Detail: {item.description}\nSupervisor rationale: {note}"
+                ),occurred_at=item.opened_at,
+                severity=Incident.Severity.HIGH if item.kind!=PatrolException.Kind.CHECKPOINT else Incident.Severity.MEDIUM,
+                status=Incident.Status.OPEN)
+            incident.full_clean();incident.save()
+            item.incident=incident;item.escalated_by=request.user;item.escalated_at=timezone.now()
+            item.save(update_fields=["incident","escalated_by","escalated_at"])
+        case=ControlRoomCase(incident=incident,opened_by=request.user)
+        case.full_clean();case.save();set_deadlines(case)
+        _record(case,request.user,"opened",f"Patrol exception #{item.pk}, round #{patrol.pk}: {note}")
+        _audit(request.user,item,"patrol_exception_triaged" if existing else "patrol_exception_escalated",
+            {"incident_id":incident.pk,"reference":incident.reference,"case_id":case.pk,
+             "rationale":note,"external_dispatch":False})
+    return Response({"ok":True,"incident_id":incident.pk,"incident_reference":incident.reference,
+                     "case_id":case.pk,"state":case.state},status=201)

@@ -1,5 +1,7 @@
 """Independent, branch-scoped attendance correction and non-destructive audit tests."""
 from datetime import timedelta
+import uuid
+from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -9,7 +11,7 @@ from rest_framework.test import APIClient
 
 from operations.models import (
     AccessGrant, AttendanceCorrection, AuditEvent, Branch, Client, Employee,
-    Organisation, Region, Shift, ShiftAssignment, Site,
+    Organisation, Region, Shift, ShiftAssignment, Site, PayrollRun, Payslip, PayrollAdjustmentProposal,
 )
 
 
@@ -292,3 +294,179 @@ class AttendanceCorrectionTests(TestCase):
         self.manager.is_active=False
         self.manager.save(update_fields=["is_active"])
         self.assertEqual(self.decide(item).status_code, 403)
+
+    def test_revoked_guard_cannot_read_historical_correction_or_approve_stale_claim(self):
+        self.assertEqual(self.request().status_code, 201)
+        item = AttendanceCorrection.objects.get()
+        AccessGrant.objects.filter(user=self.guard, role="guard").delete()
+        self.assertEqual(self.api.get("/api/v1/attendance/corrections/?status=all").data["total"], 0)
+        self.api.force_authenticate(user=self.manager)
+        self.assertEqual(self.api.get("/api/v1/attendance/corrections/?status=all").data["total"], 1)
+        self.assertEqual(self.decide(item).status_code, 409)
+        self.assertEqual(self.decide(item, action="reject").status_code, 200)
+        self.assignment.refresh_from_db()
+        self.assertEqual(self.assignment.attendance, "scheduled")
+
+    def test_reassigned_employee_cannot_read_previous_users_claim(self):
+        self.assertEqual(self.request().status_code, 201)
+        item = AttendanceCorrection.objects.get()
+        self.officer.user = None
+        self.officer.save(update_fields=["user"])
+        self.assertEqual(self.api.get("/api/v1/attendance/corrections/?status=all").data["total"], 0)
+        self.api.force_authenticate(user=self.manager)
+        self.assertEqual(self.decide(item).status_code, 409)
+        self.assertEqual(self.decide(item, action="reject").status_code, 200)
+
+    def test_review_internal_audit_reference_exact_duty_and_scope(self):
+        self.assertEqual(self.request().status_code, 201)
+        correction = AttendanceCorrection.objects.get()
+        event = AuditEvent.objects.create(organisation=self.org, actor=self.guard,
+            resource="ShiftAssignment", resource_id=str(self.assignment.pk), action="self_check_in",
+            changes={"shift_id": self.shift.pk, "site_id": self.shift.site_id, "branch_id": self.branch.pk})
+        unrelated = AuditEvent.objects.create(organisation=self.org, actor=self.other_guard,
+            resource="ShiftAssignment", resource_id=str(self.other_assignment.pk), action="self_check_in",
+            changes={"shift_id": self.shift.pk, "site_id": self.shift.site_id, "branch_id": self.branch.pk})
+        path = f"/api/v1/attendance/corrections/{correction.pk}/evidence/"
+        self.assertEqual(self.api.get(path).status_code, 404)
+        self.api.force_authenticate(user=self.sibling)
+        self.assertEqual(self.api.get(path).status_code, 404)
+        self.api.force_authenticate(user=self.manager)
+        result = self.api.get(path)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual([x["id"] for x in result.data["results"]], [event.pk])
+        decision = f"/api/v1/attendance/corrections/{correction.pk}/decision/"
+        data = {"action": "approve", "note": "Reviewed internal timestamp audit only."}
+        for ids in ([unrelated.pk], [event.pk, event.pk], ["https://example.invalid/evidence"]):
+            self.assertEqual(self.api.post(decision, {**data, "evidence_event_ids": ids}, format="json").status_code, 400)
+        self.assertEqual(self.api.post(decision, {**data, "evidence_event_ids": [event.pk]}, format="json").status_code, 200)
+        self.assertEqual(self.api.get(path).data["reviewed_evidence_ids"], [event.pk])
+        audit = AuditEvent.objects.get(action="attendance_correction_approved")
+        self.assertFalse(audit.changes["automatic_payroll_adjustment"])
+        self.assertFalse(audit.changes["physical_presence_verified"])
+
+    def test_corrupt_cross_company_management_grant_fails_closed(self):
+        self.assertEqual(self.request().status_code, 201)
+        item = AttendanceCorrection.objects.get()
+        AccessGrant.objects.filter(user=self.sibling).delete()
+        # Simulate an imported invalid legacy grant; ORM create bypasses clean().
+        AccessGrant.objects.create(user=self.sibling, organisation=self.other_org,
+                                   branch=self.branch, role="supervisor")
+        self.api.force_authenticate(user=self.sibling)
+        response = self.api.get("/api/v1/attendance/corrections/?status=all")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["total"], 0)
+        self.assertEqual(self.decide(item).status_code, 404)
+
+    def test_review_inbox_overdue_counts_scope_and_independent_review(self):
+        self.assertEqual(self.request().status_code,201)
+        item=AttendanceCorrection.objects.get()
+        AttendanceCorrection.objects.filter(pk=item.pk).update(created_at=timezone.now()-timedelta(hours=3))
+        endpoint="/api/v1/attendance/review-inbox/"
+        self.assertEqual(self.api.get(endpoint).status_code,403)
+        self.api.force_authenticate(user=self.sibling)
+        self.assertEqual(self.api.get(endpoint).data["total"],0)
+        self.api.force_authenticate(user=self.manager)
+        before=AuditEvent.objects.count()
+        result=self.api.get(endpoint)
+        self.assertEqual(result.status_code,200,result.data)
+        self.assertEqual(result.data["summary"]["corrections_overdue"],1)
+        self.assertEqual(result.data["results"][0]["id"],item.pk)
+        self.assertEqual(result["Cache-Control"],"private, no-store")
+        self.assertEqual(AuditEvent.objects.count(),before)
+        self.assertEqual(self.decide(item,action="reject").status_code,200)
+        self.assertEqual(self.api.get(endpoint).data["total"],0)
+        self.assertEqual(self.api.get(endpoint+"?page=0").status_code,400)
+
+    def _payroll_proposal_fixture(self):
+        from zoneinfo import ZoneInfo
+        now=timezone.now()
+        # Ended duty in one Ghana calendar month, always inside the 14-day correction window.
+        end=(now.astimezone(ZoneInfo("Africa/Accra"))-timedelta(days=1)).replace(hour=12,minute=0,second=0,microsecond=0)
+        self.shift.starts_at=end-timedelta(hours=8);self.shift.ends_at=end
+        self.shift.save(update_fields=["starts_at","ends_at"])
+        result=self.request(check_in=(self.shift.starts_at+timedelta(minutes=25)).isoformat(),
+            check_out=self.shift.ends_at.isoformat())
+        self.assertEqual(result.status_code,201,result.data)
+        item=AttendanceCorrection.objects.get()
+        self.api.force_authenticate(user=self.manager)
+        result=self.decide(item)
+        self.assertEqual(result.status_code,200,result.data)
+        run=PayrollRun.objects.create(organisation=self.org,branch=self.branch,
+            period_month=self.shift.starts_at.astimezone(ZoneInfo("Africa/Accra")).date().replace(day=1))
+        slip=Payslip.objects.create(payroll_run=run,employee=self.officer,basic=Decimal("1000.00"),
+            allowances=Decimal("100.00"),deductions=Decimal("50.00"),net_pay=Decimal("1050.00"))
+        reviewer=get_user_model().objects.create_user("payroll-hr-review")
+        finance=get_user_model().objects.create_user("payroll-finance-review")
+        AccessGrant.objects.create(user=reviewer,organisation=self.org,branch=self.branch,role="hr")
+        AccessGrant.objects.create(user=finance,organisation=self.org,role="finance")
+        self.api.force_authenticate(user=self.hq)
+        root="/api/v1/payroll/adjustment-proposals/"
+        payload={"correction":item.pk,"direction":"increase","amount":"25.50",
+            "reason":"Synthetic proposal to reconcile corrected attendance.","submission_id":str(uuid.uuid4())}
+        return root,payload,slip,reviewer,finance
+
+    def test_payroll_proposal_requires_independent_hr_and_finance_and_never_posts(self):
+        root,payload,slip,reviewer,finance=self._payroll_proposal_fixture()
+        first=self.api.post(root,payload,format="json")
+        self.assertEqual(first.status_code,201,first.data)
+        self.assertTrue(self.api.post(root,payload,format="json").data["replayed"])
+        self.assertEqual(self.api.post(root,{**payload,"amount":"25.51"},format="json").status_code,409)
+        decision=f"{root}{first.data['id']}/decision/"
+        review={"action":"review","note":"Independent synthetic payroll reconciliation."}
+        self.assertEqual(self.api.post(decision,review,format="json").status_code,403)
+        self.api.force_authenticate(user=finance)
+        self.assertEqual(self.api.post(decision,review,format="json").status_code,403)
+        self.api.force_authenticate(user=self.sibling)
+        self.assertEqual(self.api.get(root).data["total"],0)
+        self.assertEqual(self.api.post(decision,review,format="json").status_code,404)
+        self.api.force_authenticate(user=reviewer)
+        second=self.api.post(decision,review,format="json")
+        self.assertEqual(second.status_code,200,second.data)
+        self.assertEqual(second.data["state"],"pending_finance")
+        self.assertEqual(self.api.post(decision,review,format="json").status_code,403)
+        self.api.force_authenticate(user=finance)
+        third=self.api.post(decision,review,format="json")
+        self.assertEqual(third.status_code,200,third.data)
+        self.assertEqual(third.data["state"],"reviewed")
+        self.assertFalse(third.data["posted"])
+        slip.refresh_from_db()
+        self.assertEqual(slip.net_pay,Decimal("1050.00"))
+        self.assertEqual(slip.payroll_run.status,"draft")
+        self.assertEqual(PayrollAdjustmentProposal.objects.count(),1)
+
+    def test_payroll_proposal_stale_draft_and_out_of_range_amount(self):
+        root,payload,slip,reviewer,finance=self._payroll_proposal_fixture()
+        self.assertEqual(self.api.post(root,{**payload,"direction":"decrease","amount":"1050.01"},format="json").status_code,409)
+        first=self.api.post(root,payload,format="json")
+        self.assertEqual(first.status_code,201,first.data)
+        slip.basic+=Decimal("1.00");slip.net_pay+=Decimal("1.00")
+        slip.save(update_fields=["basic","net_pay"])
+        self.api.force_authenticate(user=reviewer)
+        path=f"{root}{first.data['id']}/decision/"
+        self.assertEqual(self.api.post(path,{"action":"review","note":"Check changed payslip arithmetic."},format="json").status_code,409)
+        self.assertEqual(self.api.post(path,{"action":"reject","note":"Draft changed; reopen reconciliation."},format="json").status_code,200)
+        self.assertEqual(PayrollAdjustmentProposal.objects.get().state,"rejected")
+        slip.refresh_from_db()
+        self.assertEqual(slip.net_pay,Decimal("1051.00"))
+
+    def test_payroll_amount_cap_includes_other_duties_on_same_payslip(self):
+        root,payload,slip,reviewer,finance=self._payroll_proposal_fixture()
+        first=self.api.post(root,{**payload,"direction":"decrease","amount":"800.00"},format="json")
+        self.assertEqual(first.status_code,201,first.data)
+        shift=Shift.objects.create(organisation=self.org,branch=self.branch,site=self.shift.site,
+            starts_at=self.shift.ends_at+timedelta(hours=1),ends_at=self.shift.ends_at+timedelta(hours=4))
+        assignment=ShiftAssignment.objects.create(shift=shift,employee=self.officer,attendance="late",
+            check_in=shift.starts_at+timedelta(minutes=25),check_out=shift.ends_at)
+        # Synthetic independently reviewed correction fixture; no live payroll values.
+        correction=AttendanceCorrection.objects.create(assignment=assignment,requested_by=self.guard,
+            reason="Synthetic second duty correction.",proposed_attendance="late",
+            proposed_check_in=assignment.check_in,proposed_check_out=assignment.check_out,
+            original_attendance="scheduled",status="approved",reviewed_by=self.manager,
+            reviewed_at=timezone.now(),review_note="Synthetic independent attendance review.")
+        second={**payload,"correction":correction.pk,"submission_id":str(uuid.uuid4()),
+            "direction":"decrease","amount":"250.01"}
+        self.assertEqual(self.api.post(root,second,format="json").status_code,409)
+        self.assertEqual(PayrollAdjustmentProposal.objects.count(),1)
+        self.assertEqual(self.api.post(root,{**second,"amount":"250.00"},format="json").status_code,201)
+        slip.refresh_from_db()
+        self.assertEqual(slip.net_pay,Decimal("1050.00"))

@@ -5,8 +5,10 @@ from decimal import Decimal
 from django.contrib.auth import authenticate, login, logout
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, F, Q, Sum
+from django.db.models.deletion import ProtectedError
 from django.http import JsonResponse
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 from django.utils import timezone
@@ -17,6 +19,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from . import models, serializers
 from .branch_access import corporate_orgs, managed_branch_ids, management_scopes, dashboard_scope, permitted_branch
+from . import tenant_provisioning as admission
 
 
 MANAGEMENT_ROLES = {"admin", "executive", "hr", "finance", "operations"}
@@ -36,14 +39,19 @@ def csrf_cookie(request):
 
 @require_POST
 @csrf_protect
+@never_cache
 def login_view(request):
     try:
+        if len(request.body)>16384:
+            return JsonResponse({"detail": "Invalid request."}, status=400)
         data = json.loads(request.body)
     except (json.JSONDecodeError, UnicodeDecodeError):
         return JsonResponse({"detail": "Invalid request."}, status=400)
+    if not isinstance(data,dict):
+        return JsonResponse({"detail": "Invalid request."}, status=400)
     username = data.get("username", "")
     password = data.get("password", "")
-    if not isinstance(username, str) or not isinstance(password, str):
+    if not isinstance(username, str) or not isinstance(password, str) or len(username)>150 or len(password)>4096:
         return JsonResponse({"detail": "Invalid credentials."}, status=400)
     user = authenticate(request, username=username, password=password)
     if user is None or not user.is_active:
@@ -154,6 +162,8 @@ class ScopedViewSet(viewsets.ModelViewSet):
         if self.model in (models.Branch, models.Region):
             if org.pk not in corporate:
                 raise PermissionDenied("Only head office may create branches and regions.")
+            if self.model is models.Branch and data.get("status","active")=="active":
+                admission.require_capacity(org.pk,"branches")
             instance=serializer.save()
         else:
             if branch is None:
@@ -166,6 +176,8 @@ class ScopedViewSet(viewsets.ModelViewSet):
             if branch is None:
                 raise ValidationError({"branch":"An operating branch is required."})
             permitted_branch(self.request.user,branch,org.pk,self.edit_roles)
+            if self.model is models.Employee and data.get("status","active")=="active":
+                admission.require_capacity(org.pk,"employees")
             if self.model is models.ShiftAssignment:
                 instance=serializer.save()
             else:
@@ -176,6 +188,17 @@ class ScopedViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         current=self.get_object()
         self.check_write_scope(current,serializer.validated_data)
+        if admission.enabled() and self.model in (models.Branch,models.Employee):
+            admission.lock_organisation(current.organisation_id)
+            current=self.model.objects.select_for_update(of=("self",)).get(pk=current.pk,organisation_id=current.organisation_id)
+            self.check_write_scope(current,serializer.validated_data)
+            if self.model is models.Employee:
+                requested=serializer.validated_data.get("branch",current.branch)
+                if (requested.pk if requested else None)!=current.branch_id:
+                    raise ValidationError({"branch":"Use the audited head-office staff transfer approval workflow."})
+            if current.status!="active" and serializer.validated_data.get("status",current.status)=="active":
+                admission.require_capacity(current.organisation_id,"branches" if self.model is models.Branch else "employees")
+            serializer.instance=current
         if self.model not in (models.ShiftAssignment, models.Branch, models.Region):
             new_branch=serializer.validated_data.get("branch",current.branch)
             if new_branch:
@@ -296,6 +319,31 @@ class ShiftViewSet(ScopedViewSet):
     edit_roles = {"admin", "executive", "operations"}
     filterset_fields = ["branch", "site", "organisation"]
 
+    @transaction.atomic
+    def perform_update(self, serializer):
+        current = models.Shift.objects.select_for_update().get(pk=self.get_object().pk)
+        self.check_write_scope(current, serializer.validated_data)
+        # Existing assignments and contractual targets bind the scheduled window.
+        # Changing it would bypass overlap and contract-scope checks.
+        fields = ("organisation", "branch", "site", "starts_at", "ends_at")
+        changed = any(key in serializer.validated_data and serializer.validated_data[key] != getattr(current,key)
+                      for key in fields)
+        if changed and (current.assignments.exists() or models.ShiftStaffingTarget.objects.filter(shift=current).exists()):
+            raise ValidationError({"detail":"Use a reviewed roster rescheduling workflow; assigned or contracted shifts cannot be moved directly."})
+        serializer.instance = current
+        return super().perform_update(serializer)
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        current=models.Shift.objects.select_for_update().get(pk=instance.pk)
+        self.check_write_scope(current,{})
+        if current.starts_at<=timezone.now()+timedelta(hours=1) or current.assignments.exists() or models.ShiftStaffingTarget.objects.filter(shift=current).exists():
+            raise ValidationError({"detail":"Only unused future shifts outside the check-in window can be removed."})
+        try:
+            return super().perform_destroy(current)
+        except ProtectedError as exc:
+            raise ValidationError({"detail":"Preserve shifts referenced by historical workflow records."}) from exc
+
 
 class ShiftAssignmentViewSet(ScopedViewSet):
     model = models.ShiftAssignment
@@ -303,6 +351,69 @@ class ShiftAssignmentViewSet(ScopedViewSet):
     module_roles = {"admin", "executive", "operations"}
     edit_roles = {"admin", "executive", "operations"}
     filterset_fields = ["attendance", "employee", "shift"]
+
+    def get_queryset(self):
+        return super().get_queryset().filter(
+            employee__organisation_id=F("shift__organisation_id"),
+            shift__site__organisation_id=F("shift__organisation_id")
+        ).filter(Q(shift__branch__isnull=True,employee__branch__isnull=True,shift__site__branch__isnull=True)
+                 | Q(shift__branch__organisation_id=F("shift__organisation_id"),employee__branch_id=F("shift__branch_id"),
+                     shift__site__branch_id=F("shift__branch_id")))
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        data=serializer.validated_data
+        if data.get("attendance","scheduled")!="scheduled" or data.get("check_in") is not None or data.get("check_out") is not None:
+            raise ValidationError({"attendance":"Roster allocation cannot record attendance. Use self-service attendance and independently reviewed corrections."})
+        shift=models.Shift.objects.select_for_update().get(pk=data["shift"].pk)
+        employee=models.Employee.objects.select_for_update().get(pk=data["employee"].pk)
+        # Authorize the selected shift before inspecting any conflicting duty.
+        if shift.branch_id is None:
+            raise ValidationError({"shift":"Select a shift with an operating branch."})
+        permitted_branch(self.request.user,shift.branch,shift.organisation_id,self.edit_roles)
+        if (employee.organisation_id!=shift.organisation_id or employee.branch_id!=shift.branch_id
+                or employee.status!="active" or shift.site.status!="active"
+                or shift.site.organisation_id!=shift.organisation_id or shift.site.branch_id!=shift.branch_id):
+            raise ValidationError({"employee":"Choose an active employee in the operating branch and an active site."})
+        if models.ShiftAssignment.objects.filter(employee=employee,
+                shift__starts_at__lt=shift.ends_at,shift__ends_at__gt=shift.starts_at).exists():
+            raise ValidationError({"employee":"The officer has an overlapping scheduled duty. Review availability before assignment."})
+        from zoneinfo import ZoneInfo
+        ghana=ZoneInfo("Africa/Accra")
+        start=timezone.localtime(shift.starts_at,ghana).date()
+        end=timezone.localtime(shift.ends_at-timedelta(microseconds=1),ghana).date()
+        if models.StaffLeaveReview.objects.filter(employee=employee,organisation_id=employee.organisation_id,
+                branch_id=employee.branch_id,state="acknowledged",starts_on__lte=end,ends_on__gte=start).exists():
+            raise ValidationError({"employee":"Reviewed leave overlaps the proposed duty."})
+        # Serializer still goes through the normal scoped creation and audit.
+        data["shift"]=shift;data["employee"]=employee
+        return super().perform_create(serializer)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        current=models.ShiftAssignment.objects.select_for_update().get(pk=self.get_object().pk)
+        self.check_write_scope(current,serializer.validated_data)
+        if any(key in serializer.validated_data and serializer.validated_data[key]!=getattr(current,key)
+               for key in ("employee","shift")):
+            raise ValidationError({"detail":"Use an independently reviewed duty transfer; direct reassignment is disabled."})
+        if any(key in serializer.validated_data and serializer.validated_data[key]!=getattr(current,key)
+               for key in ("attendance","check_in","check_out")):
+            raise ValidationError({"attendance":"Recorded duty attendance can only change through self-service or independently reviewed corrections."})
+        serializer.instance=current
+        return super().perform_update(serializer)
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        # Same shift -> assignment lock order as allocation, no cascaded duty history deletion.
+        shift=models.Shift.objects.select_for_update().get(pk=instance.shift_id)
+        current=models.ShiftAssignment.objects.select_for_update().get(pk=instance.pk,shift=shift)
+        self.check_write_scope(current,{})
+        if shift.starts_at<=timezone.now()+timedelta(hours=1) or current.attendance!="scheduled" or current.check_in or current.check_out:
+            raise ValidationError({"detail":"Only unrecorded future allocations outside the check-in window can be removed."})
+        try:
+            return super().perform_destroy(current)
+        except ProtectedError as exc:
+            raise ValidationError({"detail":"Preserve allocations linked to historical workflow records."}) from exc
 
 
 class IncidentViewSet(ScopedViewSet):
@@ -345,12 +456,19 @@ def me(request):
 
 @api_view(["GET"])
 def my_shifts(request):
-    employee = models.Employee.objects.filter(user=request.user).first()
-    qs = models.ShiftAssignment.objects.none()
-    if employee:
-        qs = models.ShiftAssignment.objects.filter(employee=employee).select_related(
-            "shift", "shift__site", "employee").order_by("-shift__starts_at")[:80]
-    return Response(serializers.ShiftAssignmentSerializer(qs, many=True).data)
+    from .duty_access import current_guard_assignments
+    qs = current_guard_assignments(request.user)
+    # Scope is optional for legacy callers, but always intersects live grants.
+    for field in ("organisation","branch"):
+        value=request.query_params.get(field)
+        if value is not None:
+            if not value.isascii() or not value.isdecimal() or len(value)>19 or not 1<=int(value)<2**63:
+                raise ValidationError({field:"Choose a valid positive identifier."})
+            qs=qs.filter(**{"shift__"+field+"_id":int(value)})
+    qs=qs.select_related("shift","shift__site","employee").order_by("-shift__starts_at","-pk")[:80]
+    response = Response(serializers.ShiftAssignmentSerializer(qs, many=True).data)
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 @api_view(["GET"])

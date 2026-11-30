@@ -1,4 +1,5 @@
 "use client";
+import {formatMoney} from "../lib/ghanaFormat";
 import {useCallback,useEffect,useMemo,useState} from "react";
 import {BadgeCheck,Banknote,CheckCircle2,FileCheck2,LockKeyhole,Receipt,RefreshCw,ShieldCheck,TriangleAlert,X} from "lucide-react";
 
@@ -7,7 +8,7 @@ type Entry={id:number;branch:number;bank_account:number;transaction_ref:string;p
 type LedgerAccount={id:number;code:string;name:string;type:string;active:boolean;posting_allowed:boolean};
 type BankFee={id:number;organisation:number;branch:number;reconciliation:number;plan:number;plan_reference:string;supplier_name:string;original_journal:number;original_bank_debit:string;bank_fee_entry:number;bank_fee_reference:string;bank_account:number;bank_account_name:string;evidence_sha256:string;evidence_imported_by:string;bank_posted_on:string;amount:string;expense_account:number;expense_account_name:string;reason:string;status:"pending"|"confirmed"|"rejected";submitted_by:string;decided_by:string|null;decided_at:string|null;decision_note:string;posting_date:string|null;journal:number|null;evidence_basis:string;supplier_ap_affected:boolean};
 type Props={organisationId:number;branchId:number|null;canHQ:boolean;username:string;onChanged:()=>void};
-const cash=(v:string|number)=>"₵"+Number(v||0).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
+const cash=formatMoney;
 const today=()=>new Date().toISOString().slice(0,10);
 const csrf=()=>{const m=typeof document==="undefined"?null:document.cookie.match(/(?:^|; )csrftoken=([^;]*)/);return m?decodeURIComponent(m[1]):""};
 async function api<T>(url:string,options?:RequestInit):Promise<T>{

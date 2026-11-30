@@ -148,7 +148,7 @@ def bank_fee_refunds(request):
                 "statement", "bank_account"
             ).filter(pk__in=sorted({ids["entry_id"], entry_id})).order_by("pk")
         }
-        fee = models.SupplierBankFee.objects.select_for_update().select_related(
+        fee = models.SupplierBankFee.objects.select_for_update(of=("self",)).select_related(
             "entry", "entry__bank_account", "expense_account", "journal"
         ).get(pk=fee_id)
         permitted(request, fee.organisation_id, fee.branch_id, FINANCE)
@@ -217,7 +217,7 @@ def bank_fee_refund_decision(request, pk):
                 "statement", "bank_account"
             ).filter(pk__in=sorted({original["entry_id"], info["entry_id"]})).order_by("pk")
         }
-        fee = models.SupplierBankFee.objects.select_for_update().select_related(
+        fee = models.SupplierBankFee.objects.select_for_update(of=("self",)).select_related(
             "entry", "entry__bank_account", "expense_account", "journal"
         ).get(pk=info["fee_id"])
         refund = models.SupplierBankFeeRefund.objects.select_for_update().get(pk=pk)

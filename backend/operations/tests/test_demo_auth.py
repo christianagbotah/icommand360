@@ -93,3 +93,22 @@ class DemoAuthenticationTests(TestCase):
             r=self.client.post("/api/v1/auth/demo-login/",data=json.dumps({"username":"demo.supervisor"}),
                                content_type="application/json")
         self.assertEqual(r.status_code,200,r.content)
+
+    def test_normal_login_refuses_non_object_and_oversize_payload(self):
+        for payload in ("null","[]","true","123",'"text"',"{}"*9000):
+            with self.subTest(payload_type=payload[:12]):
+                result=self.client.post("/api/v1/auth/login/",data=payload,content_type="application/json")
+                self.assertEqual(result.status_code,400)
+                self.assertNotIn("_auth_user_id",self.client.session)
+        for payload in ({"username":"x"*151,"password":"x"},
+                        {"username":"demo.accra","password":"x"*4097}):
+            result=self.client.post("/api/v1/auth/login/",data=json.dumps(payload),content_type="application/json")
+            self.assertEqual(result.status_code,400)
+
+    def test_demo_rejects_malformed_cross_organisation_branch(self):
+        other_branch=Branch.objects.create(organisation=self.real_org,code="ACC",name="Imported invalid scope")
+        AccessGrant.objects.filter(user=self.demo).update(branch=other_branch)
+        with patch.dict(os.environ, {"ICOMMAND_PUBLIC_DEMO_ENABLED":"1"}):
+            result=self.client.post("/api/v1/auth/demo-login/",data='{"username":"demo.accra"}',content_type="application/json")
+        self.assertEqual(result.status_code,503)
+        self.assertNotIn("_auth_user_id",self.client.session)

@@ -1,4 +1,5 @@
 "use client";
+import {formatMoney} from "../lib/ghanaFormat";
 import {useCallback,useEffect,useMemo,useState} from "react";
 import {BadgeCheck,Banknote,CheckCircle2,ChevronRight,ClipboardCheck,FileCheck2,FileDown,FileUp,LockKeyhole,RefreshCw,ShieldCheck,TriangleAlert,Wallet,X} from "lucide-react";
 import BankReturnsStudio from "./BankReturnsStudio";
@@ -13,7 +14,7 @@ type Entry={id:number;organisation:number;branch:number;statement:number;bank_ac
 type Plan={id:number;organisation:number;branch:number;branch_name:string;supplier:number;supplier_name:string;reference:string;status:string;channel:string;decided_by:string|null;total:string};
 type Reconciliation={id:number;organisation:number;branch:number;plan:number;plan_reference:string;supplier_name:string;bank_entry:number;statement_reference:string;bank_transaction_ref:string;bank_account:number;bank_account_name:string;evidence_imported_by:string;statement_sha256:string;amount:string;bank_posted_on:string;status:"pending"|"confirmed"|"rejected";submitted_by:string;decided_by:string|null;decided_at:string|null;decision_note:string;journal:number|null;posting_date:string|null;reconciliation_basis:string;bank_return_confirmed:boolean;bank_return_pending:boolean;returned_total:string;};
 type Props={organisationId:number;branchId:number|null;branches:Branch[];username:string;canFinance:boolean;canHQ:boolean;onChanged:()=>void};
-const money=(value:string|number)=>"₵"+Number(value||0).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
+const money=formatMoney;
 const today=()=>new Date().toISOString().slice(0,10);
 function cookie(){const m=typeof document==="undefined"?null:document.cookie.match(/(?:^|; )csrftoken=([^;]*)/);return m?decodeURIComponent(m[1]):""}
 async function api<T>(endpoint:string,opts?:RequestInit):Promise<T>{

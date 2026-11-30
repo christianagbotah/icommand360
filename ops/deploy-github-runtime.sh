@@ -2,16 +2,23 @@
 # iCommand360 only. GitHub release artifact -> checksum -> rehearsal -> atomic live switch.
 set -Eeuo pipefail
 umask 027
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT=/home/lightworld/webapps/cedar-command360
 REPO=christianagbotah/icommand360
 RUNTIME="$ROOT/runtime"
 CMD="${1:-}"
 TAG="${2:-}"
-if [[ "$CMD" != rehearse && "$CMD" != activate && "$CMD" != prepare ]]; then
-  echo "Usage: $0 prepare|rehearse|activate icommand360-vMAJOR.MINOR.PATCH" >&2; exit 2
+PLAN_SHA="${3:-}"
+if [[ "$CMD" != rehearse && "$CMD" != activate && "$CMD" != prepare && "$CMD" != plan-chain && "$CMD" != apply-chain ]]; then
+  echo "Usage: $0 prepare|plan-chain|apply-chain|rehearse|activate icommand360-vMAJOR.MINOR.PATCH [reviewed-plan-sha256]" >&2; exit 2
 fi
 if [[ ! "$TAG" =~ ^icommand360-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "Invalid iCommand360 release tag" >&2; exit 2
+fi
+if [[ "$CMD" = apply-chain ]]; then
+  [[ "$PLAN_SHA" =~ ^[0-9a-f]{64}$ && "$#" = 3 ]] || { echo "Exact reviewed plan digest required" >&2; exit 2; }
+else
+  [[ "$#" = 2 ]] || exit 2
 fi
 if [[ "$(id -u)" -ne 0 ]]; then echo "Root required for owned deploy lock and systemd" >&2; exit 2; fi
 test -f /home/lightworld/SHARED_VPS_DEPLOYMENT_POLICY_20261121.md
@@ -35,12 +42,15 @@ fi
 size_mib=$(( (asset_bytes + 1048575) / 1048576 ))
 /usr/local/sbin/lightworld-vps-capacity-check artifact "$size_mib"
 mkdir -p "$RUNTIME/releases"
-stage="$(mktemp -d "$RUNTIME/.incoming.XXXXXXXX")"
+if [[ "$CMD" = apply-chain ]]; then
+  stage="$(mktemp -d /var/tmp/icommand360-chain.XXXXXXXX)"
+else
+  stage="$(mktemp -d "$RUNTIME/.incoming.XXXXXXXX")"
+fi
 cleanup(){ rm -rf -- "$stage"; }
 trap cleanup EXIT
-gh release download "$TAG" --repo "$REPO" --dir "$stage"
+gh release download "$TAG" --repo "$REPO" --pattern "icommand360-runtime-*.tar.gz" --pattern SHA256SUMS --dir "$stage"
 cd "$stage"
-sha256sum --status -c SHA256SUMS || { echo "GitHub checksum did not match"; exit 1; }
 readarray -t bundles < <(find . -maxdepth 1 -type f -name 'icommand360-runtime-*.tar.gz' -printf '%f\n')
 [[ "${#bundles[@]}" -eq 1 ]] || { echo "Exactly one runtime bundle required"; exit 1; }
 bundle="${bundles[0]}"
@@ -54,40 +64,128 @@ if [[ "$ref_type" = tag ]]; then
   ref_sha="$(gh api "repos/$REPO/git/tags/$ref_sha" --jq '.object.sha')"
 fi
 [[ "$ref_sha" = "$sha" ]] || { echo "GitHub tag SHA does not match runtime manifest"; exit 1; }
-python3 - "$bundle" "$sha" <<'PY'
-import json, pathlib,posixpath,sys,tarfile
-f, expected=sys.argv[1:]
-with tarfile.open(f,"r:gz") as archive:
-    names=set()
-    for member in archive:
-        path=pathlib.PurePosixPath(member.name)
-        if path.is_absolute() or ".." in path.parts or member.name in names:
-            raise SystemExit("Unsafe tar entry path")
-        if member.issym():
-            link = member.linkname
-            combined = posixpath.normpath(posixpath.join(posixpath.dirname(member.name), link))
-            if (posixpath.isabs(link) or combined in (".", "..")
-                or combined.startswith("../")):
-                raise SystemExit("Symlink escapes release directory")
-        elif not (member.isfile() or member.isdir()):
-            raise SystemExit("Unexpected tar entry type")
-        names.add(member.name)
-    payload=json.load(archive.extractfile("manifest.json"))
-    if payload.get("application")!="icommand360" or payload.get("source_sha")!=expected:
-        raise SystemExit("Unexpected artifact source")
-    for critical in ("frontend/server.js","backend/manage.py","backend/config/wsgi.py"):
-        if critical not in names:
-            raise SystemExit("Incomplete GitHub runtime")
-print("RELEASE_MANIFEST_VALID",expected)
-PY
+# Bind the receipt to the one archive; never interpret arbitrary receipt filenames.
+checksum="$(python3 - "$bundle" <<'PYRECEIPT'
+import pathlib,re,sys
+receipt=pathlib.Path("SHA256SUMS").read_bytes()
+match=re.fullmatch(rb"([a-f0-9]{64})  "+re.escape(sys.argv[1].encode("ascii"))+rb"\n",receipt)
+if match is None:raise SystemExit("Invalid single-archive SHA256SUMS receipt")
+print(match[1].decode("ascii"))
+PYRECEIPT
+)"
+asset_digest="$(gh api "repos/$REPO/releases/tags/$TAG" | python3 -c 'import json,sys; data=json.load(sys.stdin); assert not data["draft"] and not data["prerelease"]; assets=[a for a in data["assets"] if a["name"]==sys.argv[1]]; assert len(assets)==1; print(assets[0]["digest"])' "$bundle")"
+[[ "$asset_digest" = "sha256:$checksum" ]] || { echo "GitHub asset digest does not match receipt"; exit 1; }
+python3 "$SCRIPT_DIR/verify-runtime-archive.py" "$bundle" "$sha" "$checksum"
 release="$RUNTIME/releases/$sha"
-if [[ ! -e "$release" ]]; then
-  mkdir -p "$release"
-  tar --extract --gzip --no-same-owner --file "$bundle" --directory "$release"
-  chown -R lightworld:lightworld "$release"
-  chmod -R go-w "$release"
+if [[ "$CMD" = apply-chain ]]; then
+  # Never execute the migration from the service-account-writable runtime tree.
+  # Require prior staging, then extract a fresh verified protected copy.
+  source "$SCRIPT_DIR/stage-guard.sh"
+  verify_stage_target "$release"
+  [[ -f "$release/.migration-stage-only" && ! -L "$release/.migration-stage-only" ]] || exit 1
+  [[ "$(cat "$release/.migration-stage-only")" = "$TAG" ]] || exit 1
+  python3 "$SCRIPT_DIR/verify-runtime-archive.py" "$bundle" "$sha" "$checksum" --tree "$release"
+  former="$(readlink -f "$RUNTIME/current")"
+  baseline="${former##*/}"
+  [[ "$former" = "$RUNTIME/releases/$baseline" && "$baseline" =~ ^[0-9a-f]{40}$ ]] || exit 1
+  [[ -f "$former/.github-verified" ]] || exit 1
+  # Exact tagged successful publication workflow, not an arbitrary successful PR.
+  gh api "repos/$REPO/actions/workflows/runtime-release.yml/runs?event=push&head_sha=$sha&status=success&per_page=100" |
+    python3 -c 'import json,sys; runs=json.load(sys.stdin)["workflow_runs"]; assert any(r["head_sha"]==sys.argv[1] and r["head_branch"]==sys.argv[2] and r["event"]=="push" and r["conclusion"]=="success" for r in runs)' "$sha" "$TAG"
+  protected="$stage/$sha"
+  mkdir "$protected"
+  tar --extract --gzip --no-same-owner --no-same-permissions --file "$bundle" --directory "$protected"
+  python3 "$SCRIPT_DIR/verify-runtime-archive.py" "$bundle" "$sha" "$checksum" --tree "$protected"
+  chown -hR root:lightworld "$protected"
+  chmod -R g+rX,go-w "$protected"
+  printf '%s\n' "$TAG" > "$protected/.migration-stage-only"
+  chmod 0644 "$protected/.migration-stage-only"
+  chgrp lightworld "$stage"
+  chmod 0750 "$stage"
+  run_chain(){
+    runuser -u lightworld -- env ICOMMAND_NEXT_RELEASE="$protected" IC_APPROVED_SHA="$sha" IC_APPROVED_PLAN="$PLAN_SHA" IC_CHAIN_ACTION="$1" /bin/bash -c '
+      set -Eeuo pipefail
+      cd "$ICOMMAND_NEXT_RELEASE/backend"
+      set -a;source /home/lightworld/webapps/cedar-command360/backend/.env;set +a
+      export PYTHONPATH="$ICOMMAND_NEXT_RELEASE/python-deps"
+      export PYTHONDONTWRITEBYTECODE=1
+      export IC_EVIDENCE_ROOT=/home/lightworld/webapps/cedar-command360/backend/private-evidence
+      if [[ "$IC_CHAIN_ACTION" = plan ]]; then
+        /usr/bin/python3.11 manage.py plan_runtime_upgrade
+      else
+        /usr/bin/python3.11 manage.py apply_runtime_upgrade --source-sha "$IC_APPROVED_SHA" --plan-sha256 "$IC_APPROVED_PLAN"
+      fi
+    '
+  }
+  check_chain(){
+    local result
+    result="$(run_chain plan)"
+    printf '%s\n' "$result"
+    [[ "$(printf '%s\n' "$result" | grep -c '^PLAN_SHA256=')" = 1 ]]
+    [[ "$(printf '%s\n' "$result" | sed -n 's/^PLAN_SHA256=//p')" = "$PLAN_SHA" ]]
+    [[ "$(readlink -f "$RUNTIME/current")" = "$former" ]]
+    python3 "$SCRIPT_DIR/verify-upgrade-approval.py" "$TAG" "$sha" "$baseline" "$PLAN_SHA"
+  }
+  check_chain
+  systemctl is-active --quiet icommand360-evidence-backup.timer
+  [[ "$(systemctl show icommand360-evidence-backup.service -p ActiveState --value)" = inactive ]]
+  started="$(date +%s)"
+  systemctl start icommand360-evidence-backup.service
+  [[ "$(systemctl show icommand360-evidence-backup.service -p Result --value)" = success ]]
+  [[ "$(systemctl show icommand360-evidence-backup.service -p ExecMainStatus --value)" = 0 ]]
+  receipt=/home/lightworld/backups/icommand360/verified-local-snapshot.json
+  [[ -f "$receipt" && ! -L "$receipt" && "$(stat -c '%u:%a' "$receipt")" = 0:600 ]]
+  [[ "$(stat -c '%Y' "$receipt")" -ge "$started" ]]
+  python3 "$SCRIPT_DIR/verify-runtime-archive.py" "$bundle" "$sha" "$checksum" --tree "$protected"
+  check_chain
+  run_chain apply
+  [[ "$(readlink -f "$RUNTIME/current")" = "$former" ]]
+  [[ "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:8184/api/v1/health/)" = 200 ]]
+  [[ "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://icommand360.lightworldtech.com/)" = 200 ]]
+  echo "INTEGRATED_CHAIN_APPLIED_OLD_APP_STILL_SERVING tag=$TAG sha=$sha"
+  echo "Separate rehearsal and activation required; never reverse schema automatically."
+  exit 0
+fi
+if [[ "$CMD" = prepare || "$CMD" = plan-chain ]]; then
+  source "$SCRIPT_DIR/stage-guard.sh"
+  verify_stage_target "$release"
+fi
+if [[ "$CMD" = plan-chain && ! -d "$release" ]]; then
+  echo "Prepare the verified candidate first"; exit 1
+fi
+if [[ ! -e "$release" && ! -L "$release" ]]; then
+  mkdir "$stage/payload"
+  tar --extract --gzip --no-same-owner --no-same-permissions --file "$bundle" --directory "$stage/payload"
+  python3 "$SCRIPT_DIR/verify-runtime-archive.py" "$bundle" "$sha" "$checksum" --tree "$stage/payload"
+  chown -R lightworld:lightworld "$stage/payload"
+  chmod -R go-w "$stage/payload"
+  mv -T -- "$stage/payload" "$release"
+else
+  # A previous marker alone never proves the local bytes still match GitHub.
+  python3 "$SCRIPT_DIR/verify-runtime-archive.py" "$bundle" "$sha" "$checksum" --tree "$release"
 fi
 [[ "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["source_sha"])' "$release/manifest.json")" = "$sha" ]]
+if [[ "$CMD" = plan-chain ]]; then
+  [[ -f "$release/.migration-stage-only" && ! -L "$release/.migration-stage-only" ]] || {
+    echo "Prepare the verified candidate first"; exit 1; }
+  [[ "$(cat "$release/.migration-stage-only")" = "$TAG" ]] || exit 1
+  [[ "$(readlink -f "$RUNTIME/current")" != "$release" && "$(readlink -f "$RUNTIME/rollback")" != "$release" ]] || {
+    echo "Refusing active or rollback runtime for integrated preflight"; exit 1; }
+  [[ "$(systemctl show cedar-command360-api.service -p WorkingDirectory --value)" = "$ROOT/runtime/current/backend" ]] || exit 1
+  runuser -u lightworld -- env ICOMMAND_NEXT_RELEASE="$release" /bin/bash -c '
+    set -Eeuo pipefail
+    cd "$ICOMMAND_NEXT_RELEASE/backend"
+    set -a
+    source /home/lightworld/webapps/cedar-command360/backend/.env
+    set +a
+    export PYTHONPATH="$ICOMMAND_NEXT_RELEASE/python-deps"
+    export IC_EVIDENCE_ROOT=/home/lightworld/webapps/cedar-command360/backend/private-evidence
+    export PYTHONDONTWRITEBYTECODE=1
+    /usr/bin/python3.11 manage.py plan_runtime_upgrade
+  '
+  echo "INTEGRATED_PREFLIGHT_ONLY tag=$TAG sha=$sha"
+  exit 0
+fi
 # Once Django runs from runtime/current, future release switches change the
 # backend source as well. Rehearse exact GitHub-packaged Python dependencies,
 # production database compatibility and canonical evidence vault BEFORE moving
@@ -95,6 +193,9 @@ fi
 backend_managed=0
 if [[ "$(systemctl show cedar-command360-api.service -p WorkingDirectory --value)" = "$ROOT/runtime/current/backend" ]]; then
   backend_managed=1
+fi
+if [[ "$CMD" != prepare && "$backend_managed" != 1 ]]; then
+  echo "Canonical backend path required for coordinated rehearsal/activation"; exit 1
 fi
 if ((backend_managed)) && [[ "$CMD" != prepare ]]; then
   runuser -u lightworld -- env ICOMMAND_NEXT_RELEASE="$release" /bin/bash -c '
@@ -119,8 +220,11 @@ from django.db import connection
 expected=Path("/home/lightworld/webapps/cedar-command360/backend/private-evidence").resolve()
 if settings.IC_EVIDENCE_ROOT != expected:
     raise SystemExit("Evidence vault path changed unexpectedly")
-if settings.IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS:
-    raise SystemExit("Real-client evidence upload gate unexpectedly enabled")
+if any((settings.IC_EVIDENCE_ALLOW_REAL_CLIENT_UPLOADS,
+        settings.IC_CLIENT_SERVICE_RELEASE_ENABLED,settings.IC_POST_PROOF_ENABLED,
+        settings.IC_LOCAL_LOCATION_PREVIEW_ENABLED,settings.IC_TENANT_PROVISIONING_LIMITS_ENABLED,
+        settings.IC_RECEIVABLE_POSTING_ENABLED,settings.IC_CONTRACT_BILLING_SCHEDULER_ENABLED)):
+    raise SystemExit("Reviewed private-evidence/client/post/location safety gate unexpectedly enabled")
 with connection.cursor() as cursor:
     cursor.execute("SELECT 1")
     if cursor.fetchone() != (1,):
@@ -161,6 +265,7 @@ fi
 # package was checksum/tag/source/frontend verified, but must NOT become
 # active or be labelled fully GitHub-verified before Django schema checks.
 if [[ "$CMD" = prepare ]]; then
+  verify_stage_target "$release"
   printf '%s\n' "$TAG" > "$release/.migration-stage-only"
   chmod 0644 "$release/.migration-stage-only"
   echo "MIGRATION_PACKAGE_PREPARED tag=$TAG sha=$sha path=$release"
@@ -177,81 +282,10 @@ if [[ "$CMD" = rehearse ]]; then
  echo "REHEARSAL_COMPLETE no live switch, preserved original and new runtime"
  exit 0
 fi
-# Use one stable application path; keep all runtimes nested under it.
-mkdir -p /etc/systemd/system/cedar-command360-web.service.d
-dropin=/etc/systemd/system/cedar-command360-web.service.d/20-github-runtime.conf
-old_link=''
-if [[ -L "$RUNTIME/current" ]]; then old_link="$(readlink "$RUNTIME/current")"; fi
-old_dropin="$(mktemp /tmp/icommand360-old-unit.XXXXXX)"
-if [[ -f "$dropin" ]]; then cp -a "$dropin" "$old_dropin"; else : > "$old_dropin"; fi
-new_link="$RUNTIME/.switch.$$"
-ln -s "releases/$sha" "$new_link"
-mv -Tf "$new_link" "$RUNTIME/current"
-cat > "$dropin" <<'UNIT'
-[Service]
-WorkingDirectory=/home/lightworld/webapps/cedar-command360/runtime/current/frontend
-ExecStart=
-ExecStart=/usr/bin/node /home/lightworld/webapps/cedar-command360/runtime/current/frontend/server.js
-Environment=HOSTNAME=127.0.0.1
-Environment=PORT=3158
-Environment=NODE_ENV=production
-UNIT
-systemctl daemon-reload
-live_ok=0
-if systemctl restart cedar-command360-web.service; then
- for n in $(seq 1 12); do
-   if [[ "$(curl -sS --max-time 4 -o /dev/null -w '%{http_code}' https://icommand360.lightworldtech.com/ 2>/dev/null || true)" = 200 ]]; then
-     live_ok=1
-     break
-   fi
-   sleep 2
- done
-fi
-# The API's active working directory is the same stable symlink. Restart it
-# as part of a coordinated activation to ensure the new exact-SHA backend is
-# loaded, not merely made available to future restarts.
-if ((backend_managed)) && [[ "$live_ok" = 1 ]]; then
- if ! systemctl restart cedar-command360-api.service; then
-   live_ok=0
- else
-   api_ok=0
-   for n in $(seq 1 12); do
-     if [[ "$(curl -sS --max-time 4 -o /dev/null -w '%{http_code}' http://127.0.0.1:8184/api/v1/health/ 2>/dev/null || true)" = 200 ]]; then
-       api_ok=1; break
-     fi
-     sleep 2
-   done
-   if [[ "$api_ok" != 1 ]] ||
-     [[ "$(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' 'https://icommand360.lightworldtech.com/api/v1/me/')" != 403 ]]; then
-     live_ok=0
-   fi
- fi
-fi
-if [[ "$live_ok" != 1 ]] || ! systemctl is-active --quiet cedar-command360-web.service; then
- echo "Live activation failed. Restoring former web/API source paths." >&2
- if [[ -n "$old_link" ]]; then
-   ln -s "$old_link" "$RUNTIME/.restore.$$"
-   mv -Tf "$RUNTIME/.restore.$$" "$RUNTIME/current"
- else
-   rm -f "$RUNTIME/current"
- fi
- if [[ -s "$old_dropin" ]]; then cp -a "$old_dropin" "$dropin"; else rm -f "$dropin"; fi
- systemctl daemon-reload
- systemctl restart cedar-command360-web.service || true
- if ((backend_managed)); then
-   systemctl restart cedar-command360-api.service || true
- fi
- rm -f "$old_dropin"
- exit 1
-fi
-rm -f "$old_dropin"
-if [[ -n "$old_link" && "$old_link" != "releases/$sha" ]]; then
-  ln -s "$old_link" "$RUNTIME/.rollback.$$"
-  mv -Tf "$RUNTIME/.rollback.$$" "$RUNTIME/rollback"
-fi
+# Current deployments must already use coordinated stable paths. Refuse a
+# legacy first-time service rewire; that needs its own reviewed procedure.
+[[ "$backend_managed" = 1 ]] || { echo "Canonical backend path required"; exit 1; }
+python3 "$SCRIPT_DIR/activate-runtime.py" "$sha"
 echo "ACTIVE_GITHUB_RELEASE=$TAG sha=$sha"
-if ((backend_managed)); then
- echo "ACTIVE_GITHUB_DJANGO_AND_FRONTEND_SHA=$sha"
-fi
+echo "ACTIVE_GITHUB_DJANGO_AND_FRONTEND_SHA=$sha"
 echo "AFTER_DISK=$(df -P / | tail -1)"
-echo "API_HEALTH=$(curl -sS --max-time 7 -o /dev/null -w '%{http_code}' http://127.0.0.1:8184/api/v1/health/)"

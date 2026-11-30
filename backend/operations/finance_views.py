@@ -271,7 +271,7 @@ def expense_decision(request,pk):
     if len(note)>1200:raise ValidationError({"decision_note":"Decision note is too long."})
     payment_ref=str(request.data.get("external_payment_reference") or "").strip()
     with transaction.atomic():
-        expense=models.ExpenseRequest.objects.select_for_update().select_related(
+        expense=models.ExpenseRequest.objects.select_for_update(of=("self",)).select_related(
             "branch","budget","requested_by","decided_by","settled_by").filter(pk=pk).first()
         if not expense:raise ValidationError({"expense":"Expense not found."})
         finance=corporate_orgs(request.user,FINANCE_ROLES)

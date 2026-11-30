@@ -1,10 +1,11 @@
 """Real Chromium browser acceptance: login, scoped guard request, independent review.
 
-Runs ONLY against localhost on a GitHub runner and a fresh SQLite fixture.
+Runs ONLY against localhost on a GitHub runner and a disposable synthetic database.
 No production credentials, database, domain, network side effects or customer data.
 """
 import json
 import os
+import re
 from pathlib import Path
 import sys
 
@@ -38,7 +39,7 @@ def login(browser, username, mobile=False):
     page.get_by_label("Username", exact=True).fill(username)
     page.get_by_label("Password", exact=True).fill(fixture["password"])
     page.get_by_role("button", name="Secure sign in").click()
-    expect(page.get_by_role("navigation", name="Primary navigation")).to_be_attached()
+    expect(page.locator('nav[aria-label="Primary navigation"]')).to_be_attached()
     return context, page
 
 
@@ -65,10 +66,12 @@ def run():
                 expect(guard.get_by_role("heading", name="My shifts", exact=True)).to_be_visible()
                 own = guard.get_by_role("region", name="Attendance corrections")
                 expect(own.get_by_role("heading", name="My attendance correction requests")).to_be_visible()
-                expect(own.get_by_text(fixture["main_site"])).to_be_visible()
-                own.get_by_role("button", name="Request correction").first.click()
+                main_duty = own.locator(".attendance-corrections-duty").filter(has_text=fixture["main_site"])
+                expect(main_duty).to_have_count(1)
+                expect(main_duty).to_be_visible()
+                main_duty.get_by_role("button", name="Request correction").click()
                 own.get_by_label("Claimed status").select_option("late")
-                own.get_by_label("Claimed check-in (local time)").fill(fixture["check_in_local"])
+                own.get_by_label("Claimed check-in (Ghana time)").fill(fixture["check_in_local"])
                 own.get_by_label("Reason", exact=True).fill(
                     "The shift terminal was offline and the check-in needs independent supervisor review."
                 )
@@ -117,7 +120,7 @@ def run():
 
                 # Officer must see the supervisor's decision after refreshing,
                 # without a private sibling branch record leaking into view.
-                own.get_by_role("button", name="Refresh").click()
+                own.get_by_role("button", name="Refresh", exact=True).click()
                 expect(own.get_by_text("approved", exact=True)).to_be_visible()
                 expect(own.get_by_text(fixture["private_site"])).to_have_count(0)
                 print("BROWSER_OFFICER_APPROVAL_VISIBILITY_PASSED")
@@ -222,7 +225,7 @@ def run():
 
                 # A second fictional security post exercises the rejection,
                 # immutable original, and corrected resubmission workflow.
-                guard_handover.get_by_role("button", name="Refresh").click()
+                guard_handover.get_by_role("button", name="Refresh", exact=True).click()
                 guard_handover.get_by_label("Outgoing duty").select_option(
                     str(fixture["retry_outgoing_id"]))
                 guard_handover.get_by_label("Incoming officer").select_option(
@@ -242,7 +245,7 @@ def run():
                     first_retry_submission.value.text())
                 expect(guard_handover.locator(".handover-case").filter(
                     has_text=fixture["retry_site"]).first).to_be_visible()
-                receiver_handover.get_by_role("button", name="Refresh").click()
+                receiver_handover.get_by_role("button", name="Refresh", exact=True).click()
                 receiver_handover.get_by_role(
                     "button", name="Dispute handover").click()
                 receiver_handover.get_by_label(
@@ -256,7 +259,7 @@ def run():
                     ".handover-state-rejected")).to_be_visible()
                 print("BROWSER_HANDOVER_INCOMING_DISPUTE_PASSED")
 
-                guard_handover.get_by_role("button", name="Refresh").click()
+                guard_handover.get_by_role("button", name="Refresh", exact=True).click()
                 guard_handover.get_by_label("Outgoing duty").select_option(
                     str(fixture["retry_outgoing_id"]))
                 guard_handover.get_by_label("Incoming officer").select_option(
@@ -282,7 +285,7 @@ def run():
                     ".handover-state-rejected")).to_be_visible()
                 print("BROWSER_HANDOVER_CORRECTED_RETRY_PROVENANCE_PASSED")
 
-                receiver_handover.get_by_role("button", name="Refresh").click()
+                receiver_handover.get_by_role("button", name="Refresh", exact=True).click()
                 receiver_handover.get_by_role(
                     "button", name="Acknowledge receipt").click()
                 receiver_handover.get_by_label(
@@ -292,7 +295,16 @@ def run():
                     "button", name="Record decision").click()
                 receiver.get_by_role("alertdialog").get_by_role(
                     "button", name="Record decision").click()
-                supervisor_handover.get_by_role("button", name="Refresh").click()
+                expect(receiver_handover.get_by_role("status").filter(
+                    has_text="Decision recorded"
+                )).to_be_visible()
+                # Wait for the refreshed corrected case, not a timed sleep or
+                # stale notification, before a different session reads it.
+                corrected_case = receiver_handover.locator(".handover-case").filter(
+                    has=receiver.locator(".handover-case-top").get_by_text(
+                        re.compile(rf"HANDOVER #{corrected_row['id']}$")))
+                expect(corrected_case.locator(".handover-state-pending_supervisor")).to_be_visible()
+                supervisor_handover.get_by_role("button", name="Refresh", exact=True).click()
                 supervisor_handover.get_by_role(
                     "button", name="Supervisor approve").click()
                 supervisor_handover.get_by_label(
@@ -304,7 +316,7 @@ def run():
                     "button", name="Record decision").click()
                 expect(supervisor_handover.locator(
                     ".handover-state-approved")).to_have_count(2)
-                guard_handover.get_by_role("button", name="Refresh").click()
+                guard_handover.get_by_role("button", name="Refresh", exact=True).click()
                 assert guard_handover.get_by_label(
                     "Outgoing duty").locator(
                         f'option[value="{fixture["retry_outgoing_id"]}"]').count() == 0
@@ -315,6 +327,21 @@ def run():
                 mobile_ctx, mobile = login(browser, fixture["supervisor"], mobile=True)
                 contexts.append(mobile_ctx)
                 pages.append(("mobile", mobile))
+                # Closed drawer remains in DOM but is unavailable to keyboard/accessibility navigation.
+                nav = mobile.locator('nav[aria-label="Primary navigation"]')
+                expect(nav).not_to_be_visible()
+                menu = mobile.locator('button[aria-label="Open menu"]')
+                menu.click()
+                expect(menu).to_have_attribute("aria-expanded", "true")
+                close = mobile.get_by_role("button", name="Close menu")
+                expect(close).to_be_focused()
+                mobile.keyboard.press("Shift+Tab")
+                expect(nav.get_by_role("button").last).to_be_focused()
+                mobile.keyboard.press("Tab")
+                expect(close).to_be_focused()
+                mobile.keyboard.press("Escape")
+                expect(nav).not_to_be_visible()
+                expect(menu).to_be_focused()
                 select_menu(mobile, "Attendance corrections", mobile=True)
                 mobile_queue = mobile.get_by_role("region", name="Attendance corrections")
                 expect(mobile_queue.get_by_role("heading", name="Supervisor attendance reviews")).to_be_visible()

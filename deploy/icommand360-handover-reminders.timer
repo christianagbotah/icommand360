@@ -1,0 +1,11 @@
+[Unit]
+Description=Check iCommand360 overdue handovers for internal reminders
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Unit=icommand360-handover-reminders.service
+
+[Install]
+WantedBy=timers.target

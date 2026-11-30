@@ -4,13 +4,14 @@ Policies are snapshotted on case intake; the scanner is idempotent.
 No email, SMS, web push, or external dispatch is performed.
 """
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
 from .models import (
     AccessGrant, AuditEvent, ControlRoomCase, ControlRoomAlert,
-    ControlRoomInboxMessage, ControlRoomSlaPolicy,
+    ControlRoomInboxMessage, ControlRoomSlaPolicy, ContractResponseTarget,
 )
 
 DEFAULT_TARGETS = {
@@ -34,11 +35,24 @@ def effective_targets(org_id, branch_id, severity):
 def set_deadlines(case):
     if case.ack_due_at and case.response_due_at:
         return
-    ack, response = effective_targets(
-        case.incident.organisation_id, case.incident.branch_id, case.incident.severity
-    )
-    case.ack_due_at = case.opened_at + timedelta(minutes=ack)
-    case.response_due_at = case.opened_at + timedelta(minutes=response)
+    incident=case.incident
+    day=timezone.localtime(case.opened_at,ZoneInfo("Africa/Accra")).date()
+    candidates=ContractResponseTarget.objects.filter(contract__organisation_id=incident.organisation_id,
+        contract__branch_id=incident.branch_id,contract__client_id=incident.site.client_id,
+        contract__status="active",contract__starts_on__lte=day,contract__ends_on__gte=day,
+        severity=incident.severity,effective_from__lte=day,effective_until__gte=day,created_at__lte=case.opened_at)
+    selected=list(candidates.order_by("pk")[:2])
+    policy=selected[0] if len(selected)==1 else None
+    ack,response=(policy.acknowledge_minutes,policy.response_minutes) if policy else effective_targets(
+        incident.organisation_id,incident.branch_id,incident.severity)
+    # Never overwrite a previously recorded deadline (including partially populated legacy rows).
+    case.ack_due_at=case.ack_due_at or case.opened_at+timedelta(minutes=ack)
+    case.response_due_at=case.response_due_at or case.opened_at+timedelta(minutes=response)
+    if policy:
+        AuditEvent.objects.create(organisation_id=incident.organisation_id,actor=case.opened_by,
+            resource="ControlRoomCase",resource_id=str(case.pk),action="contract_response_target_snapshot",
+            changes={"branch_id":incident.branch_id,"contract_id":policy.contract_id,"policy_id":policy.pk,
+                     "ack_due_at":case.ack_due_at.isoformat(),"response_due_at":case.response_due_at.isoformat(),"internal_only":True})
     case.save(update_fields=["ack_due_at", "response_due_at", "updated_at"])
 
 

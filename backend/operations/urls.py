@@ -1,13 +1,27 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from . import attendance_views
+from . import staffing_views
+from . import attendance_review_inbox
+from . import offline_receipt_views
 from . import attendance_correction_views
-from . import shift_handover_views
+from . import shift_handover_views, handover_reminder_views, handover_escalation_views, equipment_custody_views, equipment_recovery_views
 from . import attendance_coverage_views
 from . import attendance_report_views
 from . import patrol_views
+from . import post_proof_views
+from . import client_release_views
+from . import location_policy_views
 from . import patrol_exception_views
 from . import control_room_views
+from . import control_room_reporting_views
+from . import contract_response_views
+from . import receivable_reminder_views, contract_invoice_draft_views
+from . import customer_credit_views, receivable_action_views
+from . import workforce_review_views
+from . import payroll_adjustment_views
+from . import payroll_release_views
+from . import tenant_plan_views
 from . import control_room_alert_views
 from . import control_room_responder_views
 from . import control_room_backup_views
@@ -36,6 +50,8 @@ for prefix, viewset in [
     router.register(prefix, viewset, basename=prefix)
 
 urlpatterns = [
+    path("tenant-plans/", tenant_plan_views.plans),
+    path("tenant-plans/<int:proposal_id>/decision/", tenant_plan_views.decide),
     path("system/resilience/", resilience_views.resilience),
     path("control-room/cases/<int:case_id>/evidence/", control_room_evidence_views.case_evidence),
     path("control-room/evidence/<int:evidence_id>/review/", control_room_evidence_views.review_evidence),
@@ -55,6 +71,26 @@ urlpatterns = [
     path("control-room/alerts/<int:alert_id>/acknowledge/", control_room_alert_views.acknowledge_alert),
     path("control-room/my-messages/", control_room_alert_views.my_messages),
     path("control-room/my-messages/<int:message_id>/read/", control_room_alert_views.mark_read),
+    path("payroll/release-reviews/", payroll_release_views.reviews),
+    path("payroll/release-reviews/<int:review_id>/decision/", payroll_release_views.decide),
+    path("payroll/release-reviews/<int:review_id>/summary/", payroll_release_views.readiness_summary),
+    path("payroll/adjustment-proposals/", payroll_adjustment_views.adjustment_proposals),
+    path("payroll/adjustment-proposals/<int:proposal_id>/decision/", payroll_adjustment_views.decide),
+    path("workforce/credentials/", workforce_review_views.credentials),
+    path("workforce/credentials/<int:credential_id>/review/", workforce_review_views.credential_review),
+    path("workforce/leave-reviews/", workforce_review_views.leave_reviews),
+    path("workforce/leave-reviews/<int:leave_id>/review/", workforce_review_views.leave_decision),
+    path("receivables/postings/", receivable_action_views.actions),
+    path("receivables/postings/<int:pk>/decision/", receivable_action_views.decide),
+    path("receivables/credit-proposals/", customer_credit_views.credit_proposals),
+    path("receivables/credit-proposals/<int:proposal_id>/decision/", customer_credit_views.decide),
+    path("receivables/contract-invoice-drafts/", contract_invoice_draft_views.draft_reviews),
+    path("receivables/contract-invoice-drafts/<int:proposal_id>/decision/", contract_invoice_draft_views.decide),
+    path("receivables/reminders/", receivable_reminder_views.reminders),
+    path("receivables/reminders/<int:invoice_id>/review/", receivable_reminder_views.review),
+    path("control-room/contract-targets/", contract_response_views.targets),
+    path("control-room/operator-log/", control_room_reporting_views.operator_log),
+    path("control-room/response-report/", control_room_reporting_views.response_report),
     path("control-room/cases/", control_room_views.cases),
     path("control-room/candidates/", control_room_views.incident_candidates),
     path("control-room/responders/", control_room_views.available_responders),
@@ -62,6 +98,16 @@ urlpatterns = [
     path("patrol/exceptions/", patrol_exception_views.exceptions),
     path("patrol/exceptions/<int:exception_id>/review/", patrol_exception_views.review_exception),
     path("patrol/exceptions/<int:exception_id>/escalate/", patrol_exception_views.escalate_exception),
+    path("location-policies/", location_policy_views.policies),
+    path("location-policies/<int:policy_id>/decision/", location_policy_views.decide),
+    path("location-policies/duty/<int:assignment_id>/", location_policy_views.duty_policy),
+    path("client-service/releases/", client_release_views.releases),
+    path("client-service/releases/<int:release_id>/decision/", client_release_views.decide),
+    path("client-service/portal/", client_release_views.client_portal),
+    path("patrol/post-verifiers/", post_proof_views.devices),
+    path("patrol/post-verifiers/<int:device_id>/decision/", post_proof_views.device_decision),
+    path("patrol/post-proofs/", post_proof_views.proofs),
+    path("patrol/post-proofs/<uuid:challenge_id>/confirm/", post_proof_views.confirm_proof),
     path("patrol/routes/", patrol_views.routes),
     path("patrol/routes/<int:route_id>/checkpoints/", patrol_views.create_checkpoint),
     path("patrol/routes/<int:route_id>/checkpoints/<int:checkpoint_id>/rotate/", patrol_views.rotate_checkpoint),
@@ -71,15 +117,36 @@ urlpatterns = [
     path("patrol/rounds/<int:round_id>/checkpoints/<int:checkpoint_id>/verify/", patrol_views.verify_checkpoint),
     path("patrol/rounds/<int:round_id>/finish/", patrol_views.finish_round),
     path("my-shifts/<int:assignment_id>/<str:action>/", attendance_views.self_service_attendance),
+    path("offline-duty/recovery-account/", offline_receipt_views.recovery_account),
+    path("offline-duty/prepare/", offline_receipt_views.prepare),
+    path("offline-duty/sync/", offline_receipt_views.synchronize),
+    path("offline-duty/review/", offline_receipt_views.review_queue),
+    path("offline-duty/review/<int:receipt_id>/", offline_receipt_views.review),
+    path("attendance/review-inbox/", attendance_review_inbox.inbox),
+    path("staffing/planner/", staffing_views.planner),
+    path("staffing/shifts/<int:shift_id>/target/", staffing_views.set_target),
     path("attendance/coverage/", attendance_coverage_views.attendance_coverage),
     path("attendance/report/", attendance_report_views.attendance_report),
+    path("shift-handovers/my-reminders/", handover_reminder_views.my_handover_reminders),
+    path("shift-handovers/my-reminders/<int:message_id>/read/", handover_reminder_views.read_handover_reminder),
+    path("shift-handovers/<int:handover_id>/escalations/", handover_escalation_views.handover_escalations),
+    path("control-room/handover-escalations/", handover_escalation_views.review_queue),
+    path("control-room/handover-escalations/<int:escalation_id>/review/", handover_escalation_views.review_escalation),
+    path("equipment/register/", equipment_custody_views.register),
+    path("equipment/<int:item_id>/history/", equipment_recovery_views.history),
+    path("equipment/<int:item_id>/recoveries/", equipment_recovery_views.recoveries),
+    path("equipment/recoveries/<int:recovery_id>/review/", equipment_recovery_views.review),
+    path("shift-handovers/<int:handover_id>/equipment/", equipment_custody_views.reconciliations),
+    path("equipment/reconciliations/<int:record_id>/action/", equipment_custody_views.reconcile_action),
     path("shift-handovers/candidates/", shift_handover_views.handover_candidates),
+    path("shift-handovers/followup-policy/", shift_handover_views.handover_followup_policy),
     path("shift-handovers/export/", shift_handover_views.handover_export),
     path("shift-handovers/", shift_handover_views.handovers),
     path("shift-handovers/<int:handover_id>/action/", shift_handover_views.handover_action),
     path("shift-handovers/<int:handover_id>/events/", shift_handover_views.handover_events),
     path("attendance/corrections/", attendance_correction_views.corrections),
     path("attendance/corrections/<int:correction_id>/decision/", attendance_correction_views.decide_correction),
+    path("attendance/corrections/<int:correction_id>/evidence/", attendance_correction_views.correction_evidence),
     path("supplier-credits/", credit_views.credit_notes),
     path("supplier-credits/<int:pk>/decision/", credit_views.credit_decision),
     path("supplier-payables-aging/", credit_views.payable_aging),

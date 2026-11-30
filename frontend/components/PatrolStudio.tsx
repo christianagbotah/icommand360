@@ -1,8 +1,11 @@
 "use client";
+import {ghanaInputToUtc} from "../lib/ghanaFormat";
 import {useConfirmAction} from "./ConfirmationProvider";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import PatrolExceptions from "./PatrolExceptions";
+import OfflineDutyQueue from "./OfflineDutyQueue";
+import PostProofStudio from "./PostProofStudio";
 import { AlertCircle, ArrowRight, Check, CheckCircle2, ClipboardCheck, Clock3,
   Copy, Flag, MapPin, Plus, RefreshCw, Route as RouteIcon, ShieldCheck } from "lucide-react";
 
@@ -36,7 +39,7 @@ async function request<T>(path:string,init:RequestInit={}):Promise<T>{
 }
 function moment(value:string|null|undefined){
   if(!value)return "—";
-  return new Date(value).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"});
+  return new Date(value).toLocaleString("en-GH",{timeZone:"Africa/Accra",dateStyle:"medium",timeStyle:"short"});
 }
 function label(status:string){
   return status==="in_progress"?"In progress":status==="completed"?"Completed":"Scheduled";
@@ -151,12 +154,12 @@ export default function PatrolStudio({orgId,branchId,canManage}:{
   }
   async function assign(event:React.FormEvent){
     event.preventDefault();
-    const start=new Date(starts),end=new Date(ends);
-    if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime()))return;
+    const start=ghanaInputToUtc(starts),end=ghanaInputToUtc(ends);
+    if(!start||!end)return;
     await perform(async()=>{
       await post(base+"/rounds/",{
         route:Number(assignRoute),officer:Number(officerId),
-        scheduled_start:start.toISOString(),scheduled_end:end.toISOString()
+        scheduled_start:start,scheduled_end:end
       });
       setStarts("");setEnds("");setOfficerId("");
     },"Patrol assigned. The officer can find it under My patrols.");
@@ -192,7 +195,7 @@ export default function PatrolStudio({orgId,branchId,canManage}:{
     </div>
     <div className="patrol-disclaimer"><ShieldCheck size={17}/>
       A checkpoint code confirms knowledge of a posted label, not GPS location or physical presence.
-      No automatic CCTV, QR camera scan, biometrics or offline verification is included in this phase.
+      Optional paired-device signatures are separate confirmations, not physical proof. No automatic CCTV, QR camera scan or biometrics.
     </div>
     <div className="patrol-tabs">
       <button className={view==="my"?"selected":""} onClick={()=>setView("my")}>My patrols <span>{ownRounds.length}</span></button>
@@ -201,6 +204,8 @@ export default function PatrolStudio({orgId,branchId,canManage}:{
       {canManage&&<button className={view==="exceptions"?"selected":""} onClick={()=>setView("exceptions")}>Supervisor alerts</button>}
       <button className="patrol-refresh" onClick={()=>void load()} aria-label="Refresh patrols" disabled={loading}><RefreshCw size={16}/></button>
     </div>
+    {(view==="my"||view==="routes")&&<PostProofStudio key={orgId+":"+String(branchId)+":"+view} orgId={orgId} branchId={branchId} manager={view==="routes"&&canManage}/>}
+    {view==="my"&&<OfflineDutyQueue key={orgId+":"+String(branchId)} kind="patrol" operatingScope={orgId+":"+String(branchId)} targets={ownRounds.map(r=>({id:r.id,label:r.site_name+" · "+r.route_name+" · "+moment(r.scheduled_start)}))}/>}
     {error&&<div className="patrol-error"><AlertCircle size={16}/>{error}</div>}
     {notice&&<div className="patrol-notice"><Check size={16}/>{notice}</div>}
     {loading?<div className="patrol-empty"><RefreshCw size={22}/>Refreshing patrol records…</div>:
@@ -255,8 +260,8 @@ export default function PatrolStudio({orgId,branchId,canManage}:{
             <option value="">Select deployed officer</option>{routeOfficers.map(o=><option key={o.id} value={o.id}>{o.full_name}</option>)}
           </select></label>
           <p className="patrol-subdued">Officers need an active deployment at this route’s security site.</p>
-          <label>Start date and time<input type="datetime-local" required value={starts} onChange={e=>setStarts(e.target.value)}/></label>
-          <label>End date and time<input type="datetime-local" required value={ends} onChange={e=>setEnds(e.target.value)}/></label>
+          <label>Start date and time (Ghana)<input type="datetime-local" required value={starts} onChange={e=>setStarts(e.target.value)}/></label>
+          <label>End date and time (Ghana)<input type="datetime-local" required value={ends} onChange={e=>setEnds(e.target.value)}/></label>
           <button type="submit" disabled={busy||!officerId} className="patrol-primary">Schedule patrol <ArrowRight size={16}/></button>
         </form>
         <div className="patrol-route-list">

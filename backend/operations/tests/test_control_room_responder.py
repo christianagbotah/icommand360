@@ -357,3 +357,19 @@ class ResponderAssignmentTests(TestCase):
         self.assertEqual(scan_hq_escalations()["head_office_escalations"],1)
         self.assertFalse(ControlRoomInboxMessage.objects.filter(
             recipient=other_manager,event_key="hq-reassignment:1").exists())
+
+    def test_capacity_conflict_prevents_second_pending_assignment(self):
+        pk=self.initialize()
+        self.assertEqual(self.manager_action(pk,"assign",self.first_emp).status_code,200)
+        other=Incident.objects.create(organisation=self.org,branch=self.branch,site=self.site,
+            reference="ASSIGN-002",title="Synthetic second case",description="Training only.",
+            severity="medium",status="open",occurred_at=timezone.now())
+        case=ControlRoomCase.objects.create(incident=other,opened_by=self.manager,state="acknowledged",acknowledged_at=timezone.now())
+        denied=self.manager_action(case.pk,"assign",self.first_emp)
+        self.assertEqual(denied.status_code,409,denied.data)
+        self.assertEqual(self.manager_action(case.pk,"assign",self.second_emp).status_code,200)
+        result=self.answer(pk,1,"accept")
+        self.assertEqual(result.status_code,200,result.data)
+        self.assertEqual(result.data["receipt"]["generation"],1)
+        self.assertFalse(result.data["receipt"]["physical_arrival_verified"])
+        self.assertEqual(ControlRoomEvent.objects.get(pk=result.data["receipt"]["event_id"]).action,"responder_accept")

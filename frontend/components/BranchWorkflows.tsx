@@ -37,7 +37,7 @@ async function request<T>(path:string,init?:RequestInit):Promise<T>{
   }
   return body as T;
 }
-const niceDate=(iso:string)=>new Date(iso).toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"});
+const niceDate=(iso:string)=>new Date(iso).toLocaleDateString("en-GH",{timeZone:"Africa/Accra",day:"numeric",month:"short",year:"numeric"});
 export default function BranchWorkflows({organisationId,branchId,canRequest,canApprove,canInvite,currentUsername}:Props){
   const confirmAction=useConfirmAction();
   const [tab,setTab]=useState<"transfers"|"invitations">("transfers");

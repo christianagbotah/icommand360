@@ -8,7 +8,7 @@ from datetime import timedelta
 
 from django.contrib.auth.hashers import check_password, make_password
 from django.db import transaction
-from django.db.models import Q, Max
+from django.db.models import Q, Max, F, Exists, OuterRef
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
@@ -197,11 +197,13 @@ def create_checkpoint(request, route_id):
         checkpoint.save()
         _audit(request.user, route, "patrol_checkpoint_created", checkpoint.pk,
                {"route_id": route.pk, "sequence": sequence})
-    return Response({
+    response=Response({
         "id": checkpoint.pk, "sequence": sequence, "name": name,
         "checkpoint_code_once": code,
         "notice": "Print or securely place this checkpoint code at its intended post. It will not be shown again.",
     }, status=201)
+    response["Cache-Control"]="private, no-store"
+    return response
 
 
 @api_view(["POST"])
@@ -221,8 +223,10 @@ def rotate_checkpoint(request, route_id, checkpoint_id):
         checkpoint.save(update_fields=["code_hash", "updated_at"])
         _audit(request.user, route, "patrol_checkpoint_rotated", checkpoint.pk,
                {"route_id": route.pk, "sequence": checkpoint.sequence})
-    return Response({"id": checkpoint.pk, "checkpoint_code_once": code,
+    response=Response({"id": checkpoint.pk, "checkpoint_code_once": code,
                      "notice": "The old code has been invalidated; distribute this new code securely."})
+    response["Cache-Control"]="private, no-store"
+    return response
 
 
 def _valid_deployment(officer, route, date):
@@ -276,6 +280,10 @@ def rounds(request):
     if not _valid_deployment(officer, route, timezone.localtime(start).date()):
         raise ValidationError({"officer": "Officer needs an active deployment at this site for the patrol date."})
     with transaction.atomic():
+        route=PatrolRoute.objects.select_for_update().get(pk=route.pk)
+        require_manager(request.user,route)
+        if not route.active or route.site.status!="active" or route.branch.status!="active" or not _valid_deployment(officer,route,timezone.localtime(start).date()):
+            raise ValidationError({"route":"Route or deployment changed; refresh before scheduling."})
         if PatrolRound.objects.filter(route=route, officer=officer, scheduled_start=start).exists():
             raise ValidationError({"scheduled_start": "Duplicate patrol schedule for this officer and route."})
         item = PatrolRound(route=route, officer=officer, scheduled_start=start,
@@ -291,32 +299,35 @@ def rounds(request):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def my_rounds(request):
-    authorized = AccessGrant.objects.filter(
-        user=request.user, role__in=["guard", "supervisor"], branch__isnull=False,
-        region__isnull=True, client__isnull=True, site__isnull=True,
-    ).values("branch_id")
-    qs = PatrolRound.objects.filter(
-        officer__user=request.user, route__branch_id__in=authorized
-    ).select_related(
-        "route", "route__site", "officer"
-    ).prefetch_related("route__checkpoints", "visits").order_by("-scheduled_start")[:80]
-    return Response({"results": [_round_data(r) for r in qs]})
+    grants=AccessGrant.objects.filter(user=request.user, organisation_id=OuterRef("route__organisation_id"),
+        branch_id=OuterRef("route__branch_id"), region__isnull=True,client__isnull=True,site__isnull=True,
+        role=OuterRef("officer__role"))
+    qs=PatrolRound.objects.filter(officer__user=request.user,officer__user__is_active=True,
+        officer__status="active",officer__role__in=("guard","supervisor"),route__active=True,
+        route__branch__status="active",route__site__status="active",
+        route__branch__organisation_id=F("route__organisation_id"),
+        route__site__organisation_id=F("route__organisation_id"),
+        route__site__branch_id=F("route__branch_id"),
+        officer__organisation_id=F("route__organisation_id"),officer__branch_id=F("route__branch_id")
+    ).annotate(live_grant=Exists(grants)).filter(live_grant=True).select_related(
+        "route","route__site","officer").prefetch_related("route__checkpoints","visits").order_by("-scheduled_start","-pk")
+    response=Response({"results":[_round_data(r) for r in qs[:80]]})
+    response["Cache-Control"]="private, no-store"
+    return response
 
 
-def _officer_access(user, item):
-    officer = item.officer
-    route = item.route
-    if officer.user_id != user.pk:
+def _officer_access(user,item):
+    officer,route=item.officer,item.route
+    if not user.is_active or officer.user_id!=user.pk or officer.status!="active" or officer.role not in ("guard","supervisor"):
         return False
-    if officer.status != Employee.Status.ACTIVE or not route.active or not route.site.status == "active":
+    if (not route.active or route.site.status!="active" or route.branch.status!="active"
+        or route.branch.organisation_id!=route.organisation_id or route.site.organisation_id!=route.organisation_id
+        or route.site.branch_id!=route.branch_id or officer.organisation_id!=route.organisation_id
+        or officer.branch_id!=route.branch_id):
         return False
-    if officer.organisation_id != route.organisation_id or officer.branch_id != route.branch_id:
-        return False
-    return AccessGrant.objects.filter(
-        user=user, organisation=route.organisation, branch=route.branch,
-        role__in=["guard", "supervisor"], region__isnull=True,
-        client__isnull=True, site__isnull=True,
-    ).exists()
+    return AccessGrant.objects.filter(user=user,organisation_id=route.organisation_id,
+        branch_id=route.branch_id,role=officer.role,region__isnull=True,client__isnull=True,site__isnull=True).exists()
+
 
 
 @api_view(["POST"])
@@ -366,6 +377,8 @@ def verify_checkpoint(request, round_id, checkpoint_id):
         now = timezone.now()
         if now > item.scheduled_end + timedelta(hours=2):
             return Response({"detail": "Checkpoint window has ended. Contact the supervisor."}, status=409)
+        if not _valid_deployment(item.officer,item.route,timezone.localtime(now).date()):
+            raise PermissionDenied("Active site deployment is required.")
         checkpoint = get_object_or_404(PatrolCheckpoint, pk=checkpoint_id,
                                        route=item.route, active=True)
         if PatrolVisit.objects.filter(round=item, checkpoint=checkpoint).exists():
@@ -375,6 +388,16 @@ def verify_checkpoint(request, round_id, checkpoint_id):
         ).exclude(pk__in=PatrolVisit.objects.filter(round=item).values("checkpoint_id")).order_by("sequence").first()
         if not pending or pending.pk != checkpoint.pk:
             return Response({"detail": "Complete the checkpoints in their assigned order."}, status=409)
+        # Durable per-round/checkpoint limit under the round transaction lock.
+        # Cache throttling remains defense in depth; failed attempts survive worker restart.
+        failures=AuditEvent.objects.filter(organisation_id=item.route.organisation_id,actor=request.user,
+            resource="Patrol",resource_id=str(item.pk),action="patrol_checkpoint_denied",
+            occurred_at__gte=now-timedelta(minutes=15),changes__checkpoint_id=checkpoint.pk,
+            changes__reason="invalid_code")
+        if failures.count()>=5:
+            response=Response({"detail":"Checkpoint attempt limit reached. Wait 15 minutes or contact your supervisor."},status=429)
+            response["Retry-After"]="900"
+            return response
         if not check_password(code.strip().upper(), checkpoint.code_hash):
             _audit(request.user, item.route, "patrol_checkpoint_denied", item.pk,
                    {"checkpoint_id": checkpoint.pk, "reason": "invalid_code",
@@ -407,6 +430,8 @@ def finish_round(request, round_id):
             return Response({"detail": "Only an active patrol can be finished."}, status=409)
         if timezone.now() > item.scheduled_end + timedelta(hours=2):
             return Response({"detail": "Patrol completion window ended. Contact the supervisor."}, status=409)
+        if not _valid_deployment(item.officer,item.route,timezone.localdate()):
+            raise PermissionDenied("Active site deployment is required.")
         total = PatrolCheckpoint.objects.filter(route=item.route, active=True).count()
         completed = PatrolVisit.objects.filter(round=item, checkpoint__active=True).count()
         if not total or completed != total:

@@ -1,7 +1,10 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, CheckCircle2, CircleAlert, Eye, Globe2, LockKeyhole, Palette, Plus, Save, Shield, SwatchBook, Trash2 } from "lucide-react";
 import WebsiteCanvas, { type Branding, type WebsiteTemplate, siteTemplates } from "./WebsiteCanvas";
+
+import {themeTokens} from "../lib/brandTheme";
+import {useConfirmAction} from "./ConfirmationProvider";
 
 const palettes = [
   { name:"Evergreen & Navy",accent:"#0E827D",sidebar:"#15263A",highlight:"#EAC280"},
@@ -19,6 +22,8 @@ function getCookie(name:string):string {
 type Props = { orgId:number; initial:Branding|null; editable:boolean; onSaved:(next:Branding)=>void };
 type Tab = "portal" | "website";
 export default function AppearanceStudio({orgId,initial,editable,onSaved}:Props) {
+  const confirm=useConfirmAction();
+  const saveLock=useRef(false);
   const [draft,setDraft]=useState<Branding|null>(initial);
   const [tab,setTab]=useState<Tab>("portal");
   const [saving,setSaving]=useState(false);
@@ -48,7 +53,8 @@ export default function AppearanceStudio({orgId,initial,editable,onSaved}:Props)
   if(!draft)return <div className="panel appearance-loading">Loading organization branding…</div>;
   const changed = initial ? JSON.stringify({...draft,updated_at:""})!==JSON.stringify({...initial,updated_at:""}) : false;
   async function save() {
-    if(!editable||!draft)return;
+    if(!editable||!draft||saveLock.current)return;
+    saveLock.current=true;
     setError("");setSaving(true);setSuccess("");
     const keys = [
       "display_name","short_name","logo_url","portal_accent","portal_sidebar",
@@ -56,14 +62,15 @@ export default function AppearanceStudio({orgId,initial,editable,onSaved}:Props)
       "website_hero_title","website_tagline","website_services","website_email","website_phone","website_published"
     ] as const;
     for(const key of ["portal_accent","portal_sidebar","portal_highlight","website_primary","website_secondary"] as const){
-      if(!hex(draft[key])){setError("Please use a valid six-digit hex color such as #0E827D.");setSaving(false);return;}
+      if(!hex(draft[key])){setError("Please use a valid six-digit hex color such as #0E827D.");setSaving(false);saveLock.current=false;return;}
     }
     if(draft.website_services.some(service=>!service.title.trim()||service.title.length>65||service.description.length>180)){
       setError("Every website service needs a short title (max 65 characters) and a description of at most 180 characters.");
       setSaving(false);return;
     }
-    const payload=Object.fromEntries(keys.map(key=>[key,draft[key]]));
+    const payload={...Object.fromEntries(keys.map(key=>[key,draft[key]])),expected_updated_at:initial?.updated_at??null};
     try{
+      if(draft.website_published&&!initial?.website_published&&!(await confirm({title:"Publish company website",description:"The entered marketing content, contact details and logo will become public. Confirm that you are authorized to publish them.",confirmLabel:"Publish website",tone:"caution"})))return;
       const response=await fetch(`/api/v1/branding/?organisation_id=${orgId}`,{
         method:"PATCH",credentials:"same-origin",
         headers:{"Content-Type":"application/json","X-CSRFToken":getCookie("csrftoken")},
@@ -77,11 +84,9 @@ export default function AppearanceStudio({orgId,initial,editable,onSaved}:Props)
       onSaved(result as Branding);
       setSuccess("Organization branding has been saved.");
     }catch(e){setError(e instanceof Error?e.message:"Update failed");}
-    finally{setSaving(false);}
+    finally{setSaving(false);saveLock.current=false;}
   }
-  const portalPreview = {["--brand-accent" as string]:hex(draft.portal_accent)?draft.portal_accent:"#0E827D",
-    ["--brand-sidebar" as string]:hex(draft.portal_sidebar)?draft.portal_sidebar:"#15263A",
-    ["--brand-gold" as string]:hex(draft.portal_highlight)?draft.portal_highlight:"#EAC280"} as React.CSSProperties;
+  const portalPreview=themeTokens(draft) as React.CSSProperties;
 
   return <div className="studio-root">
     <div className="studio-intro"><div className="studio-intro-icon"><SwatchBook size={25}/></div><div>
@@ -94,21 +99,21 @@ export default function AppearanceStudio({orgId,initial,editable,onSaved}:Props)
     {tab==="portal"?<div className="studio-grid">
       <section className="panel studio-editor"><h3>Organization identity</h3><p className="studio-sub">Customize how your company appears in the management portal.</p>
         <div className="studio-fields two">
-          <label>Display name<input value={draft.display_name} disabled={!editable} maxLength={120} onChange={e=>set("display_name",e.target.value)} placeholder={draft.organisation_name}/></label>
-          <label>Short name<input value={draft.short_name} disabled={!editable} maxLength={40} onChange={e=>set("short_name",e.target.value)} placeholder="e.g. Your Security Co"/></label>
-          <label className="wide">Company logo — HTTPS image URL<input value={draft.logo_url} disabled={!editable} onChange={e=>set("logo_url",e.target.value)} placeholder="https://company.example/assets/logo.png"/></label>
+          <label>Display name<input value={draft.display_name} disabled={!editable||saving} maxLength={120} onChange={e=>set("display_name",e.target.value)} placeholder={draft.organisation_name}/></label>
+          <label>Short name<input value={draft.short_name} disabled={!editable||saving} maxLength={40} onChange={e=>set("short_name",e.target.value)} placeholder="e.g. Your Security Co"/></label>
+          <label className="wide">Company logo — HTTPS image URL<input value={draft.logo_url} disabled={!editable||saving} onChange={e=>set("logo_url",e.target.value)} placeholder="https://company.example/assets/logo.png"/></label>
         </div>
         <h3 className="studio-section-title">Portal color schemes</h3>
         <p className="studio-sub">Apply a palette then fine-tune each color.</p>
-        <div className="palette-grid">{palettes.map(p=><button key={p.name} disabled={!editable} type="button"
-          className="palette-preset" onClick={()=>setDraft(v=>v?{...v,portal_accent:p.accent,portal_sidebar:p.sidebar,portal_highlight:p.highlight}:v)}>
+        <div className="palette-grid">{palettes.map(p=><button key={p.name} disabled={!editable||saving} type="button"
+          aria-pressed={draft.portal_accent===p.accent&&draft.portal_sidebar===p.sidebar&&draft.portal_highlight===p.highlight} className="palette-preset" onClick={()=>setDraft(v=>v?{...v,portal_accent:p.accent,portal_sidebar:p.sidebar,portal_highlight:p.highlight}:v)}>
           <span className="palette-chips"><i style={{background:p.sidebar}}/><i style={{background:p.accent}}/><i style={{background:p.highlight}}/></span><small>{p.name}</small></button>)}</div>
         <div className="studio-fields triple">
           {([
             ["portal_accent","Accent color"],["portal_sidebar","Sidebar color"],["portal_highlight","Highlight color"]
           ] as const).map(([key,label])=><label key={key}>{label}
-            <div className="color-field"><input type="color" disabled={!editable} value={hex(draft[key])?draft[key]:"#000000"} onChange={e=>set(key,e.target.value)}/>
-              <input value={draft[key]} disabled={!editable} maxLength={7} onChange={e=>set(key,e.target.value)}/></div>
+            <div className="color-field"><input type="color" disabled={!editable||saving} value={hex(draft[key])?draft[key]:"#000000"} onChange={e=>set(key,e.target.value)}/>
+              <input value={draft[key]} disabled={!editable||saving} maxLength={7} onChange={e=>set(key,e.target.value)}/></div>
           </label>)}
         </div>
       </section>
@@ -126,35 +131,35 @@ export default function AppearanceStudio({orgId,initial,editable,onSaved}:Props)
       </section>
     </div>:<div className="studio-grid website-studio-grid">
       <section className="panel studio-editor"><h3>Choose a website template</h3><p className="studio-sub">Switch layouts without changing any of your ERP data.</p>
-        <div className="template-grid">{siteTemplates.map(t=><button key={t.id} type="button" disabled={!editable}
-          className={`template-choice ${draft.website_template===t.id?"chosen":""}`} onClick={()=>set("website_template",t.id)}>
+        <div className="template-grid">{siteTemplates.map(t=><button key={t.id} type="button" disabled={!editable||saving}
+          aria-pressed={draft.website_template===t.id} className={`template-choice ${draft.website_template===t.id?"chosen":""}`} onClick={()=>set("website_template",t.id)}>
             <span className={`template-mini mini-${t.id}`}><span/><i/><b/></span><strong>{t.title}</strong><small>{t.subtitle}</small>
             {draft.website_template===t.id&&<CheckCircle2 size={18} className="template-check"/>}</button>)}</div>
         <h3 className="studio-section-title">Website colors</h3>
         <div className="studio-fields two">{([
           ["website_primary","Primary color"],["website_secondary","Secondary color"]
         ] as const).map(([key,label])=><label key={key}>{label}<div className="color-field">
-          <input type="color" disabled={!editable} value={hex(draft[key])?draft[key]:"#000000"} onChange={e=>set(key,e.target.value)}/>
-          <input maxLength={7} disabled={!editable} value={draft[key]} onChange={e=>set(key,e.target.value)}/></div></label>)}</div>
+          <input type="color" disabled={!editable||saving} value={hex(draft[key])?draft[key]:"#000000"} onChange={e=>set(key,e.target.value)}/>
+          <input maxLength={7} disabled={!editable||saving} value={draft[key]} onChange={e=>set(key,e.target.value)}/></div></label>)}</div>
         <h3 className="studio-section-title">Public website content</h3>
         <div className="studio-fields">
-          <label>Hero headline<input disabled={!editable} value={draft.website_hero_title} maxLength={160} placeholder="Protecting what matters most." onChange={e=>set("website_hero_title",e.target.value)}/></label>
-          <label>Tagline / introduction<textarea disabled={!editable} rows={3} maxLength={240} value={draft.website_tagline} onChange={e=>set("website_tagline",e.target.value)}/></label>
+          <label>Hero headline<input disabled={!editable||saving} value={draft.website_hero_title} maxLength={160} placeholder="Protecting what matters most." onChange={e=>set("website_hero_title",e.target.value)}/></label>
+          <label>Tagline / introduction<textarea disabled={!editable||saving} rows={3} maxLength={240} value={draft.website_tagline} onChange={e=>set("website_tagline",e.target.value)}/></label>
           <div className="website-service-editor"><div className="service-editor-title"><strong>Company services</strong>
-            <button className="secondary" disabled={!editable||draft.website_services.length>=6} onClick={addService} type="button"><Plus size={14}/> Add service</button>
+            <button className="secondary" disabled={!editable||saving||draft.website_services.length>=6} onClick={addService} type="button"><Plus size={14}/> Add service</button>
           </div><p>Enter up to six services. Only services entered here will appear on the published website.</p>
             {(draft.website_services||[]).length===0&&<div className="empty-services-msg">No company services added yet.</div>}
             {(draft.website_services||[]).map((service,index)=><div className="service-edit-item" key={index}>
-              <div><strong>Service {index+1}</strong><button type="button" disabled={!editable} onClick={()=>removeService(index)} aria-label="Remove service"><Trash2 size={16}/></button></div>
-              <label>Service title<input disabled={!editable} maxLength={65} placeholder="e.g. Professional guarding" value={service.title} onChange={e=>updateService(index,"title",e.target.value)}/></label>
-              <label>Short description<textarea disabled={!editable} maxLength={180} rows={2} placeholder="Briefly describe this service..." value={service.description} onChange={e=>updateService(index,"description",e.target.value)}/></label>
+              <div><strong>Service {index+1}</strong><button type="button" disabled={!editable||saving} onClick={()=>removeService(index)} aria-label="Remove service"><Trash2 size={16}/></button></div>
+              <label>Service title<input disabled={!editable||saving} maxLength={65} placeholder="e.g. Professional guarding" value={service.title} onChange={e=>updateService(index,"title",e.target.value)}/></label>
+              <label>Short description<textarea disabled={!editable||saving} maxLength={180} rows={2} placeholder="Briefly describe this service..." value={service.description} onChange={e=>updateService(index,"description",e.target.value)}/></label>
             </div>)}
           </div>
-          <label>Public contact email<input type="email" disabled={!editable} value={draft.website_email} onChange={e=>set("website_email",e.target.value)}/></label>
-          <label>Public phone number<input disabled={!editable} maxLength={55} value={draft.website_phone} onChange={e=>set("website_phone",e.target.value)}/></label>
+          <label>Public contact email<input type="email" disabled={!editable||saving} value={draft.website_email} onChange={e=>set("website_email",e.target.value)}/></label>
+          <label>Public phone number<input disabled={!editable||saving} maxLength={55} value={draft.website_phone} onChange={e=>set("website_phone",e.target.value)}/></label>
         </div>
         <div className="publish-toggle"><div><strong>Publish company website</strong><span>Off by default. Publishing makes only these marketing fields accessible; internal ERP records remain private.</span></div>
-          <label className="switch"><input type="checkbox" disabled={!editable} checked={draft.website_published} onChange={e=>set("website_published",e.target.checked)}/><span/></label></div>
+          <label className="switch"><input type="checkbox" disabled={!editable||saving} aria-label="Publish company website" checked={draft.website_published} onChange={e=>set("website_published",e.target.checked)}/><span/></label></div>
         <div className="studio-footnote"><LockKeyhole size={15}/> Domain mapping, full CMS editing, legal pages and public SEO require later setup.</div>
       </section>
       <section className="panel studio-preview"><div className="web-preview-header"><div><h3>Website live preview</h3><p className="studio-sub">Appearance and content update instantly.</p></div>

@@ -1,4 +1,5 @@
 "use client";
+import {formatMoney} from "../lib/ghanaFormat";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowRight, Building2, Check, CheckCircle2, CircleAlert, Clock3, CreditCard, FileCheck2, LockKeyhole, Plus, RefreshCw, ShieldCheck, Wallet, X } from "lucide-react";
 
@@ -12,7 +13,7 @@ const categories:[string,string][]=[
   ["equipment","Equipment"],["training","Training"],["office","Office"],["maintenance","Maintenance"],["other","Other"]
 ];
 const categoryName=(value:string)=>categories.find(c=>c[0]===value)?.[1]||value.replaceAll("_"," ");
-const money=(value:string|number)=>"₵"+Number(value).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
+const money=formatMoney;
 function cookie(){const match=typeof document==="undefined"?null:document.cookie.match(/(?:^|; )csrftoken=([^;]*)/);return match?decodeURIComponent(match[1]):""}
 async function api<T>(url:string, options?:RequestInit):Promise<T>{
   const response=await fetch("/api/v1"+url,{credentials:"same-origin",cache:"no-store",...options,
@@ -216,7 +217,7 @@ export default function BranchFinance({organisationId,branchId,branches,canManag
             <strong className="finance-expense-amount">{money(e.amount)}</strong><p>{e.purpose}</p>
             {e.document_reference&&<div className="workflow-transfer-id">Document: {e.document_reference}</div>}
             <div className="workflow-transfer-bottom">
-              <small>{new Date(e.requested_at).toLocaleDateString("en-GH")}</small>
+              <small>{new Date(e.requested_at).toLocaleDateString("en-GH",{timeZone:"Africa/Accra"})}</small>
               <div className="finance-row-actions">
                 {e.status==="pending"&&canApprove&&<>
                   <button onClick={()=>{setReview({expense:e,decision:"approve"});setError("")}}>Approve</button>
@@ -228,7 +229,7 @@ export default function BranchFinance({organisationId,branchId,branches,canManag
                   <button onClick={()=>{setReview({expense:e,decision:"settle"});setError("")}}>Record settlement</button>}
               </div>
             </div>
-            {e.decided_at&&<div className="workflow-decision">Decision: {e.decided_by||"HQ"} · {new Date(e.decided_at).toLocaleDateString("en-GH")}
+            {e.decided_at&&<div className="workflow-decision">Decision: {e.decided_by||"HQ"} · {new Date(e.decided_at).toLocaleDateString("en-GH",{timeZone:"Africa/Accra"})}
               {e.decision_note?" — "+e.decision_note:""}</div>}
             {e.status==="settled"&&<div className="workflow-decision">Externally settled by {e.settled_by}, reference {e.external_payment_reference}</div>}
           </article>)}

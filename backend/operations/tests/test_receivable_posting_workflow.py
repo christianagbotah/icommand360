@@ -1,0 +1,128 @@
+from datetime import timedelta
+from decimal import Decimal
+import uuid
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.test import TestCase,override_settings
+from django.utils import timezone
+from rest_framework.test import APIClient
+from operations import models
+from operations.contract_billing_math import billing_month
+from operations.contract_invoice_draft_views import current_day
+
+
+@override_settings(IC_RECEIVABLE_POSTING_ENABLED=True)
+class ReceivablePostingWorkflowTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.today=current_day()
+        previous=self.today.replace(day=1)-timedelta(days=1)
+        self.month=previous.strftime("%Y-%m")
+        start,last=billing_month(self.month,self.today)
+        self.org=models.Organisation.objects.create(name="Synthetic receivables",slug="synthetic-ar")
+        self.branch=models.Branch.objects.create(organisation=self.org,name="Main",code="AR")
+        other=models.Branch.objects.create(organisation=self.org,name="Sibling",code="SIB")
+        self.client=models.Client.objects.create(organisation=self.org,branch=self.branch,name="Synthetic customer")
+        self.contract=models.Contract.objects.create(organisation=self.org,branch=self.branch,client=self.client,
+            contract_number="AR-001",title="Synthetic services",signed_on=start,starts_on=start,
+            ends_on=self.today+timedelta(days=120),status="active",monthly_value=Decimal("1000"))
+        User=get_user_model()
+        self.author=User.objects.create_user("ar-author")
+        self.poster=User.objects.create_user("ar-poster")
+        self.reverser=User.objects.create_user("ar-reverser")
+        self.sibling=User.objects.create_user("ar-sibling")
+        for user,branch in ((self.author,self.branch),(self.poster,None),(self.reverser,None),(self.sibling,other)):
+            models.AccessGrant.objects.create(user=user,organisation=self.org,branch=branch,role="finance")
+        def account(code,name,kind):
+            return models.LedgerAccount.objects.create(organisation=self.org,code=code,name=name,type=kind)
+        self.ar=account("1100","Trade receivables","asset")
+        self.revenue=account("4000","Service revenue","revenue")
+        self.tax=account("2250","Tax payable","liability")
+        self.bank=account("1010","Bank","asset")
+        self.period=models.AccountingPeriod.objects.create(organisation=self.org,month=self.today.replace(day=1),created_by=self.poster)
+        self.api=APIClient();self.api.force_authenticate(user=self.author)
+        drafts="/api/v1/receivables/contract-invoice-drafts/"
+        result=self.api.post(drafts,{"contract":self.contract.pk,"month":self.month,"tax":"150.00",
+            "due_on":(self.today+timedelta(days=30)).isoformat(),"reason":"Synthetic billing coverage checked.",
+            "coverage_confirmed":True,"submission_id":str(uuid.uuid4())},format="json")
+        self.assertEqual(result.status_code,201,result.data)
+        self.api.force_authenticate(user=self.poster)
+        decision=self.api.post(f"{drafts}{result.data['id']}/decision/",{"action":"create_draft",
+            "coverage_confirmed":True,"note":"Independent review of synthetic billing."},format="json")
+        self.assertEqual(decision.status_code,201,decision.data)
+        self.invoice=models.Invoice.objects.get()
+        self.root="/api/v1/receivables/postings/"
+        self.decision={"action":"post","evidence_confirmed":True,"note":"Independent synthetic accounting review."}
+
+    def propose(self,kind,reference,**payload):
+        self.api.force_authenticate(user=self.author)
+        body={"invoice":self.invoice.pk,"kind":kind,"reference":reference,
+            "reason":"Synthetic evidence reviewed before posting.","evidence_confirmed":True,
+            "submission_id":str(uuid.uuid4()),**payload}
+        return self.api.post(self.root,body,format="json")
+
+    def post(self,pk,user=None,**changes):
+        self.api.force_authenticate(user=user or self.poster)
+        return self.api.post(f"{self.root}{pk}/decision/",{**self.decision,**changes},format="json")
+
+    def issue(self):
+        proposal=self.propose("issue","SYNTHETIC-ISSUE",ar=self.ar.pk,revenue=self.revenue.pk,tax_account=self.tax.pk)
+        self.assertEqual(proposal.status_code,201,proposal.data)
+        self.assertIn(self.post(proposal.data["id"],self.author).status_code,(403,404))
+        posted=self.post(proposal.data["id"])
+        self.assertEqual(posted.status_code,200,posted.data)
+        self.assertTrue(self.post(proposal.data["id"]).data["replayed"])
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.status,"issued")
+        return posted.data
+
+    def test_issue_receipt_reverse_receipt_then_void_balances_to_zero(self):
+        issued=self.issue()
+        self.assertEqual(models.JournalLine.objects.filter(journal_id=issued["journal"]).count(),3)
+        excessive=self.propose("receipt","SYNTHETIC-EXCESS",cash=self.bank.pk,amount="1150.01",received_on=self.today.isoformat())
+        self.assertEqual(excessive.status_code,409)
+        receipt=self.propose("receipt","SYNTHETIC-BANK-REF",cash=self.bank.pk,amount="400.00",received_on=self.today.isoformat())
+        self.assertEqual(receipt.status_code,201,receipt.data)
+        posted=self.post(receipt.data["id"])
+        self.assertEqual(posted.status_code,200,posted.data)
+        self.invoice.refresh_from_db();self.assertEqual(self.invoice.status,"part_paid")
+        self.assertEqual(self.propose("reverse_issue","SYNTHETIC-PREMATURE-VOID",source=issued["id"]).status_code,409)
+        self.api.force_authenticate(user=self.reverser)
+        generic=self.api.post(f"/api/v1/ledger-journals/{posted.data['journal']}/reverse/",
+            {"reason":"Attempt to bypass invoice correction","entry_date":self.today.isoformat()},format="json")
+        self.assertEqual(generic.status_code,400)
+        reverse=self.propose("reverse_receipt","SYNTHETIC-RETURN",source=receipt.data["id"])
+        self.assertEqual(reverse.status_code,201,reverse.data)
+        self.assertEqual(self.post(reverse.data["id"]).status_code,409)
+        result=self.post(reverse.data["id"],self.reverser)
+        self.assertEqual(result.status_code,200,result.data)
+        payment=models.Payment.objects.get()
+        self.assertIsNotNone(payment.reversed_at)
+        self.assertEqual(payment.amount,Decimal("400.00"))
+        self.invoice.refresh_from_db();self.assertEqual(self.invoice.status,"issued")
+        summary=self.api.get(f"/api/v1/client-account/?client_id={self.client.pk}")
+        self.assertEqual(Decimal(summary.data["outstanding"]),Decimal("1150.00"))
+        void=self.propose("reverse_issue","SYNTHETIC-VOID-APPROVAL",source=issued["id"])
+        self.assertEqual(void.status_code,201,void.data)
+        final=self.post(void.data["id"],self.reverser)
+        self.assertEqual(final.status_code,200,final.data)
+        self.invoice.refresh_from_db();self.assertEqual(self.invoice.status,"void")
+        trial=self.api.get(f"/api/v1/ledger-trial-balance/?organisation={self.org.pk}")
+        self.assertEqual(trial.status_code,200,trial.data)
+        self.assertEqual(trial.data["totals"]["debit"],"0.00")
+        self.assertEqual(trial.data["totals"]["credit"],"0.00")
+        self.assertEqual(models.JournalEntry.objects.count(),4)
+        self.assertEqual(models.Payment.objects.count(),1)
+
+    def test_locked_period_disabled_flag_and_sibling_access(self):
+        proposal=self.propose("issue","SYNTHETIC-ISSUE",ar=self.ar.pk,revenue=self.revenue.pk,tax_account=self.tax.pk)
+        self.assertEqual(proposal.status_code,201,proposal.data)
+        self.api.force_authenticate(user=self.sibling)
+        self.assertEqual(self.api.get(self.root).data["total"],0)
+        self.assertEqual(self.post(proposal.data["id"],self.sibling).status_code,404)
+        models.AccountingPeriod.objects.filter(pk=self.period.pk).update(locked_at=timezone.now(),locked_by=self.poster)
+        self.assertEqual(self.post(proposal.data["id"]).status_code,409)
+        with override_settings(IC_RECEIVABLE_POSTING_ENABLED=False):
+            self.assertEqual(self.post(proposal.data["id"]).status_code,409)
+        self.assertEqual(models.JournalEntry.objects.count(),0)
+        self.invoice.refresh_from_db();self.assertEqual(self.invoice.status,"draft")

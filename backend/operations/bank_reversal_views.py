@@ -181,7 +181,7 @@ def bank_reversals(request):
                 "statement", "bank_account"
             ).filter(pk__in=sorted(set(source_entry_ids + [bank_entry_id]))).order_by("pk")
         }
-        reconciliation = models.SupplierPaymentReconciliation.objects.select_for_update().select_related(
+        reconciliation = models.SupplierPaymentReconciliation.objects.select_for_update(of=("self",)).select_related(
             "plan", "journal"
         ).get(pk=reconciliation_id)
         plan = models.SupplierPaymentPlan.objects.select_for_update().get(pk=reconciliation.plan_id)
@@ -280,7 +280,7 @@ def bank_reversal_decision(request, pk):
             ).filter(pk__in=entry_ids).order_by("pk")
         }
         plan = models.SupplierPaymentPlan.objects.select_for_update().get(pk=source["plan_id"])
-        reconciliation = models.SupplierPaymentReconciliation.objects.select_for_update().select_related(
+        reconciliation = models.SupplierPaymentReconciliation.objects.select_for_update(of=("self",)).select_related(
             "plan", "journal", "entry", "entry__bank_account"
         ).get(pk=prior["reconciliation_id"])
         record = models.SupplierBankReversal.objects.select_for_update().get(pk=pk)

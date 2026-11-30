@@ -1,4 +1,5 @@
 "use client";
+import {formatMoney} from "../lib/ghanaFormat";
 import {useCallback,useEffect,useMemo,useState} from "react";
 import {ArrowRight,BadgeCheck,CheckCircle2,CircleAlert,ClipboardCheck,Clock3,FileCheck2,LockKeyhole,RefreshCw,ShieldCheck,Wallet,X} from "lucide-react";
 
@@ -16,7 +17,7 @@ type PaymentPlan={
   allocations:Allocation[];executed:boolean;bank_reconciled:boolean;ledger_posted:boolean;bank_reversed:boolean;bank_partially_returned:boolean;bank_api_verified:boolean;settlement_basis:string|null
 };
 type Props={organisationId:number;branchId:number|null;username:string;canFinance:boolean;canHQ:boolean;onChanged:()=>void};
-const money=(v:number|string)=>"₵"+Number(v||0).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
+const money=formatMoney;
 const currentDay=()=>new Date().toISOString().slice(0,10);
 function cookie(){const m=typeof document==="undefined"?null:document.cookie.match(/(?:^|; )csrftoken=([^;]*)/);return m?decodeURIComponent(m[1]):""}
 async function api<T>(path:string,opts?:RequestInit):Promise<T>{

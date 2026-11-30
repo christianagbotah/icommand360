@@ -6,7 +6,8 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Count, F, Q, Sum
+from django.db.models.functions import TruncMonth
 from django.utils import timezone
 from rest_framework.decorators import api_view
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -14,6 +15,7 @@ from rest_framework.response import Response
 
 from . import models
 from .branch_access import corporate_orgs, managed_branch_ids, dashboard_scope
+from .ledger_integrity import MAX, balanced_total, reserved_reference
 
 HQ_ROLES = {"admin", "executive", "finance"}
 FINANCE_ROLES = {"admin", "executive", "finance"}
@@ -114,7 +116,36 @@ def period_data(period):
     }
 
 
+def journal_scope_integrity(entry, lines):
+    if (entry.branch.organisation_id!=entry.organisation_id or
+            entry.period.organisation_id!=entry.organisation_id or
+            entry.entry_date.replace(day=1)!=entry.period.month or
+            any(line.account.organisation_id!=entry.organisation_id for line in lines)):
+        raise ValidationError({"journal":"Journal scope is inconsistent; independent finance reconciliation is required."})
+
+
+def source_linked(entry):
+    # A source link is authoritative even if an imported source has a bad status.
+    return any(model.objects.filter(journal=entry).exists() for model in (
+        models.SupplierInvoice,models.SupplierCreditNote,models.SupplierPaymentReconciliation,
+        models.SupplierBankReversal,models.SupplierBankFee,models.SupplierBankFeeRefund,models.ReceivableAction))
+
+
+def checked_manual_lines(entry, *, active_accounts=False):
+    lines=list(entry.lines.select_related("account").all()[:51])
+    journal_scope_integrity(entry,lines)
+    try:
+        total=balanced_total((line.account_id,line.debit,line.credit) for line in lines)
+    except ValueError as exc:
+        raise ValidationError({"lines":str(exc)}) from exc
+    if active_accounts and any(not line.account.active or not line.account.posting_allowed for line in lines):
+        raise ValidationError({"lines":"Journal contains inactive posting accounts."})
+    return lines,total
+
+
 def journal_data(entry):
+    lines=list(entry.lines.all())
+    journal_scope_integrity(entry,lines)
     return {
         "id":entry.pk,"organisation":entry.organisation_id,"branch":entry.branch_id,
         "branch_name":entry.branch.name,"period":entry.period_id,
@@ -125,13 +156,13 @@ def journal_data(entry):
         "created_at":entry.created_at.isoformat(),
         "posted_at":entry.posted_at.isoformat() if entry.posted_at else None,
         "reversal_of":entry.reversal_of_id,
-        "total":f"{sum((item.debit for item in entry.lines.all()),Decimal('0')):.2f}",
+        "total":f"{sum((item.debit for item in lines),Decimal('0')):.2f}",
         "lines":[{
             "id":line.pk,"line_number":line.line_number,
             "account":line.account_id,"account_code":line.account.code,
             "account_name":line.account.name,"memo":line.memo,
             "debit":f"{line.debit:.2f}","credit":f"{line.credit:.2f}",
-        } for line in entry.lines.all()],
+        } for line in lines],
     }
 
 
@@ -249,6 +280,8 @@ def journals(request):
     period_id=integer(request.data.get("period"),"period")
     entered_date=day(request.data.get("entry_date"),"entry_date")
     reference=text_field(request.data.get("reference"),"reference",3,65)
+    if reserved_reference(reference):
+        raise ValidationError({"reference":"SYS- and RV- references are reserved for source workflows and reversals."})
     description=text_field(request.data.get("description"),"description",8,1200)
     raw_lines=request.data.get("lines")
     if not isinstance(raw_lines,list) or not 2<=len(raw_lines)<=50:
@@ -263,12 +296,10 @@ def journals(request):
             raise ValidationError({"lines":f"Line {index} must have exactly one positive debit or credit."})
         memo=text_field(line.get("memo",""),f"lines[{index}].memo",0,240)
         parsed.append((account_id,debit,credit,memo))
-    debit_sum=sum((row[1] for row in parsed),Decimal("0"))
-    credit_sum=sum((row[2] for row in parsed),Decimal("0"))
-    if debit_sum<=0 or debit_sum!=credit_sum:
-        raise ValidationError({"lines":f"Journal is not balanced: debit {debit_sum:.2f} / credit {credit_sum:.2f}."})
-    if len({row[0] for row in parsed})<2:
-        raise ValidationError({"lines":"Use at least two different posting accounts."})
+    try:
+        debit_sum=balanced_total((account_id,debit,credit) for account_id,debit,credit,_ in parsed)
+    except ValueError as exc:
+        raise ValidationError({"lines":str(exc)}) from exc
     with transaction.atomic():
         period=models.AccountingPeriod.objects.select_for_update().filter(pk=period_id,organisation_id=org_id).first()
         if not period:raise ValidationError({"period":"Select a period for this company."})
@@ -312,19 +343,20 @@ def post_journal(request,pk):
     with transaction.atomic():
         record,period=_get_entry_with_period_lock(pk)
         if record.status!="draft":raise ValidationError({"journal":"Only a draft journal may be posted."})
+        if reserved_reference(record.reference) or source_linked(record):
+            raise ValidationError({"journal":"Source-linked or reserved journals require their dedicated workflow."})
         if period.locked_at:raise ValidationError({"period":"This accounting month is locked."})
         if record.entry_date>timezone.localdate():
             raise ValidationError({"entry_date":"Future-dated journals cannot be posted."})
         if record.created_by_id==request.user.pk:
             raise PermissionDenied("The journal author cannot post their own entry.")
-        lines=list(record.lines.all())
-        debits=sum((line.debit for line in lines),Decimal("0"))
-        credits=sum((line.credit for line in lines),Decimal("0"))
-        if len(lines)<2 or debits<=0 or debits!=credits or len({line.account_id for line in lines})<2:
-            raise ValidationError({"lines":"Posting requires balanced debit and credit lines in at least two accounts."})
-        if any(line.account.organisation_id!=record.organisation_id or
-               not line.account.active or not line.account.posting_allowed for line in lines):
-            raise ValidationError({"lines":"Journal contains inactive or foreign posting accounts."})
+        if record.period_id!=period.pk or record.organisation_id!=period.organisation_id:
+            raise ValidationError({"journal":"Accounting period scope changed."})
+        hq(request,record.organisation_id)
+        if record.branch.status!="active":
+            raise ValidationError({"branch":"Posting requires an active branch."})
+        lines,debits=checked_manual_lines(record,active_accounts=True)
+        credits=debits
         record.status="posted";record.posted_by=request.user;record.posted_at=timezone.now()
         validate(record)
         record.save(update_fields=["status","posted_by","posted_at"])
@@ -343,6 +375,8 @@ def void_journal(request,pk):
     with transaction.atomic():
         record,period=_get_entry_with_period_lock(pk)
         if record.status!="draft":raise ValidationError({"journal":"Only an unposted draft may be voided."})
+        if source_linked(record):raise ValidationError({"journal":"Source-linked journals require their dedicated workflow."})
+        journal_scope_integrity(record,list(record.lines.select_related("account").all()))
         if period.locked_at:raise ValidationError({"period":"Locked months cannot change journal status."})
         if record.created_by_id==request.user.pk:
             # A draft creator may void only inside their current permitted branch.
@@ -371,18 +405,15 @@ def reverse_journal(request,pk):
         original=models.JournalEntry.objects.select_for_update().get(pk=pk)
         if original.status!="posted":
             raise ValidationError({"journal":"Only an unreversed posted journal can be reversed."})
-        if models.SupplierInvoice.objects.filter(journal=original,status="approved").exists():
-            raise ValidationError({"journal":"Supplier payable postings must be corrected with a credit-note workflow; general manual reversal would desynchronize accounts payable."})
-        if models.SupplierCreditNote.objects.filter(journal=original,status="approved").exists():
-            raise ValidationError({"journal":"Supplier credit corrections may not be manually reversed; the credit-note source and accounts payable must remain synchronized."})
-        if models.SupplierPaymentReconciliation.objects.filter(journal=original,status="confirmed").exists():
-            raise ValidationError({"journal":"Posted bank supplier reconciliations require a dedicated correction workflow; manual journal reversal would desynchronize paid AP."})
-        if models.SupplierBankReversal.objects.filter(journal=original,status="confirmed").exists():
-            raise ValidationError({"journal":"Source-linked bank returns may not be manually reversed: investigate and initiate a new bank-evidenced payment instruction."})
-        if models.SupplierBankFee.objects.filter(journal=original,status="confirmed").exists():
-            raise ValidationError({"journal":"Posted source-linked bank fees cannot be reversed with a generic journal; use a separately evidenced bank-charge correction process."})
-        if models.SupplierBankFeeRefund.objects.filter(journal=original,status="confirmed").exists():
-            raise ValidationError({"journal":"Posted bank fee refund journals are immutable source-linked evidence and cannot be reversed generically."})
+        if source_linked(original) or (reserved_reference(original.reference) and not (
+                original.reference.upper().startswith("RV-") and original.reversal_of_id)):
+            raise ValidationError({"journal":"Source-linked or reserved journals require a dedicated correction workflow."})
+        hq(request,original.organisation_id)
+        if original.organisation_id!=period.organisation_id:
+            raise ValidationError({"journal":"Reversal period scope changed."})
+        if not original.posted_at or not original.posted_by_id:
+            raise ValidationError({"journal":"Original posting provenance is incomplete."})
+        lines,_=checked_manual_lines(original)
         if entered_date < original.entry_date:
             raise ValidationError({"entry_date":"A reversing entry cannot precede the original journal date."})
         if original.posted_by_id==request.user.pk:
@@ -398,7 +429,7 @@ def reverse_journal(request,pk):
         )
         validate(reverse)
         reverse.save()
-        for index,line in enumerate(original.lines.all(),1):
+        for index,line in enumerate(lines,1):
             opposite=models.JournalLine(
                 journal=reverse,account=line.account,line_number=index,
                 memo=f"Reverse {line.memo}"[:240],debit=line.credit,credit=line.debit
@@ -413,22 +444,40 @@ def reverse_journal(request,pk):
     return Response(journal_data(journal_queryset().get(pk=reverse.pk)),status=201)
 
 
+def require_report_integrity(entries):
+    # Check each journal independently; aggregate debits/credits can conceal
+    # offsetting errors. Never expose names from another tenant's accounts.
+    if entries.exclude(branch__organisation_id=F("organisation_id"),
+            period__organisation_id=F("organisation_id"),period__month=TruncMonth("entry_date"),
+            posted_at__isnull=False,posted_by__isnull=False).exists():
+        raise ValidationError({"ledger":"Selected ledger contains inconsistent posting scope or provenance; reconciliation required."})
+    valid_line=(Q(lines__account__organisation_id=F("organisation_id")) &
+        (Q(lines__debit__gt=0,lines__debit__lte=MAX,lines__credit=0) |
+         Q(lines__credit__gt=0,lines__credit__lte=MAX,lines__debit=0)))
+    invalid=entries.annotate(line_count=Count("lines"),valid_count=Count("lines",filter=valid_line),
+        account_count=Count("lines__account",distinct=True),debits=Sum("lines__debit"),
+        credits=Sum("lines__credit")).exclude(line_count__gte=2,valid_count=F("line_count"),
+            account_count__gte=2,debits__gt=0,debits=F("credits"))
+    if invalid.exists():
+        raise ValidationError({"ledger":"Selected ledger contains invalid or unbalanced journals; reconciliation required."})
+
+
 def report_base(request):
     org_id=integer(request.query_params.get("organisation"),"organisation")
     branch=integer(request.query_params["branch"],"branch") if request.query_params.get("branch") else None
     selected=scope(request,org_id,branch)
-    queryset=models.JournalLine.objects.filter(
-        journal__organisation_id=org_id,journal__status__in=POSTED_STATUSES
-    )
-    if selected is not None:queryset=queryset.filter(journal__branch_id=selected)
-    return org_id,selected,queryset
+    entries=models.JournalEntry.objects.filter(organisation_id=org_id,status__in=POSTED_STATUSES)
+    if selected is not None:entries=entries.filter(branch_id=selected)
+    return org_id,selected,entries
 
 
 @api_view(["GET"])
 def trial_balance(request):
     org_id,selected,base=report_base(request)
     as_of=day(request.query_params.get("as_of",timezone.localdate().isoformat()),"as_of")
-    rows=base.filter(journal__entry_date__lte=as_of).values(
+    entries=base.filter(entry_date__lte=as_of)
+    require_report_integrity(entries)
+    rows=models.JournalLine.objects.filter(journal_id__in=entries.values("pk")).values(
         "account_id","account__code","account__name","account__type"
     ).annotate(debit_total=Sum("debit"),credit_total=Sum("credit")).order_by("account__code")
     result=[];all_debits=Decimal("0");all_credits=Decimal("0")
@@ -463,7 +512,9 @@ def income_statement(request):
     start=day(request.query_params.get("from"),"from")
     end=day(request.query_params.get("to"),"to")
     if start>end:raise ValidationError({"to":"End date must not precede start date."})
-    qs=base.filter(journal__entry_date__range=(start,end),account__type__in=("revenue","expense"))
+    entries=base.filter(entry_date__range=(start,end))
+    require_report_integrity(entries)
+    qs=models.JournalLine.objects.filter(journal_id__in=entries.values("pk"),account__type__in=("revenue","expense"))
     rows=qs.values("journal__branch_id","journal__branch__name","account__type").annotate(
         debit_total=Sum("debit"),credit_total=Sum("credit")
     ).order_by("journal__branch__name","account__type")

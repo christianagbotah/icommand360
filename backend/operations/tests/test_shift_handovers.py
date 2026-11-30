@@ -6,7 +6,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 from operations.models import (
     AccessGrant, AuditEvent, Branch, Client, Employee, Incident, Organisation,
-    Region, Shift, ShiftAssignment, ShiftHandover, Site,
+    Region, Shift, ShiftAssignment, ShiftHandover, ShiftHandoverFollowupPolicy, Site,
 )
 
 
@@ -299,7 +299,8 @@ class ShiftHandoverTests(TestCase):
         self.assertFalse(before.data["results"][0]["followup_overdue"])
         audit_count = AuditEvent.objects.count()
         ShiftHandover.objects.filter(pk=h.pk).update(
-            created_at=timezone.now()-timedelta(hours=2))
+            created_at=timezone.now()-timedelta(hours=2),
+            receiver_followup_due_at=timezone.now()-timedelta(minutes=30))
         overdue = self.api.get("/api/v1/shift-handovers/?status=overdue_receiver")
         self.assertEqual(overdue.status_code, 200, overdue.data)
         self.assertEqual(overdue.data["total"], 1)
@@ -322,7 +323,8 @@ class ShiftHandoverTests(TestCase):
         before = self.api.get("/api/v1/shift-handovers/")
         self.assertEqual(before.data["summary"]["overdue_supervisor"], 0)
         ShiftHandover.objects.filter(pk=h.pk).update(
-            received_at=timezone.now()-timedelta(hours=3))
+            received_at=timezone.now()-timedelta(hours=3),
+            supervisor_followup_due_at=timezone.now()-timedelta(hours=1))
         audit_count = AuditEvent.objects.count()
         overdue = self.api.get("/api/v1/shift-handovers/?status=overdue_all")
         self.assertEqual(overdue.status_code, 200, overdue.data)
@@ -440,7 +442,8 @@ class ShiftHandoverTests(TestCase):
         response=self.api.get("/api/v1/shift-handovers/export/?status=overdue_all")
         self.assertEqual(len(list(csv.reader(io.StringIO(response.content.decode())))),1)
         ShiftHandover.objects.filter(pk=h.pk).update(
-            created_at=timezone.now()-timedelta(hours=2))
+            created_at=timezone.now()-timedelta(hours=2),
+            receiver_followup_due_at=timezone.now()-timedelta(minutes=30))
         response=self.api.get("/api/v1/shift-handovers/export/?status=overdue_all")
         self.assertEqual(response.status_code,200)
         self.assertEqual(len(list(csv.reader(io.StringIO(response.content.decode())))),2)
@@ -486,3 +489,550 @@ class ShiftHandoverTests(TestCase):
         self.assertEqual(response.status_code,409,response.data)
         self.assertEqual(ShiftHandover.objects.count(),1)
         self.assertEqual(ShiftHandover.objects.get().status,"approved")
+
+    def policy(self, user, org=None, branch=None, receiver=45, supervisor=75, **extra):
+        self.api.force_authenticate(user=user)
+        return self.api.post("/api/v1/shift-handovers/followup-policy/", {
+            "organisation": org or self.org.pk, "branch": branch,
+            "receiver_minutes": receiver, "supervisor_minutes": supervisor,
+            "reason": "Documented operational follow-up timing for next guard duties.",
+            **extra,
+        }, format="json")
+
+    def test_company_default_and_branch_override_followup_snapshots_do_not_rewrite_existing_duties(self):
+        old = self.make()
+        self.assertEqual(old.receiver_followup_minutes, 30)
+        self.assertEqual(old.supervisor_followup_minutes, 120)
+        self.assertEqual(old.followup_policy_source, "built_in")
+        original_due = old.receiver_followup_due_at
+        response = self.policy(self.hq, receiver=45, supervisor=80)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["source"], "company")
+        company = self.api.get(
+            f"/api/v1/shift-handovers/followup-policy/?organisation={self.org.pk}"
+        )
+        self.assertEqual(company.status_code, 200, company.data)
+        self.assertEqual(company.data["receiver_minutes"], 45)
+        self.assertEqual(company.data["source"], "company")
+        inherited = self.api.get(
+            f"/api/v1/shift-handovers/followup-policy/?organisation={self.org.pk}&branch={self.branch.pk}"
+        )
+        self.assertEqual(inherited.status_code, 200, inherited.data)
+        self.assertEqual(inherited.data["source"], "company")
+        self.assertFalse(inherited.data["custom"])
+        response = self.policy(self.manager, branch=self.branch.pk,
+                               receiver=12, supervisor=25)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["source"], "branch")
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.act(old.pk, action="reject_receiver",
+                    note="Correcting the written control-room and site equipment briefing."
+                    ).status_code, 200)
+        self.api.force_authenticate(user=self.outgoing_user)
+        retry = self.create()
+        self.assertEqual(retry.status_code, 201, retry.data)
+        new = ShiftHandover.objects.get(pk=retry.data["handover"]["id"])
+        self.assertEqual(new.followup_policy_source, "branch")
+        self.assertEqual(new.receiver_followup_minutes, 12)
+        self.assertEqual(new.supervisor_followup_minutes, 25)
+        self.assertAlmostEqual(
+            (new.receiver_followup_due_at -
+                max(new.created_at, self.in_shift.starts_at)).total_seconds(),
+            12 * 60, delta=1)
+        old.refresh_from_db()
+        self.assertEqual(old.receiver_followup_due_at, original_due)
+        self.assertEqual(old.supervisor_followup_minutes, 120)
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.act(new.pk, action="acknowledge",
+            note="I have read the corrected safety briefing and equipment declaration."
+            ).status_code, 200)
+        new.refresh_from_db()
+        self.assertEqual(new.status, "pending_supervisor")
+        self.assertAlmostEqual((new.supervisor_followup_due_at -
+                                new.received_at).total_seconds(), 25*60, delta=1)
+        saved_due = new.supervisor_followup_due_at
+        self.assertEqual(self.policy(self.manager, branch=self.branch.pk,
+                    receiver=50, supervisor=200).status_code, 200)
+        new.refresh_from_db()
+        self.assertEqual(new.supervisor_followup_due_at, saved_due)
+        self.assertEqual(new.supervisor_followup_minutes, 25)
+        self.assertEqual(ShiftHandoverFollowupPolicy.objects.count(), 2)
+
+    def test_policy_authorization_branch_company_and_other_company_isolation(self):
+        path=f"/api/v1/shift-handovers/followup-policy/?organisation={self.org.pk}"
+        self.api.force_authenticate(user=self.manager)
+        self.assertEqual(self.api.get(path).status_code, 403)
+        self.assertEqual(self.policy(self.manager).status_code, 403)
+        self.assertEqual(self.policy(self.manager, branch=self.sibling_branch.pk).status_code, 403)
+        self.assertEqual(self.policy(self.manager, org=self.other_org.pk,
+                    branch=self.branch.pk).status_code, 404)
+        self.api.force_authenticate(user=self.fake_manager)
+        self.assertEqual(self.api.get(path).status_code, 403)
+        self.assertEqual(self.policy(self.fake_manager,
+                    branch=self.branch.pk).status_code, 403)
+        self.api.force_authenticate(user=self.outgoing_user)
+        self.assertEqual(self.api.get(path).status_code, 403)
+        self.assertEqual(self.policy(self.outgoing_user,
+                    branch=self.branch.pk).status_code, 403)
+        self.api.force_authenticate(user=self.sibling_manager)
+        self.assertEqual(self.api.get(
+                    f"{path}&branch={self.branch.pk}").status_code, 403)
+        self.assertEqual(self.policy(self.sibling_manager,
+                    branch=self.sibling_branch.pk).status_code, 200)
+        self.assertEqual(self.policy(self.hq, receiver=41, supervisor=61).status_code, 200)
+        self.assertEqual(ShiftHandoverFollowupPolicy.objects.count(), 2)
+        self.hq.is_active = False
+        self.hq.save(update_fields=["is_active"])
+        self.assertEqual(self.policy(self.hq).status_code, 403)
+
+    def test_policy_validates_limits_and_reason_and_never_creates_unapproved_entries(self):
+        for fields in (
+            {"receiver": 0}, {"supervisor": 2881},
+            {"receiver": True}, {"receiver": "30"},
+            {"receiver": -10}, {"reason": "short"},
+            {"org": self.other_org.pk}, {"branch": -4},
+        ):
+            response = self.policy(self.hq, **{**{'branch': self.branch.pk}, **fields})
+            self.assertIn(response.status_code, (400,403,404), response.data)
+        self.assertEqual(ShiftHandoverFollowupPolicy.objects.count(), 0)
+        self.assertEqual(AuditEvent.objects.filter(
+            action="shift_handover_followup_policy_saved").count(), 0)
+        response = self.policy(self.hq, branch=self.branch.pk, receiver=2880,
+                               supervisor=2880)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(AuditEvent.objects.filter(
+            action="shift_handover_followup_policy_saved").count(), 1)
+        response = self.api.get(f"/api/v1/shift-handovers/followup-policy/"
+                                f"?organisation={self.org.pk}&branch={self.branch.pk}")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+
+    def test_missing_policy_uses_stable_legacy_deadline_not_new_company_default(self):
+        h = self.make()
+        ShiftHandover.objects.filter(pk=h.pk).update(
+            receiver_followup_minutes=None, supervisor_followup_minutes=None,
+            receiver_followup_due_at=None, supervisor_followup_due_at=None,
+            followup_policy_source="legacy_default",
+            created_at=timezone.now()-timedelta(minutes=95),
+        )
+        self.assertEqual(self.policy(self.hq, receiver=280, supervisor=450).status_code, 200)
+        self.api.force_authenticate(user=self.manager)
+        before = AuditEvent.objects.count()
+        response = self.api.get("/api/v1/shift-handovers/?status=overdue_receiver")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["total"], 1)
+        self.assertTrue(response.data["results"][0]["followup_overdue"])
+        self.assertEqual(response.data["results"][0]["receiver_followup_minutes"], 30)
+        self.assertEqual(response.data["results"][0]["followup_policy_source"], "legacy_default")
+        self.assertEqual(AuditEvent.objects.count(), before)
+
+    def test_due_counts_follow_snapshots_not_current_global_defaults(self):
+        self.assertEqual(self.policy(self.hq, receiver=1, supervisor=1).status_code, 200)
+        self.api.force_authenticate(user=self.outgoing_user)
+        handover = self.make()
+        self.assertEqual(handover.receiver_followup_minutes, 1)
+        ShiftHandover.objects.filter(pk=handover.pk).update(
+            receiver_followup_due_at=timezone.now()-timedelta(seconds=3)
+        )
+        self.api.force_authenticate(user=self.hq)
+        count = self.api.get("/api/v1/shift-handovers/?status=overdue_all")
+        self.assertEqual(count.status_code, 200, count.data)
+        self.assertEqual(count.data["total"], 1)
+        self.assertTrue(count.data["results"][0]["followup_overdue"])
+        self.assertEqual(self.policy(self.hq, receiver=200,
+                    supervisor=250).status_code, 200)
+        unchanged = self.api.get("/api/v1/shift-handovers/?status=overdue_all")
+        self.assertEqual(unchanged.data["total"], 1)
+        self.api.force_authenticate(user=self.sibling_manager)
+        self.assertEqual(self.api.get(
+            "/api/v1/shift-handovers/?status=overdue_all").data["total"], 0)
+
+    def test_previous_release_can_insert_after_additive_schema_upgrade(self):
+        # Use the actual 0032 historical ORM state against the current schema.
+        # The old runtime does not include the five new fields in its INSERT.
+        from django.db import connection
+        from django.db.migrations.loader import MigrationLoader
+        historical = MigrationLoader(connection).project_state(
+            ("operations", "0032_shifthandover")
+        ).apps.get_model("operations", "ShiftHandover")
+        row = historical.objects.create(
+            organisation_id=self.org.pk, branch_id=self.branch.pk,
+            site_id=self.site.pk, outgoing_id=self.outgoing.pk,
+            incoming_id=self.incoming.pk, initiated_by_id=self.outgoing_user.pk,
+            outgoing_summary="Legacy runtime compatibility fixture.",
+        )
+        current = ShiftHandover.objects.get(pk=row.pk)
+        self.assertEqual(current.followup_policy_source, "legacy_default")
+        self.assertIsNone(current.receiver_followup_due_at)
+        self.assertIsNone(current.supervisor_followup_due_at)
+        historical.objects.filter(pk=row.pk).update(receiver_note="Legacy update")
+        current.refresh_from_db()
+        self.assertEqual(current.receiver_note, "Legacy update")
+        self.assertEqual(current.followup_policy_source, "legacy_default")
+
+    def test_reminder_scan_is_idempotent_and_rechecks_recipient_scope(self):
+        from operations.handover_reminder_service import scan_handover_reminders
+        from operations.models import HandoverReminder
+        h = self.make()
+        now = timezone.now()
+        self.assertEqual(scan_handover_reminders(now), 0)
+        ShiftHandover.objects.filter(pk=h.pk).update(
+            receiver_followup_due_at=now-timedelta(minutes=1))
+        self.assertEqual(scan_handover_reminders(now), 1)
+        self.assertEqual(scan_handover_reminders(now), 0)
+        item = HandoverReminder.objects.get(handover=h)
+        self.assertEqual(item.recipient_id, self.incoming_user.pk)
+        path = "/api/v1/shift-handovers/my-reminders/"
+        self.api.force_authenticate(user=self.outgoing_user)
+        self.assertEqual(self.api.get(path).data["unread"], 0)
+        self.assertEqual(self.api.post(f"{path}{item.pk}/read/", {}, format="json").status_code, 404)
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.api.get(path).data["unread"], 1)
+        self.assertEqual(self.api.get(path)["Cache-Control"], "private, no-store")
+        first = self.api.post(f"{path}{item.pk}/read/", {}, format="json")
+        second = self.api.post(f"{path}{item.pk}/read/", {}, format="json")
+        self.assertEqual(first.status_code, 200, first.data)
+        self.assertEqual(first.data, second.data)
+        self.assertEqual(self.api.get(path).data["unread"], 0)
+        self.assertEqual(ShiftHandover.objects.get(pk=h.pk).status, "pending_receiver")
+        AccessGrant.objects.filter(user=self.incoming_user, role="guard").delete()
+        self.assertEqual(self.api.get(path).data["results"], [])
+        self.assertEqual(self.api.post(f"{path}{item.pk}/read/", {}, format="json").status_code, 404)
+
+    def test_supervisor_reminder_only_for_current_independent_managers(self):
+        from operations.handover_reminder_service import scan_handover_reminders
+        from operations.models import HandoverReminder
+        h = self.make()
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.act(h.pk).status_code, 200)
+        now = timezone.now()
+        ShiftHandover.objects.filter(pk=h.pk).update(
+            supervisor_followup_due_at=now-timedelta(minutes=1))
+        AccessGrant.objects.create(user=self.incoming_user, organisation=self.org,
+                                   branch=self.branch, role="supervisor")
+        self.assertEqual(scan_handover_reminders(now), 2)
+        self.assertEqual(scan_handover_reminders(now), 0)
+        self.assertEqual(set(HandoverReminder.objects.values_list("recipient_id", flat=True)),
+                         {self.manager.pk, self.hq.pk})
+        path = "/api/v1/shift-handovers/my-reminders/"
+        for user in (self.sibling_manager, self.fake_manager, self.incoming_user):
+            self.api.force_authenticate(user=user)
+            self.assertEqual(self.api.get(path).data["results"], [])
+        self.api.force_authenticate(user=self.manager)
+        self.assertEqual(self.api.get(path).data["unread"], 1)
+        self.assertEqual(self.act(h.pk, action="approve").status_code, 200)
+        self.assertEqual(self.api.get(path).data["results"], [])
+        self.assertEqual(scan_handover_reminders(now), 0)
+
+    def test_handover_escalation_independent_approval_links_existing_incident(self):
+        from operations.models import HandoverEscalation, ControlRoomCase, ControlRoomEvent
+        h = self.make()
+        incident = Incident.objects.get(reference="UNRESOLVED-001")
+        path = f"/api/v1/shift-handovers/{h.pk}/escalations/"
+        self.api.force_authenticate(user=self.outgoing_user)
+        self.assertEqual(self.api.get(path).data["candidates"][0]["id"], incident.pk)
+        data = {"incident": incident.pk, "reason": "Unresolved site incident needs control-room coordination."}
+        r = self.api.post(path, data, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(self.api.post(path, data, format="json").status_code, 409)
+        self.assertEqual(ControlRoomCase.objects.count(), 0)
+        self.assertNotIn("reason", r.data)
+        item = HandoverEscalation.objects.get()
+        review = f"/api/v1/control-room/handover-escalations/{item.pk}/review/"
+        decision = {"action": "approve", "note": "Independent review confirms internal coordination is necessary."}
+        self.api.force_authenticate(user=self.sibling_manager)
+        self.assertEqual(self.api.post(review, decision, format="json").status_code, 404)
+        self.api.force_authenticate(user=self.manager)
+        r = self.api.post(review, decision, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["state"], "approved")
+        case = ControlRoomCase.objects.get(incident=incident)
+        self.assertEqual(case.state, "queued")
+        self.assertIsNone(case.assigned_to_id)
+        self.assertEqual(ControlRoomEvent.objects.filter(case=case, action="opened").count(), 1)
+        self.assertEqual(self.api.post(review, decision, format="json").status_code, 409)
+        self.assertEqual(ShiftHandover.objects.get(pk=h.pk).status, "pending_receiver")
+
+    def test_handover_escalation_rejects_self_review_and_stale_incident(self):
+        from operations.models import HandoverEscalation, ControlRoomCase
+        h = self.make()
+        incident = Incident.objects.get(reference="UNRESOLVED-001")
+        path = f"/api/v1/shift-handovers/{h.pk}/escalations/"
+        self.api.force_authenticate(user=self.manager)
+        data = {"incident": incident.pk, "reason": "Request independent review of the unresolved incident."}
+        self.assertEqual(self.api.post(path, data, format="json").status_code, 201)
+        item = HandoverEscalation.objects.get()
+        review = f"/api/v1/control-room/handover-escalations/{item.pk}/review/"
+        decision = {"action": "approve", "note": "Independent review of the unresolved incident."}
+        self.assertEqual(self.api.post(review, decision, format="json").status_code, 403)
+        incident.status = "resolved"
+        incident.save(update_fields=["status"])
+        self.api.force_authenticate(user=self.hq)
+        self.assertEqual(self.api.post(review, decision, format="json").status_code, 409)
+        decision["action"] = "reject"
+        self.assertEqual(self.api.post(review, decision, format="json").status_code, 200)
+        self.assertEqual(ControlRoomCase.objects.count(), 0)
+        self.api.force_authenticate(user=self.sibling_manager)
+        self.assertEqual(self.api.get(path).status_code, 404)
+        self.assertEqual(self.api.get("/api/v1/control-room/handover-escalations/").data["total"], 0)
+
+    def test_handover_escalation_reuses_active_case_and_hides_revoked_guard(self):
+        from operations.models import HandoverEscalation, ControlRoomCase, ControlRoomEvent
+        h = self.make()
+        incident = Incident.objects.get(reference="UNRESOLVED-001")
+        path = f"/api/v1/shift-handovers/{h.pk}/escalations/"
+        self.api.force_authenticate(user=self.outgoing_user)
+        r = self.api.post(path, {"incident": incident.pk,
+            "reason": "Existing unresolved incident needs continued coordination."}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        item = HandoverEscalation.objects.get()
+        AccessGrant.objects.filter(user=self.outgoing_user, role="guard").delete()
+        self.assertEqual(self.api.get(path).status_code, 404)
+        case = ControlRoomCase.objects.create(incident=incident, opened_by=self.hq)
+        self.api.force_authenticate(user=self.manager)
+        r = self.api.post(f"/api/v1/control-room/handover-escalations/{item.pk}/review/",
+            {"action": "approve", "note": "Link this request to existing internal case."}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["case"], case.pk)
+        self.assertEqual(ControlRoomCase.objects.filter(incident=incident).count(), 1)
+        self.assertEqual(ControlRoomEvent.objects.filter(case=case, action="note").count(), 1)
+        case.refresh_from_db()
+        self.assertEqual(case.state, "queued")
+        self.assertIsNone(case.assigned_to_id)
+
+    def test_client_submission_replay_preserves_original_even_after_rejection(self):
+        import uuid
+        key = str(uuid.uuid4())
+        first = self.create(client_submission_id=key)
+        self.assertEqual(first.status_code, 201, first.data)
+        pk = first.data["handover"]["id"]
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.act(pk, action="reject_receiver").status_code, 200)
+        self.api.force_authenticate(user=self.outgoing_user)
+        replay = self.create(client_submission_id=key)
+        self.assertEqual(replay.status_code, 200, replay.data)
+        self.assertTrue(replay.data["replayed"])
+        self.assertEqual(replay.data["handover"]["id"], pk)
+        self.assertEqual(replay.data["handover"]["status"], "rejected")
+        self.assertEqual(ShiftHandover.objects.count(), 1)
+        self.assertEqual(AuditEvent.objects.filter(action="shift_handover_initiated").count(), 1)
+        self.assertEqual(self.create(client_submission_id=key,
+            outgoing_summary="Different briefing submitted with the original identifier.").status_code, 409)
+        AccessGrant.objects.filter(user=self.outgoing_user, role="guard").delete()
+        self.assertEqual(self.create(client_submission_id=key).status_code, 404)
+
+    def test_client_submission_key_validation_and_new_corrected_attempt(self):
+        import uuid
+        self.assertEqual(self.create(client_submission_id="not-a-uuid").status_code, 400)
+        key = str(uuid.uuid4())
+        first = self.create(client_submission_id=key)
+        self.assertEqual(first.status_code, 201, first.data)
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.act(first.data["handover"]["id"], action="reject_receiver").status_code, 200)
+        self.api.force_authenticate(user=self.outgoing_user)
+        self.assertEqual(self.create(client_submission_id=str(uuid.uuid4())).status_code, 201)
+        self.assertEqual(ShiftHandover.objects.count(), 2)
+
+    def test_draft_candidate_account_and_branch_scope(self):
+        r = self.api.get("/api/v1/shift-handovers/candidates/", {"branch": self.branch.pk})
+        self.assertEqual(r.data["draft_account"], str(self.outgoing_user.pk))
+        self.assertEqual(r["Cache-Control"], "private, no-store")
+        self.assertTrue(r.data["results"])
+        r = self.api.get("/api/v1/shift-handovers/candidates/", {"branch": self.sibling_branch.pk})
+        self.assertEqual(r.data["results"], [])
+
+    def test_tagged_equipment_transfer_requires_three_parties_and_approved_handover(self):
+        from operations.models import SiteEquipment, EquipmentReconciliation
+        h = self.make()
+        self.api.force_authenticate(user=self.manager)
+        register = "/api/v1/equipment/register/"
+        data = {"site": self.site.pk, "custodian": self.outgoing_employee.pk,
+                "tag": "RADIO-001", "name": "Site radio", "condition": "good",
+                "note": "Register baseline custody from physical register."}
+        first = self.api.post(register, data, format="json")
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(self.api.post(register, data, format="json").status_code, 409)
+        self.api.force_authenticate(user=self.sibling_manager)
+        self.assertEqual(self.api.get(register).data["total"], 0)
+        self.api.force_authenticate(user=self.outgoing_user)
+        path = f"/api/v1/shift-handovers/{h.pk}/equipment/"
+        self.assertEqual(self.api.get(path).data["candidates"][0]["id"], first.data["id"])
+        request = {"equipment": first.data["id"], "condition": "good", "note": "Radio supplied for replacement officer."}
+        transfer = self.api.post(path, request, format="json")
+        self.assertEqual(transfer.status_code, 201, transfer.data)
+        self.assertEqual(self.api.post(path, request, format="json").status_code, 409)
+        action = f"/api/v1/equipment/reconciliations/{transfer.data['id']}/action/"
+        self.assertEqual(self.api.post(action, {"action": "approve", "note": "Attempt own approval."}, format="json").status_code, 403)
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.api.post(action, {"action": "receive", "condition": "good", "note": "Radio checked and reported in good condition."}, format="json").status_code, 200)
+        self.assertEqual(self.act(h.pk).status_code, 200)
+        self.api.force_authenticate(user=self.manager)
+        decision = {"action": "approve", "note": "Independent review of both officers reports."}
+        self.assertEqual(self.api.post(action, decision, format="json").status_code, 409)
+        self.assertEqual(self.act(h.pk, action="approve").status_code, 200)
+        result = self.api.post(action, decision, format="json")
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.data["state"], "transferred")
+        item = SiteEquipment.objects.get()
+        self.assertEqual(item.custodian_id, self.incoming_employee.pk)
+        self.assertEqual(item.revision, 2)
+        self.assertEqual(self.api.post(action, decision, format="json").status_code, 409)
+        self.assertEqual(EquipmentReconciliation.objects.count(), 1)
+
+    def test_missing_equipment_report_quarantines_without_moving_custody(self):
+        from operations.models import SiteEquipment
+        h = self.make()
+        item = SiteEquipment.objects.create(organisation=self.org, branch=self.branch,
+            site=self.site, custodian=self.outgoing_employee, registered_by=self.manager,
+            tag="KEY-001", name="Site key")
+        path = f"/api/v1/shift-handovers/{h.pk}/equipment/"
+        r = self.api.post(path, {"equipment": item.pk, "condition": "good",
+            "note": "Outgoing reports the key present."}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        action = f"/api/v1/equipment/reconciliations/{r.data['id']}/action/"
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.api.post(action, {"action": "receive", "condition": "missing",
+            "note": "Incoming officer could not find key."}, format="json").status_code, 200)
+        self.assertEqual(self.act(h.pk).status_code, 200)
+        self.api.force_authenticate(user=self.manager)
+        self.assertEqual(self.act(h.pk, action="approve").status_code, 200)
+        r = self.api.post(action, {"action": "approve", "note": "Record unresolved missing item exception."}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["state"], "exception")
+        item.refresh_from_db()
+        self.assertEqual(item.condition, "missing")
+        self.assertTrue(item.quarantined)
+        self.assertEqual(item.custodian_id, self.outgoing_employee.pk)
+
+    def test_equipment_mismatch_does_not_invent_damage_and_sibling_cannot_review(self):
+        from operations.models import SiteEquipment
+        h = self.make()
+        item = SiteEquipment.objects.create(organisation=self.org, branch=self.branch,
+            site=self.site, custodian=self.outgoing_employee, registered_by=self.manager,
+            tag="TORCH-001", name="Torch", condition="good")
+        path = f"/api/v1/shift-handovers/{h.pk}/equipment/"
+        r = self.api.post(path, {"equipment": item.pk, "condition": "good",
+            "note": "Outgoing reports usable torch."}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        action = f"/api/v1/equipment/reconciliations/{r.data['id']}/action/"
+        self.api.force_authenticate(user=self.sibling_manager)
+        self.assertEqual(self.api.get(path).status_code, 404)
+        self.assertEqual(self.api.post(action, {"action": "approve",
+            "note": "Unauthorized sibling branch review."}, format="json").status_code, 404)
+        self.api.force_authenticate(user=self.incoming_user)
+        self.assertEqual(self.api.post(action, {"action": "receive", "condition": "worn",
+            "note": "Incoming reports wear on the torch."}, format="json").status_code, 200)
+        self.assertEqual(self.act(h.pk, action="reject_receiver").status_code, 200)
+        self.api.force_authenticate(user=self.manager)
+        r = self.api.post(action, {"action": "approve",
+            "note": "Record conflicting condition as an exception."}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["state"], "exception")
+        item.refresh_from_db()
+        self.assertTrue(item.quarantined)
+        self.assertEqual(item.condition, "good")
+        self.assertEqual(item.custodian_id, self.outgoing_employee.pk)
+
+    def test_equipment_recovery_requires_distinct_manager_and_preserves_holder(self):
+        from operations.models import SiteEquipment
+        item = SiteEquipment.objects.create(organisation=self.org, branch=self.branch,
+            site=self.site, custodian=self.outgoing_employee, registered_by=self.manager,
+            tag="RADIO-REPAIR", name="Radio", condition="faulty", quarantined=True)
+        path = f"/api/v1/equipment/{item.pk}/recoveries/"
+        self.api.force_authenticate(user=self.manager)
+        body = {"kind": "repaired", "condition": "good", "note": "Reported repair and manual function check."}
+        r = self.api.post(path, body, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(self.api.post(path, body, format="json").status_code, 409)
+        action = f"/api/v1/equipment/recoveries/{r.data['id']}/review/"
+        decision = {"action": "approve", "note": "Independent inspection report reviewed."}
+        self.assertEqual(self.api.post(action, decision, format="json").status_code, 403)
+        self.api.force_authenticate(user=self.sibling_manager)
+        self.assertEqual(self.api.post(action, decision, format="json").status_code, 404)
+        self.assertEqual(self.api.get(f"/api/v1/equipment/{item.pk}/history/").status_code, 404)
+        self.api.force_authenticate(user=self.hq)
+        self.assertEqual(self.api.post(action, decision, format="json").status_code, 200)
+        item.refresh_from_db()
+        self.assertEqual(item.custodian_id, self.outgoing_employee.pk)
+        self.assertEqual(item.condition, "good")
+        self.assertFalse(item.quarantined)
+        self.assertEqual(item.revision, 2)
+        self.assertEqual(self.api.post(action, decision, format="json").status_code, 409)
+        self.assertEqual(self.api.get(f"/api/v1/equipment/{item.pk}/history/").data["recovery_total"], 1)
+
+    def test_replacement_preserves_old_tag_and_creates_linked_inventory(self):
+        from operations.models import SiteEquipment
+        item = SiteEquipment.objects.create(organisation=self.org, branch=self.branch,
+            site=self.site, custodian=self.outgoing_employee, registered_by=self.manager,
+            tag="KEY-OLD", name="Old key", condition="missing", quarantined=True)
+        path = f"/api/v1/equipment/{item.pk}/recoveries/"
+        self.api.force_authenticate(user=self.manager)
+        r = self.api.post(path, {"kind": "replaced", "condition": "good",
+            "replacement_tag": "KEY-NEW", "replacement_name": "New key",
+            "note": "Reported replacement for missing tagged key."}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.api.force_authenticate(user=self.hq)
+        r = self.api.post(f"/api/v1/equipment/recoveries/{r.data['id']}/review/",
+            {"action": "approve", "note": "Independent replacement report reviewed."}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        item.refresh_from_db()
+        self.assertTrue(item.retired)
+        self.assertTrue(item.quarantined)
+        self.assertEqual(item.condition, "missing")
+        new = SiteEquipment.objects.get(pk=r.data["replacement_id"])
+        self.assertEqual(new.tag, "KEY-NEW")
+        self.assertEqual(new.custodian_id, item.custodian_id)
+        self.assertFalse(new.retired)
+        self.assertFalse(new.quarantined)
+        response = self.api.get("/api/v1/equipment/register/", {"q": "key", "state": "retired"})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual([x["id"] for x in response.data["results"]], [item.pk])
+
+    def test_bounded_reminder_scan_resumes_and_is_idempotent(self):
+        from operations.handover_reminder_service import scan_handover_reminder_batch
+        from operations.models import HandoverReminder,ScanCheckpoint
+        original=self.make()
+        now=timezone.now()
+        ShiftHandover.objects.filter(pk=original.pk).update(receiver_followup_due_at=now-timedelta(minutes=1))
+        # A separate pair, same approved scope, with an independent overdue handover.
+        other_shift=Shift.objects.create(organisation=self.org,branch=self.branch,site=self.site,
+            starts_at=self.out_shift.starts_at-timedelta(days=1),ends_at=self.out_shift.ends_at-timedelta(days=1))
+        other_in=Shift.objects.create(organisation=self.org,branch=self.branch,site=self.site,
+            starts_at=self.in_shift.starts_at-timedelta(days=1),ends_at=self.in_shift.ends_at-timedelta(days=1))
+        outgoing=ShiftAssignment.objects.create(shift=other_shift,employee=self.outgoing_employee)
+        incoming=ShiftAssignment.objects.create(shift=other_in,employee=self.incoming_employee)
+        second=ShiftHandover.objects.create(organisation=self.org,branch=self.branch,site=self.site,
+            outgoing=outgoing,incoming=incoming,initiated_by=self.outgoing_user,receiver=self.incoming_user,
+            outgoing_summary="Synthetic independent overdue briefing.",status="pending_receiver",
+            receiver_followup_due_at=now-timedelta(minutes=1))
+        now=timezone.now()
+        first=scan_handover_reminder_batch(now,limit=1)
+        self.assertEqual(first,{"processed":1,"created":1,"cycle_complete":False})
+        state=ScanCheckpoint.objects.get(pk="handover-reminders")
+        self.assertEqual(state.cursor,original.pk)
+        self.assertEqual(state.ceiling,second.pk)
+        next_batch=scan_handover_reminder_batch(now,limit=1)
+        self.assertEqual(next_batch,{"processed":1,"created":1,"cycle_complete":True})
+        self.assertEqual(HandoverReminder.objects.count(),2)
+        state.refresh_from_db()
+        self.assertIsNone(state.cutoff)
+        self.assertEqual(state.cursor,0)
+        self.assertEqual(scan_handover_reminder_batch(now,limit=100)["created"],0)
+        self.assertEqual(HandoverReminder.objects.count(),2)
+
+    def test_malformed_handover_scope_hidden_from_register_export_and_decisions(self):
+        import csv
+        import io
+        h=self.make()
+        # Simulate corrupt imported history rather than a supported API write.
+        ShiftHandover.objects.filter(pk=h.pk).update(incoming=self.sibling_assignment)
+        for user in (self.manager,self.hq,self.outgoing_user,self.incoming_user,self.bad_guard):
+            self.api.force_authenticate(user=user)
+            self.assertEqual(self.api.get("/api/v1/shift-handovers/").data["total"],0)
+            self.assertEqual(self.act(h.pk).status_code,404)
+        self.api.force_authenticate(user=self.hq)
+        response=self.api.get("/api/v1/shift-handovers/export/")
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(len(list(csv.reader(io.StringIO(response.content.decode())))),1)
+        h.refresh_from_db()
+        self.assertEqual(h.status,"pending_receiver")

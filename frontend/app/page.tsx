@@ -1,12 +1,24 @@
 "use client";
+import {themeTokens} from "../lib/brandTheme";
+import {formatMoney,ghanaInput,ghanaInputToUtc} from "../lib/ghanaFormat";
 import {useConfirmAction} from "../components/ConfirmationProvider";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import InspectionDialog, { type Inspection } from "../components/InspectionDialog";
 import AppearanceStudio from "../components/AppearanceStudio";
+import TenantPlans from "../components/TenantPlans";
+import ClientServicePortal from "../components/ClientServicePortal";
+import LocationPolicyStudio from "../components/LocationPolicyStudio";
 import BranchNetwork, { type BranchSummary } from "../components/BranchNetwork";
 import BranchWorkflows from "../components/BranchWorkflows";
 import BranchFinance from "../components/BranchFinance";
+import ReceivableReminders from "../components/ReceivableReminders";
+import ContractInvoiceDrafts from "../components/ContractInvoiceDrafts";
+import ReceivablePosting from "../components/ReceivablePosting";
+import CustomerCreditProposals from "../components/CustomerCreditProposals";
+import PayrollAdjustmentProposals from "../components/PayrollAdjustmentProposals";
+import PayrollReleaseReviews from "../components/PayrollReleaseReviews";
+import WorkforceReviews from "../components/WorkforceReviews";
 import BranchAccessStudio from "../components/BranchAccessStudio";
 import LedgerStudio from "../components/LedgerStudio";
 import ProcurementStudio from "../components/ProcurementStudio";
@@ -70,6 +82,9 @@ const nav: Nav[] = [
   { id: "my-response-alerts", label: "My response alerts", icon: Bell, group: "SELF SERVICE", readOnly: true },
   { id: "my-payslips", label: "My payslips", icon: FileText, group: "SELF SERVICE", readOnly: true },
   { id: "access", label: "Manage branch access", icon: Fingerprint, group: "SETTINGS" },
+  { id: "client-service", label: "Client service releases", icon: FileCheck2, group: "OPERATIONS" },
+  { id: "client-portal", label: "My client service portal", icon: FileCheck2, group: "SELF SERVICE" },
+  { id: "tenant-plans", label: "Company plan & usage", icon: CreditCard, group: "SETTINGS" },
   { id: "appearance", label: "Brand & website studio", icon: Palette, group: "SETTINGS" },
   { id: "resilience", label: "Platform resilience", icon: ShieldCheck, group: "PLATFORM" },
 ];
@@ -144,8 +159,8 @@ const structure: Record<string, { title: string; description: string; columns: {
     title: "Shift management", description: "Schedule operational coverage and assigned supervisors",
     columns:[{key:"branch_name",title:"Branch"},{key:"site_name",title:"Site"},{key:"starts_at",title:"Shift starts"},{key:"ends_at",title:"Shift ends"},{key:"supervisor",title:"Supervisor"}],
     fields:[{name:"site",label:"Security site",kind:"select",ref:"sites",required:true},
-      {name:"starts_at",label:"Shift begins",kind:"datetime-local",required:true},
-      {name:"ends_at",label:"Shift ends",kind:"datetime-local",required:true},
+      {name:"starts_at",label:"Shift begins (Ghana time)",kind:"datetime-local",required:true},
+      {name:"ends_at",label:"Shift ends (Ghana time)",kind:"datetime-local",required:true},
       {name:"supervisor",label:"Supervisor",kind:"select",ref:"employees"},{name:"notes",label:"Shift instructions",kind:"textarea"}],
   },
   incidents: {
@@ -153,13 +168,13 @@ const structure: Record<string, { title: string; description: string; columns: {
     columns:[{key:"reference",title:"Reference"},{key:"title",title:"Incident"},{key:"site_name",title:"Site"},{key:"severity",title:"Priority"},{key:"status",title:"Status"}],
     fields:[{name:"reference",label:"Incident reference",required:true},{name:"title",label:"Incident title",required:true},
       {name:"site",label:"Security site",kind:"select",ref:"sites",required:true},{name:"description",label:"What happened?",kind:"textarea",required:true},
-      {name:"occurred_at",label:"Occurred at",kind:"datetime-local",required:true},
+      {name:"occurred_at",label:"Occurred at (Ghana time)",kind:"datetime-local",required:true},
       {name:"severity",label:"Severity",kind:"select",choices:[{value:"low",label:"Low"},{value:"medium",label:"Medium"},{value:"high",label:"High"},{value:"critical",label:"Critical"}]},
       {name:"status",label:"Status",kind:"select",choices:[{value:"open",label:"Open"},{value:"investigating",label:"Investigating"},{value:"resolved",label:"Resolved"},{value:"closed",label:"Closed"}]}],
   },
   invoices: {
     title: "Billing & receivables", description: "View issued invoices, payment dates and receivables",
-    columns:[{key:"branch_name",title:"Branch"},{key:"number",title:"Invoice"},{key:"client_name",title:"Client"},{key:"issued_on",title:"Issued"},{key:"due_on",title:"Due"},{key:"total",title:"Amount (₵)"},{key:"status",title:"Status"}],
+    columns:[{key:"branch_name",title:"Branch"},{key:"number",title:"Invoice"},{key:"client_name",title:"Client"},{key:"issued_on",title:"Issued"},{key:"due_on",title:"Due"},{key:"total",title:"Amount"},{key:"status",title:"Status"}],
   },
   "payroll-runs": {
     title: "Payroll administration", description: "Track payroll approval and payment status",
@@ -193,13 +208,11 @@ function getCookie(name: string): string {
   const result = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
   return result ? decodeURIComponent(result[1]) : "";
 }
-function money(value: string | number) {
-  return "₵" + Number(value || 0).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
-}
-function formatCell(val: unknown, key: string) {
+const money=formatMoney;
+function formatCell(val: unknown, key: string, currency?:string) {
   if (val === undefined || val === null || val === "") return "—";
-  if (key === "monthly_value" || key === "total" || key === "net_pay" || key === "basic" || key === "allowances" || key === "deductions") return money(String(val));
-  if (["starts_at","ends_at","occurred_at","check_in","check_out"].includes(key) && typeof val === "string") return new Date(val).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"});
+  if (key === "monthly_value" || key === "total" || key === "net_pay" || key === "basic" || key === "allowances" || key === "deductions") return money(String(val),currency);
+  if (["starts_at","ends_at","occurred_at","check_in","check_out"].includes(key) && typeof val === "string") return new Date(val).toLocaleString("en-GH",{timeZone:"Africa/Accra",dateStyle:"medium",timeStyle:"short"});
   if (key === "is_head_office") return val ? "Head office" : "Branch";
   if (key === "status" || key === "severity" || key === "attendance") return String(val).replaceAll("_"," ").replace(/^./,c=>c.toUpperCase());
   return String(val);
@@ -214,7 +227,7 @@ function availableDutyAction(record:Item):"check-in"|"check-out"|null {
   if(record.check_out)return null;
   if(record.check_in)return now<=end+12*60*60*1000?"check-out":null;
   if(String(record.attendance)==="absent")return null;
-  return now>=start-60*60*1000&&now<=end?"check-in":null;
+  return now>=start-60*60*1000&&now<end?"check-in":null;
 }
 function Brand({small=false}:{small?:boolean}) {
   return <div className="brand"><div className="brand-symbol"><ShieldHalf size={small?21:26} strokeWidth={1.8}/></div>
@@ -303,7 +316,7 @@ function labelOf(record:Item,resource:string) {
 function Exports({rows,columns,title}:{rows:Item[];columns:{key:string;title:string}[];title:string}) {
   const download=()=>{
     const escape=(value:string)=>'"'+value.replaceAll('"','""')+'"';
-    const csv=[columns.map(c=>escape(c.title)).join(","),...rows.map(r=>columns.map(c=>escape(formatCell(r[c.key],c.key))).join(","))].join("\r\n");
+    const csv=[columns.map(c=>escape(c.title)).join(","),...rows.map(r=>columns.map(c=>escape(formatCell(r[c.key],c.key,typeof r.currency==="string"?r.currency:undefined))).join(","))].join("\r\n");
     const url=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));
     const a=document.createElement("a");a.href=url;a.download=`icommand360-${title.toLowerCase().replaceAll(" ","-")}.csv`;a.click();
     URL.revokeObjectURL(url);
@@ -315,16 +328,19 @@ export default function Home() {
   const [booting,setBooting]=useState(true);
   const [person,setPerson]=useState<Person|null>(null);
   const [organisations,setOrganisations]=useState<Organisation[]>([]);
-  const [branches,setBranches]=useState<Branch[]>([]);
+  const [branchData,setBranches]=useState<Branch[]>([]);
+  const [branchesKey,setBranchesKey]=useState("");
   const [branchId,setBranchId]=useState<number|null>(null);
-  const [branding,setBranding]=useState<Branding|null>(null);
+  const [brandingData,setBranding]=useState<Branding|null>(null);
+  const [brandingKey,setBrandingKey]=useState("");
   const [orgId,setOrgId]=useState<number|null>(null);
   const [section,setSection]=useState("overview");
   const [menuOpen,setMenuOpen]=useState(false);
-  const [overview,setOverview]=useState<Overview|null>(null);
-  const [items,setItems]=useState<Item[]>([]);
+  const [overviewData,setOverview]=useState<Overview|null>(null);
+  const [itemData,setItems]=useState<Item[]>([]);
   const [page,setPage]=useState(1);
-  const [total,setTotal]=useState(0);
+  const [itemTotal,setTotal]=useState(0);
+  const [loadedKey,setLoadedKey]=useState("");
   const [search,setSearch]=useState("");
   const [loading,setLoading]=useState(false);
   const [attendanceBusy,setAttendanceBusy]=useState<number|null>(null);
@@ -336,6 +352,42 @@ export default function Home() {
   const [refs,setRefs]=useState<Record<string,Item[]>>({});
   const [saving,setSaving]=useState(false);
   const [inspection,setInspection]=useState<Inspection|null>(null);
+  const companyKey=JSON.stringify([person?.username??null,orgId]);
+  const scopeKey=JSON.stringify([companyKey,branchId,section]);
+  const recordKey=JSON.stringify([scopeKey,page]);
+  const companyRef=useRef(companyKey),scopeRef=useRef(scopeKey),recordRef=useRef(recordKey);
+  companyRef.current=companyKey;scopeRef.current=scopeKey;recordRef.current=recordKey;
+  const brandVersion=useRef(0),branchVersion=useRef(0),recordVersion=useRef(0),editorVersion=useRef(0),inspectionVersion=useRef(0);
+  const [editorScope,setEditorScope]=useState(""),[inspectionScope,setInspectionScope]=useState("");
+  const branches=branchesKey===companyKey?branchData:[];
+  const branding=brandingKey===companyKey?brandingData:null;
+  const overview=loadedKey===recordKey?overviewData:null;
+  const items=loadedKey===recordKey?itemData:[];
+  const total=loadedKey===recordKey?itemTotal:0;
+  const sidebarRef=useRef<HTMLElement|null>(null),menuButton=useRef<HTMLButtonElement|null>(null),closeButton=useRef<HTMLButtonElement|null>(null);
+  useEffect(()=>{
+    if(!menuOpen)return;
+    const media=window.matchMedia("(max-width:1024px)");
+    if(!media.matches){setMenuOpen(false);return;}
+    closeButton.current?.focus();
+    const keydown=(e:KeyboardEvent)=>{
+      if(e.key==="Escape"){e.preventDefault();setMenuOpen(false);return;}
+      if(e.key!=="Tab")return;
+      const controls=Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>("button:not([disabled]),a[href],input:not([disabled]),select:not([disabled])")??[]).filter(el=>el.getClientRects().length>0);
+      if(!controls.length)return;
+      const first=controls[0],last=controls[controls.length-1];
+      if(e.shiftKey&&(document.activeElement===first||!sidebarRef.current?.contains(document.activeElement))){e.preventDefault();last.focus();}
+      else if(!e.shiftKey&&(document.activeElement===last||!sidebarRef.current?.contains(document.activeElement))){e.preventDefault();first.focus();}
+    };
+    const resize=()=>{if(!media.matches)setMenuOpen(false);};
+    document.addEventListener("keydown",keydown);media.addEventListener("change",resize);
+    return()=>{document.removeEventListener("keydown",keydown);media.removeEventListener("change",resize);if(media.matches)menuButton.current?.focus();};
+  },[menuOpen]);
+  useEffect(()=>{
+    editorVersion.current++;inspectionVersion.current++;
+    setModal(null);setEditing(null);setInspection(null);setRefs({});setError("");setAttendanceNotice("");
+  },[scopeKey]);
+
 
   const bootstrap=useCallback(async()=>{
     try{
@@ -344,7 +396,8 @@ export default function Home() {
       const management = me.is_superuser || me.grants.some(g=>
         ["executive","admin","operations","hr","finance"].includes(g.role)
         && !g.region_id && !g.client_id && !g.site_id);
-      setSection(management?"overview":"my-shifts");
+      const clientOnly=!me.is_superuser&&me.grants.length>0&&me.grants.every(g=>g.role==="client");
+      setSection(clientOnly?"client-portal":management?"overview":"my-shifts");
       const result=await api<{results:Organisation[]}>("/organisations/");
       setOrganisations(result.results);
       setOrgId(previous=>previous&&result.results.some(o=>o.id===previous)?previous:result.results[0]?.id||null);
@@ -354,50 +407,58 @@ export default function Home() {
   useEffect(()=>{bootstrap()},[bootstrap]);
 
   const refreshBrand=useCallback(async()=>{
-    if(!person || !orgId){setBranding(null);return;}
-    try{setBranding(await api<Branding>(`/branding/?organisation_id=${orgId}`));}
-    catch{setBranding(null);}
-  },[person,orgId]);
-  useEffect(()=>{refreshBrand()},[refreshBrand]);
+    const version=++brandVersion.current;
+    if(!person||!orgId){setBranding(null);setBrandingKey("");return;}
+    try{const result=await api<Branding>(`/branding/?organisation_id=${orgId}`);
+      if(version===brandVersion.current&&companyRef.current===companyKey){setBranding(result);setBrandingKey(companyKey);}}
+    catch{if(version===brandVersion.current&&companyRef.current===companyKey){setBranding(null);setBrandingKey("");}}
+  },[person,orgId,companyKey]);
+  useEffect(()=>{void refreshBrand();return()=>{brandVersion.current++;}},[refreshBrand]);
 
   const refreshBranches=useCallback(async()=>{
-    if(!person||!orgId){setBranches([]);setBranchId(null);return;}
+    const version=++branchVersion.current;
+    if(!person||!orgId){setBranches([]);setBranchesKey("");setBranchId(null);return;}
     try{
-      const result=await api<{results:Branch[] }>(`/branches/?organisation=${orgId}`);
+      const result=await api<{results:Branch[]}>(`/branches/?organisation=${orgId}`);
+      if(version!==branchVersion.current||companyRef.current!==companyKey)return;
       const permitted=result.results;
-      setBranches(permitted);
+      setBranches(permitted);setBranchesKey(companyKey);
       const headOfficePermission=person.is_superuser||person.grants.some(g=>
         g.organisation_id===orgId && ["admin","executive","operations","hr","finance"].includes(g.role)
         && !g.branch_id && !g.region_id && !g.site_id && !g.client_id);
-      setBranchId(previous=>{
-        if(previous && permitted.some(b=>b.id===previous))return previous;
-        return headOfficePermission?null:permitted[0]?.id??null;
-      });
-    }catch{setBranches([]);setBranchId(null);}
-  },[person,orgId]);
-  useEffect(()=>{refreshBranches()},[refreshBranches]);
-
+      setBranchId(previous=>previous&&permitted.some(b=>b.id===previous)?previous:headOfficePermission?null:permitted[0]?.id??null);
+    }catch{if(version===branchVersion.current&&companyRef.current===companyKey){setBranches([]);setBranchesKey("");setBranchId(null);}}
+  },[person,orgId,companyKey]);
+  useEffect(()=>{void refreshBranches();return()=>{branchVersion.current++;}},[refreshBranches]);
 
   const load=useCallback(async()=>{
-    if(["appearance","workflows","finances","access","ledger","procurement","patrol","control-room","my-response-alerts","resilience","attendance-reviews","shift-handovers"].includes(section))return;
-    if(!orgId && section!=="my-shifts" && section!=="my-payslips")return;
+    if(recordRef.current!==recordKey)return;
+    const version=++recordVersion.current;
+    if(["client-service","client-portal","tenant-plans","appearance","workflows","finances","access","ledger","procurement","patrol","control-room","my-response-alerts","resilience","attendance-reviews","shift-handovers"].includes(section)){setLoading(false);return;}
+    if(!orgId&&section!=="my-shifts"&&section!=="my-payslips")return;
+    const current=()=>version===recordVersion.current&&recordRef.current===recordKey;
     setLoading(true);setError("");
     try{
       if(section==="overview"){
         const response=await api<Overview>(`/overview/?organisation_id=${orgId}${branchId?"&branch_id="+branchId:""}`);
-        setOverview(response);
-      } else {
+        if(!current())return;
+        setOverview(response);setItems([]);setTotal(0);
+      }else{
         const own=section.startsWith("my-");
-        const result=await api<{results:Item[];count:number}|Item[]>(own?`/${section}/`:`/${section}/?organisation=${orgId}&page=${page}${branchId&&!["branches","regions"].includes(section)?"&branch="+branchId:""}`);
-        setItems(Array.isArray(result)?result:result.results);
-        setTotal(Array.isArray(result)?result.length:result.count);
+        const dutyQuery=new URLSearchParams();if(orgId)dutyQuery.set("organisation",String(orgId));if(branchId!==null)dutyQuery.set("branch",String(branchId));
+        const result=await api<{results:Item[];count:number}|Item[]>(own?`/${section}/${section==="my-shifts"?"?"+dutyQuery.toString():""}`:`/${section}/?organisation=${orgId}&page=${page}${branchId&&!["branches","regions"].includes(section)?"&branch="+branchId:""}`);
+        if(!current())return;
+        setItems(Array.isArray(result)?result:result.results);setTotal(Array.isArray(result)?result.length:result.count);setOverview(null);
       }
-    }catch(e){setError(e instanceof Error?e.message:"Unable to retrieve records");}finally{setLoading(false);}
-  },[orgId,branchId,section,page]);
-  useEffect(()=>{if(person)load()},[person,load]);
-  useEffect(()=>{setPage(1);setSearch("");setItems([]);setOverview(null)},[section,orgId,branchId]);
+      setLoadedKey(recordKey);
+    }catch(e){if(current()){setError(e instanceof Error?e.message:"Unable to retrieve records");setLoadedKey("");}}
+    finally{if(current())setLoading(false);}
+  },[orgId,branchId,section,page,recordKey]);
+  useEffect(()=>{if(person)void load();return()=>{recordVersion.current++;}},[person,load]);
+  useEffect(()=>{setPage(1);setSearch("");},[section,orgId,branchId]);
 
   const selfDutyAction=async(record:Item)=>{
+    const capturedScope=scopeKey;
     const action=availableDutyAction(record);
     const id=Number(record.id);
     if(!action||!Number.isInteger(id)||attendanceBusy!==null)return;
@@ -408,12 +469,14 @@ export default function Home() {
       confirmLabel:action==="check-in"?"Record check-in":"Record check-out",
       tone:"standard",
     })))return;
+    if(scopeRef.current!==capturedScope)return;
     setAttendanceBusy(id);setAttendanceNotice("");setError("");
     try{
       await api(`/my-shifts/${id}/${action}/`,{method:"POST",body:"{}"});
+      if(scopeRef.current!==capturedScope)return;
       setAttendanceNotice(`Duty ${action==="check-in"?"check-in":"check-out"} recorded. Your supervisor can review the timestamp.`);
       await load();
-    }catch(e){setError(e instanceof Error?e.message:"Unable to record attendance");}
+    }catch(e){if(scopeRef.current===capturedScope)setError(e instanceof Error?e.message:"Unable to record attendance");}
     finally{setAttendanceBusy(null);}
   };
 
@@ -435,20 +498,22 @@ export default function Home() {
   },[person,orgId,branchId,section]);
 
   const openEditor=async(record?:Item)=>{
-    setError("");setEditing(record||null);setModal(record?"edit":"add");
+    const version=++editorVersion.current;
+    setEditorScope(scopeKey);setRefs({});setError("");setEditing(record||null);setModal(record?"edit":"add");
     const fields=structure[section]?.fields||[];
     const defaults:Record<string,string>={};
-    for(const f of fields)defaults[f.name]=record&&record[f.name]!=null?String(record[f.name]):String(f.choices?.[0]?.value||"");
+    for(const f of fields)defaults[f.name]=record&&record[f.name]!=null?(f.kind==="datetime-local"?ghanaInput(String(record[f.name])):String(record[f.name])):String(f.choices?.[0]?.value||"");
     setValues(defaults);
     const resources=[...new Set(fields.map(f=>f.ref).filter(Boolean))] as string[];
     const results=await Promise.all(resources.map(async r=>{
-      try{const ownerBranch=editing?Number(editing.branch||branchId||0):branchId;
+      try{const ownerBranch=record?Number(record.branch||branchId||0):branchId;
         const result=await api<{results:Item[]}>(`/${r}/?organisation=${orgId}&page_size=100${ownerBranch&&r!=="regions"?"&branch="+ownerBranch:""}`);
         return [r,result.results] as const;}catch{return[r,[]] as const;}}));
-    setRefs(Object.fromEntries(results));
+    if(version===editorVersion.current&&scopeRef.current===scopeKey)setRefs(Object.fromEntries(results));
   };
   const saveRecord=async(e:React.FormEvent)=>{
-    e.preventDefault();if(!orgId)return;
+    e.preventDefault();if(!orgId||scopeRef.current!==editorScope||saving)return;
+    const capturedScope=scopeKey;
     setSaving(true);setError("");
     const form:Record<string,unknown>={organisation:orgId};
     if(!["branches","regions"].includes(section)){
@@ -460,32 +525,32 @@ export default function Home() {
       const raw=values[f.name]||"";
       if(!raw){if(editing)form[f.name]=(f.ref||f.kind==="date"||f.kind==="datetime-local")?null:"";continue;}
       if(f.ref||f.kind==="number")form[f.name]=Number(raw);
-      else if(f.kind==="datetime-local")form[f.name]=new Date(raw).toISOString();
+      else if(f.kind==="datetime-local"){const stamp=ghanaInputToUtc(raw);if(!stamp){setSaving(false);setError("Choose a valid Ghana date and time.");return;}form[f.name]=stamp;}
       else form[f.name]=raw;
     }
     try{
       await api(`/${section}/${editing?`${editing.id}/`:""}`,{
         method:editing?"PATCH":"POST",body:JSON.stringify(form)
       });
-      setModal(null);setEditing(null);await load();
-    }catch(e){setError(e instanceof Error?e.message:"Save was unsuccessful");}
+      if(scopeRef.current===capturedScope){setModal(null);setEditing(null);await load();}
+    }catch(e){if(scopeRef.current===capturedScope)setError(e instanceof Error?e.message:"Save was unsuccessful");}
     finally{setSaving(false);}
   };
   const inspect=async(kind:"region"|"client",id:number)=>{
-    setError("");
-    try {const data=await api<Item>(kind==="region"?`/region-supervision/?region_id=${id}&organisation_id=${orgId}${branchId?"&branch_id="+branchId:""}`:`/client-account/?client_id=${id}`);setInspection({kind,data});}
-    catch(e){setError(e instanceof Error?e.message:"Unable to load details");}
+    const version=++inspectionVersion.current;setInspection(null);setError("");
+    try {const data=await api<Item>(kind==="region"?`/region-supervision/?region_id=${id}&organisation_id=${orgId}${branchId?"&branch_id="+branchId:""}`:`/client-account/?client_id=${id}`);if(version===inspectionVersion.current&&scopeRef.current===scopeKey){setInspection({kind,data});setInspectionScope(scopeKey);}}
+    catch(e){if(version===inspectionVersion.current&&scopeRef.current===scopeKey)setError(e instanceof Error?e.message:"Unable to load details");}
   };
   const canAppearanceEdit=Boolean(person?.is_superuser || person?.grants.some(g=>g.organisation_id===orgId
     && (g.role==="admin"||g.role==="executive") && !g.branch_id && !g.region_id && !g.site_id && !g.client_id));
   const logout=async()=>{
-    try{await api("/auth/logout/",{method:"POST",body:"{}"});}finally{setPerson(null);setOrganisations([]);setBranches([]);setBranchId(null);setOrgId(null);setBranding(null);setSection("overview");}
+    try{await api("/auth/logout/",{method:"POST",body:"{}"});}finally{brandVersion.current++;branchVersion.current++;recordVersion.current++;editorVersion.current++;inspectionVersion.current++;setLoadedKey("");setBranchesKey("");setBrandingKey("");setPerson(null);setOrganisations([]);setBranches([]);setBranchId(null);setOrgId(null);setBranding(null);setSection("overview");}
   };
 
   if(booting)return <div className="loading-screen"><Brand/><span className="loading-pulse"/><p>Connecting to secure workspace…</p></div>;
   if(!person)return <Login onSuccess={bootstrap}/>;
-  const title=section==="shift-handovers"?"Shift handovers":section==="attendance-reviews"?"Attendance corrections":section==="overview"?"Command overview":section==="appearance"?"Brand & website studio":section==="workflows"?"Staff mobility & branch access":section==="finances"?"Operating budgets & expenses":section==="access"?"Branch user permissions":section==="ledger"?"General ledger & financial reports":section==="procurement"?"Purchasing & supplier payables":section==="patrol"?"Patrol command & checkpoints":section==="control-room"?"Security control room":section==="resilience"?"Platform resilience":section==="my-response-alerts"?"My response alerts":structure[section]?.title||"Operations";
-  const desc=section==="shift-handovers"?"Signed duty briefings, incoming officer acknowledgment and independent branch supervisor decisions.":section==="attendance-reviews"?"Review disputed duty attendance within authorized operating branches, with original timestamps preserved for audit.":section==="overview"?"Your enterprise at a glance. Every site, every shift, every decision.":section==="appearance"?"Your company identity, application colors and website design — managed in one place.":section==="workflows"?"Secure cross-branch transfer requests, independent HQ approvals and manager onboarding.":section==="finances"?"Allocate monthly spending limits, approve branch expenses and record external settlements.":section==="access"?"Manage roles of existing company accounts with audited head-office permission changes.":section==="ledger"?"Balanced journals, monthly period controls, trial balances, and independent branch results.":section==="procurement"?"Supplier management, independent purchase approvals, delivery verification, invoice matching and controlled accounts payable.":section==="patrol"?"Create checkpoint routes, schedule patrols, and review verified site-code submissions by assigned officers.":section==="control-room"?"Track incident intake, responsible responders, operational updates and explicit control-room handovers.":section==="resilience"?"Platform-only visibility into verified evidence backups, malware scanning, offsite recovery and storage pressure.":section==="my-response-alerts"?"Internal response assignments and SLA notifications visible to your authorized account.":structure[section]?.description;
+  const title=section==="client-portal"?"My client service portal":section==="client-service"?"Client service releases":section==="shift-handovers"?"Shift handovers":section==="attendance-reviews"?"Attendance corrections":section==="overview"?"Command overview":section==="tenant-plans"?"Company plan & usage":section==="appearance"?"Brand & website studio":section==="workflows"?"Staff mobility & branch access":section==="finances"?"Operating budgets & expenses":section==="access"?"Branch user permissions":section==="ledger"?"General ledger & financial reports":section==="procurement"?"Purchasing & supplier payables":section==="patrol"?"Patrol command & checkpoints":section==="control-room"?"Security control room":section==="resilience"?"Platform resilience":section==="my-response-alerts"?"My response alerts":structure[section]?.title||"Operations";
+  const desc=section==="client-portal"?"Only separately approved status summaries for your authorized sites.":section==="client-service"?"Review minimal service status sharing under verified contracts and consent.":section==="shift-handovers"?"Signed duty briefings, incoming officer acknowledgment and independent branch supervisor decisions.":section==="attendance-reviews"?"Review disputed duty attendance within authorized operating branches, with original timestamps preserved for audit.":section==="overview"?"Your enterprise at a glance. Every site, every shift, every decision.":section==="tenant-plans"?"Independently reviewed commercial terms and advisory company usage.":section==="appearance"?"Your company identity, application colors and website design — managed in one place.":section==="workflows"?"Secure cross-branch transfer requests, independent HQ approvals and manager onboarding.":section==="finances"?"Allocate monthly spending limits, approve branch expenses and record external settlements.":section==="access"?"Manage roles of existing company accounts with audited head-office permission changes.":section==="ledger"?"Balanced journals, monthly period controls, trial balances, and independent branch results.":section==="procurement"?"Supplier management, independent purchase approvals, delivery verification, invoice matching and controlled accounts payable.":section==="patrol"?"Create checkpoint routes, schedule patrols, and review verified site-code submissions by assigned officers.":section==="control-room"?"Track incident intake, responsible responders, operational updates and explicit control-room handovers.":section==="resilience"?"Platform-only visibility into verified evidence backups, malware scanning, offsite recovery and storage pressure.":section==="my-response-alerts"?"Internal response assignments and SLA notifications visible to your authorized account.":structure[section]?.description;
   const config=structure[section];
   const visible=items.filter(row=>Object.values(row).some(value=>typeof value==="string"&&value.toLowerCase().includes(search.toLowerCase())));
   const currentOrg=organisations.find(o=>o.id===orgId);
@@ -496,7 +561,11 @@ export default function Home() {
     && (!g.branch_id || g.branch_id===branchId)).map(g=>g.role);
   const hasManagementRole=(role:string)=>managementRoles.includes(role);
   const fullAccess=person.is_superuser||hasManagementRole("admin")||hasManagementRole("executive");
+  const clientOnly=!person.is_superuser&&person.grants.length>0&&person.grants.every(g=>g.role==="client");
   const ownNav=nav.filter(n=>{
+    if(clientOnly)return n.id==="client-portal";
+    if(n.id==="client-portal")return false;
+    if(n.id==="client-service")return person.is_superuser||managementRoles.some(r=>["admin","executive","operations"].includes(r));
     if(n.id==="resilience")return person.is_superuser;
     if(n.id==="workflows")return person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&
       ["admin","executive","operations","hr"].includes(g.role) &&
@@ -509,7 +578,7 @@ export default function Home() {
       ["admin","executive","finance"].includes(r));
     if(n.id==="procurement")return person.is_superuser||managementRoles.some(r=>
       ["admin","executive","finance","operations"].includes(r));
-    if(n.id==="appearance")return canAppearanceEdit;
+    if(n.id==="appearance"||n.id==="tenant-plans")return canAppearanceEdit;
     if(n.id==="branches"||n.id==="regions")return managementRoles.some(r=>["admin","executive","operations","hr","finance"].includes(r));
     if(n.id==="control-room")return person.is_superuser||person.grants.some(g=>
       g.organisation_id===orgId &&
@@ -532,22 +601,20 @@ export default function Home() {
     return false;
   });
 
-  const themeStyle=branding?{
-    "--brand-accent":branding.portal_accent, "--brand-sidebar":branding.portal_sidebar,
-    "--brand-gold":branding.portal_highlight
-  } as CSSProperties:undefined;
+  const themeStyle=themeTokens(branding) as CSSProperties;
   return <div className="app-shell" style={themeStyle}>
-    <aside className={`sidebar ${menuOpen?"sidebar-open":""}`}>
-      <div className="sidebar-top"><Brand small/><button className="sidebar-close icon-button" aria-label="Close menu" onClick={()=>setMenuOpen(false)}><X size={20}/></button></div>
+    <a className="skip-to-content" href="#workspace-main">Skip to workspace</a>
+    <aside ref={sidebarRef} id="workspace-sidebar" className={`sidebar ${menuOpen?"sidebar-open":""}`}>
+      <div className="sidebar-top"><Brand small/><button ref={closeButton} className="sidebar-close icon-button" aria-label="Close menu" onClick={()=>setMenuOpen(false)}><X size={20}/></button></div>
       <div className="workspace-label">YOUR WORKSPACE</div>
       <div className="workspace-pill"><div className="workspace-mark">{branding?.logo_url?.startsWith("https://")?
       <img src={branding.logo_url} alt="Organization logo" referrerPolicy="no-referrer"/>:
       (branding?.short_name||currentOrg?.name||"I").charAt(0).toUpperCase()}</div><div><strong>{branding?.display_name||currentOrg?.name||"iCommand360"}</strong><small>Enterprise workspace</small></div><ChevronDown size={15}/></div>
-      <nav aria-label="Primary navigation">{groups.map(group=>{
+      <nav aria-label="Primary navigation" id="primary-navigation">{groups.map(group=>{
         const children=ownNav.filter(n=>n.group===group);
         if(!children.length)return null;
-        return <div className="nav-group" key={group}><div className="nav-label">{group}</div>
-          {children.map(({id,label,icon:Icon})=><button key={id} onClick={()=>{setSection(id);setMenuOpen(false)}} className={`nav-link ${section===id?"active":""}`}>
+        return <div className="nav-group" key={group} role="group" aria-label={group}><div className="nav-label" aria-hidden="true">{group}</div>
+          {children.map(({id,label,icon:Icon})=><button key={id} onClick={()=>{setSection(id);setMenuOpen(false)}} aria-current={section===id?"page":undefined} className={`nav-link ${section===id?"active":""}`}>
             <Icon size={19} strokeWidth={1.8}/><span>{label}</span>{section===id&&<span className="nav-active-dot"/>}
           </button>)}
         </div>;
@@ -555,20 +622,20 @@ export default function Home() {
       <div className="sidebar-bottom"><div className="secure-notice"><ShieldCheck size={19}/><div><strong>Protected environment</strong><span>Role-controlled access</span></div></div>
         <div className="sidebar-foot"><span>COMMAND360</span><span>FOUNDATION v0.2</span></div></div>
     </aside>
-    {menuOpen&&<div className="sidebar-overlay" onClick={()=>setMenuOpen(false)}/>}
-    <div className="main-shell">
-      <header className="topbar"><div className="topbar-left"><button className="mobile-toggle icon-button" aria-label="Open menu" onClick={()=>setMenuOpen(true)}><Menu size={22}/></button>
+    {menuOpen&&<div className="sidebar-overlay" aria-hidden="true" onClick={()=>setMenuOpen(false)}/>}
+    <div className="main-shell" inert={menuOpen}>
+      <header className="topbar"><div className="topbar-left"><button ref={menuButton} className="mobile-toggle icon-button" aria-label="Open menu" aria-expanded={menuOpen} aria-controls="workspace-sidebar" onClick={()=>setMenuOpen(true)}><Menu size={22}/></button>
         <div className="topbar-crumb">WORKSPACE <ChevronRight size={14}/> <strong>{title}</strong></div></div>
         <div className="topbar-right"><span className="env-chip"><span/> SECURE WORKSPACE</span><span className="topbar-divider"/>
-          <button className="topbar-refresh icon-button" title="Refresh records" onClick={()=>load()}><RefreshCw size={18}/></button>
+          <button className="topbar-refresh icon-button" aria-label="Refresh records" title="Refresh records" onClick={()=>load()}><RefreshCw size={18}/></button>
           <div className="topbar-user"><span className="avatar">{person.username.slice(0,2).toUpperCase()}</span><div><strong>{person.username}</strong><small>{person.is_superuser?"System administrator":person.grants[0]?.role||"Employee"}</small></div></div>
-          <button className="icon-button" title="Sign out" onClick={logout}><LogOut size={19}/></button></div>
+          <button className="icon-button" aria-label="Sign out" title="Sign out" onClick={logout}><LogOut size={19}/></button></div>
       </header>
-      <main className="content">
+      <main id="workspace-main" tabIndex={-1} className="content">
         <section className="page-header"><div><div className="page-kicker"><span className="live-dot"/> iCOMMAND360 ENTERPRISE OPERATIONS</div>
           <h1>{title}</h1><p>{desc}</p></div>
           <div className="header-actions">
-            {organisations.length>1&&<select className="org-select" aria-label="Choose organization" value={orgId||""} onChange={e=>setOrgId(Number(e.target.value))}>
+            {organisations.length>1&&<select className="org-select" aria-label="Choose organization" value={orgId||""} onChange={e=>{setBranchId(null);setOrgId(Number(e.target.value));}}>
               {organisations.map(org=><option key={org.id} value={org.id}>{org.name}</option>)}</select>}
             {branches.length>0&&<select className="org-select branch-select" aria-label="Select operating branch" value={branchId??"all"}
               onChange={e=>setBranchId(e.target.value==="all"?null:Number(e.target.value))}>
@@ -582,6 +649,7 @@ export default function Home() {
             {canCreate&&<button className="primary" onClick={()=>openEditor()}><Plus size={17}/> New record</button>}
           </div>
         </section>
+        <div key={scopeKey} className="workspace-content">
         {!orgId&&section!=="resilience"&&section!=="attendance-reviews"&&section!=="shift-handovers"&&!section.startsWith("my-")?<section className="empty-state welcome-empty"><Building2 size={35}/><h3>Set up your first organization</h3>
           <p>Ask the system administrator to create the organization and assign you an access grant. No company data is loaded by default.</p></section>:
         section==="resilience" && person.is_superuser?
@@ -601,8 +669,14 @@ export default function Home() {
             canManage={person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&
               ["admin","executive","operations","supervisor"].includes(g.role) &&
               !g.region_id && !g.site_id && !g.client_id && (!g.branch_id || !branchId || g.branch_id===branchId))}/>
-        :section==="appearance" && orgId?
-          <AppearanceStudio orgId={orgId} initial={branding} editable={canAppearanceEdit} onSaved={(next)=>setBranding(next)}/>:
+        :section==="client-portal" && clientOnly && orgId?
+          <ClientServicePortal orgId={orgId} branchId={null} clientMode/>:
+        section==="client-service" && orgId && !clientOnly?
+          <ClientServicePortal orgId={orgId} branchId={branchId} clientMode={false}/>:
+        section==="tenant-plans" && orgId && canAppearanceEdit?
+          <TenantPlans key={String(orgId)} orgId={orgId}/>:
+        section==="appearance" && orgId?
+          <AppearanceStudio orgId={orgId} initial={branding} editable={canAppearanceEdit} onSaved={(next)=>{if(companyRef.current===companyKey){setBranding(next);setBrandingKey(companyKey);}}}/>:
         section==="workflows" && orgId?
           <BranchWorkflows organisationId={orgId} branchId={branchId} currentUsername={person.username}
             canRequest={person.is_superuser||person.grants.some(g=>g.organisation_id===orgId &&
@@ -647,7 +721,7 @@ export default function Home() {
           {loading&&!overview?<div className="panel loading-panel">Loading live business indicators…</div>:overview&&<>
             <div className="insight-strip"><div className="insight-icon"><Activity size={22}/></div>
               <div><strong>Operational intelligence</strong><span>These indicators come from the private operational database. No synthetic reporting figures.</span></div>
-              <div className="insight-date">AS OF {new Date(overview.as_of).toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"})}</div>
+              <div className="insight-date">AS OF {new Date(overview.as_of).toLocaleDateString("en-GH",{timeZone:"Africa/Accra",day:"numeric",month:"short",year:"numeric"})}</div>
             </div>
             <div className="scope-strip"><Building2 size={16}/>
               <strong>{overview.scope==="head_office_consolidated"?"Head office · Consolidated across branches":
@@ -663,7 +737,7 @@ export default function Home() {
               <MetricCard label="Managed sites" value={overview.metrics.sites.toLocaleString()} icon={MapPin} sub="Operational locations"/>
               <MetricCard label="Open incidents" value={overview.metrics.open_incidents.toLocaleString()} icon={Siren} sub="Requires response or follow-up"/>
               <MetricCard label="Active contracts" value={overview.metrics.active_contracts.toLocaleString()} icon={FileCheck2} sub="Signed and in force"/>
-              <MetricCard label="Receivables" value={money(overview.metrics.outstanding_receivables)} icon={Wallet} sub="Issued invoices less payments"/>
+              <MetricCard label="Receivables" value={money(overview.metrics.outstanding_receivables,overview.metrics.currency)} icon={Wallet} sub="Issued invoices less payments"/>
             </section>
             {overview.scope==="head_office_consolidated"&&<BranchNetwork branches={overview.branches}
               selected={branchId} onSelect={(id)=>setBranchId(id)}/>}
@@ -679,7 +753,7 @@ export default function Home() {
               <section className="panel renewals-panel"><div className="panel-head"><div><div className="panel-kicker">COMMERCIAL OVERSIGHT</div><h2>Contract renewals</h2></div><FileClock size={20}/></div>
                 {overview.renewals.length?<div className="renewals">{overview.renewals.map(c=><div className="renewal-row" key={c.id}>
                   <div className="renewal-icon"><FileText size={18}/></div><div><strong>{c.client}</strong><span>{c.title}</span></div>
-                  <div className="renewal-date">{new Date(c.ends_on+"T00:00:00").toLocaleDateString("en-GH",{day:"numeric",month:"short"})}</div></div>)}</div>
+                  <div className="renewal-date">{new Date(c.ends_on+"T00:00:00Z").toLocaleDateString("en-GH",{timeZone:"Africa/Accra",day:"numeric",month:"short"})}</div></div>)}</div>
                   :<div className="section-empty"><FileCheck2 size={25}/><strong>No renewals due in 60 days</strong><span>Contract expiry alerts are generated from registered dates.</span></div>}
                 <button className="panel-link" onClick={()=>setSection("contracts")}>View contracts <ArrowRight size={17}/></button>
               </section>
@@ -697,6 +771,14 @@ export default function Home() {
           <span className="result-count">{total.toLocaleString()} record{total===1?"":"s"}</span>
         </div>
         {error&&<div className="inline-error"><AlertCircle size={17}/>{error}</div>}
+        {section==="sites"&&orgId&&canEdit&&<LocationPolicyStudio orgId={orgId} branchId={branchId}/>}
+        {section==="employees"&&orgId&&canEdit&&<WorkforceReviews key={"workforce:"+orgId+":"+String(branchId)} orgId={orgId} branchId={branchId}/>}
+        {section==="payroll-runs"&&orgId&&(person.is_superuser||person.grants.some(g=>g.organisation_id===orgId&&["admin","executive","finance"].includes(g.role)&&!g.branch_id&&!g.region_id&&!g.site_id&&!g.client_id))&&<PayrollReleaseReviews orgId={orgId} branchId={branchId}/>}
+        {section==="payroll-runs"&&orgId&&<PayrollAdjustmentProposals orgId={orgId} branchId={branchId}/>}
+        {section==="invoices"&&orgId&&<ReceivablePosting key={"ar-postings:"+orgId+":"+String(branchId)} orgId={orgId} branchId={branchId}/>}
+        {section==="invoices"&&orgId&&<ContractInvoiceDrafts key={"contract-billing:"+orgId+":"+String(branchId)} orgId={orgId} branchId={branchId}/>}
+        {section==="invoices"&&orgId&&<CustomerCreditProposals key={"customer-credit:"+orgId+":"+String(branchId)} orgId={orgId} branchId={branchId}/>}
+        {section==="invoices"&&orgId&&<ReceivableReminders key={"receivables:"+orgId+":"+String(branchId)} orgId={orgId} branchId={branchId}/>}
         {section==="my-shifts"&&<AttendanceCorrections mode="mine" organisation={orgId} branch={branchId}/>}
         {section==="my-shifts"&&<p className="duty-attestation-hint"><ShieldCheck size={16}/> Duty check-in/out records your personal declaration and the server timestamp. It does not independently verify your location.</p>}
         {attendanceNotice&&section==="my-shifts"&&<div className="duty-success"><Check size={16}/>{attendanceNotice}</div>}
@@ -709,7 +791,7 @@ export default function Home() {
           </article>)}</div>}
           <div className="table-scroll"><table><thead><tr>{(config?.columns||[]).map(c=><th key={c.key}>{c.title}</th>)}{section==="my-shifts"&&<th>Duty action</th>}{canEdit&&config?.fields&&<th className="action-header">Action</th>}</tr></thead>
             <tbody>{!loading&&visible.map((record,index)=><tr key={String(record.id||index)}>{(config?.columns||[]).map(c=><td key={c.key}>
-              {c.key==="status"||c.key==="severity"||c.key==="attendance"?<StatusTag value={String(record[c.key]||"unknown")}/>:c.key==="name"||c.key==="full_name"||c.key==="title"?<strong>{formatCell(record[c.key],c.key)}</strong>:formatCell(record[c.key],c.key)}
+              {c.key==="status"||c.key==="severity"||c.key==="attendance"?<StatusTag value={String(record[c.key]||"unknown")}/>:c.key==="name"||c.key==="full_name"||c.key==="title"?<strong>{formatCell(record[c.key],c.key,typeof record.currency==="string"?record.currency:undefined)}</strong>:formatCell(record[c.key],c.key,typeof record.currency==="string"?record.currency:undefined)}
             </td>)}{section==="my-shifts"&&<td>{availableDutyAction(record)?<button className="duty-action-btn" type="button" disabled={attendanceBusy!==null} onClick={()=>selfDutyAction(record)}>{attendanceBusy===Number(record.id)?"Recording…":availableDutyAction(record)==="check-in"?"Check in":"Check out"}</button>:<span className="duty-muted">{record.check_out?"Completed":record.check_in?"Contact supervisor":"Outside window"}</span>}</td>}{canEdit&&config?.fields&&<td className="actions-cell">{section==="clients"&&<button className="table-action account-action" onClick={()=>inspect("client",Number(record.id))}>Account <ArrowRight size={14}/></button>}<button className="table-action" onClick={()=>openEditor(record)}>Edit <ArrowRight size={14}/></button></td>}</tr>)}</tbody></table></div>
           {loading?<div className="section-empty"><RefreshCw className="spin" size={25}/><strong>Retrieving records…</strong></div>:
           !visible.length?<div className="section-empty empty-table"><ClipboardList size={29}/><strong>{search?"No matching records":"No records yet"}</strong>
@@ -719,10 +801,11 @@ export default function Home() {
             <div><button disabled={page===1} onClick={()=>setPage(p=>p-1)}><ChevronLeft size={17}/></button><button disabled={page*30>=total} onClick={()=>setPage(p=>p+1)}><ChevronRight size={17}/></button></div></div>}
         </section>
         <div className="footer-note"><LockKeyhole size={15}/> Access is controlled by your company administrators. Record changes are audited.</div></>}
+        </div>
       </main>
     </div>
-    <InspectionDialog inspection={inspection} onClose={()=>setInspection(null)}/>
-    {modal&&config?.fields&&<Dialog title={editing?`Edit ${config.title.toLowerCase()}`:`Add ${config.title.toLowerCase()}`} onClose={()=>{setModal(null);setError("")}}>
+    <InspectionDialog inspection={inspectionScope===scopeKey?inspection:null} onClose={()=>{inspectionVersion.current++;setInspection(null);}}/>
+    {modal&&editorScope===scopeKey&&config?.fields&&<Dialog title={editing?`Edit ${config.title.toLowerCase()}`:`Add ${config.title.toLowerCase()}`} onClose={()=>{editorVersion.current++;setModal(null);setError("")}}>
       <form className="record-form" onSubmit={saveRecord}><p className="form-intro">Fields are validated on the server. Cross-company records cannot be linked.</p>
         <div className="form-grid">{config.fields.map(field=><label className={field.kind==="textarea"?"span-two":""} key={field.name}>
           {field.label}{field.required&&<span className="required">*</span>}

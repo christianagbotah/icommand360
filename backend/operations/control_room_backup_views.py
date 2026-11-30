@@ -232,7 +232,10 @@ def case_backups(request):
         ControlRoomCase.objects.select_related("incident","incident__site"),
         pk=int(raw),
     )
-    if not _can_manage(request.user,case.incident.organisation_id,case.incident.branch_id):
+    incident=case.incident
+    if (not incident.branch_id or incident.branch.organisation_id!=incident.organisation_id
+            or incident.site.organisation_id!=incident.organisation_id or incident.site.branch_id!=incident.branch_id
+            or not _can_manage(request.user,incident.organisation_id,incident.branch_id)):
         return Response({"detail":"Case not found."},status=404)
     return Response({
         "case":case.pk,

@@ -808,3 +808,41 @@
 .handover-export-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;font-size:13px}
 .handover-export-actions a.secondary{display:inline-flex;gap:7px;align-items:center;text-decoration:none;min-height:36px;padding:9px 13px;border:1px solid #b7ccda;border-radius:9px}
 .handover-export-actions small{opacity:.8}
+
+/* Branch-specific, future-only handover follow-up targets. */
+.handover-policy{display:grid;gap:16px}
+.handover-policy .handover-section-head h3{display:flex;align-items:center;gap:8px}
+.handover-policy .handover-meta{display:flex;align-items:center;gap:7px}
+.handover-policy-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:12px}
+.handover-policy-form label{display:grid;gap:6px;font-weight:600;color:#325269;font-size:13px}
+.handover-policy-form input{min-width:0;width:100%;border:1px solid #b9cede;border-radius:9px;padding:11px;background:white;color:#17384f}
+.handover-policy-form .handover-policy-reason{grid-column:1/-1}
+.handover-policy-form button{justify-self:start}
+@media(max-width:660px){.handover-policy-form{grid-template-columns:1fr}}
+
+/* E01: accessible, responsive workspace navigation and controls. */
+.skip-to-content{position:fixed;top:8px;left:8px;z-index:200;transform:translateY(-160%);background:#fff;color:#183c51;border:2px solid var(--teal);padding:12px 18px;border-radius:8px;font-weight:700}
+.skip-to-content:focus{transform:translateY(0)}
+.workspace-content{min-width:0;display:flow-root}
+.app-shell :is(button,a,select,input,textarea):focus-visible{outline:3px solid var(--brand-accent,var(--teal));outline-offset:3px}
+.sidebar :is(button,a):focus-visible{outline:2px solid #fff;outline-offset:-3px}
+.sidebar{scrollbar-color:var(--brand-accent,#419b94) transparent;background:var(--brand-sidebar,#15263a)}
+.sidebar::-webkit-scrollbar-track{background:transparent}
+.sidebar::-webkit-scrollbar-thumb{background:var(--brand-accent,#419b94)}
+.nav-label{font-size:10px;letter-spacing:1.2px;color:#a3b5c6}
+.nav-link{min-height:44px}
+.handover-form-grid>*{min-width:0}
+.handover-form-grid :is(input,select,textarea){max-width:100%;min-width:0;width:100%}
+@media(min-width:1100px){.metrics-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:1024px){.sidebar:not(.sidebar-open){visibility:hidden;pointer-events:none}.sidebar.sidebar-open{visibility:visible}.sidebar{width:min(304px,calc(100vw - 32px))}}
+@media(max-width:660px){.header-actions{flex-wrap:wrap;align-items:stretch}.header-actions>*{min-width:0;max-width:100%}.header-actions .org-select{flex:1 1 150px}.header-actions :is(button,select){min-height:44px}.handover-form-grid :is(button,input,select){min-height:44px}.workspace-content .handover-review-note :is(button,select){max-width:100%;white-space:normal}}
+@media(prefers-reduced-motion:reduce){.sidebar{transition:none}.spin{animation:none}}
+
+/* F01: the saved theme and live preview share validated, contrast-aware tokens. */
+.app-shell .sidebar,.app-shell .sidebar .nav-link,.app-shell .sidebar .nav-label,.app-shell .sidebar .workspace-label,.app-shell .sidebar .workspace-pill strong,.app-shell .sidebar .workspace-pill small,.app-shell .sidebar .sidebar-close{color:var(--brand-sidebar-foreground,#fff)}
+.app-shell .sidebar .nav-link.active,.app-shell .sidebar .nav-link:hover{background:var(--brand-accent);color:var(--brand-accent-foreground,#fff)}
+.app-shell .sidebar :is(button,a):focus-visible{outline-color:var(--brand-sidebar-foreground,#fff)}
+.app-shell :is(.primary,.patrol-primary,.command-room-primary,.ic-confirm-approve){background:var(--brand-accent);border-color:var(--brand-accent);color:var(--brand-accent-foreground,#fff)}
+.portal-preview-canvas aside,.portal-preview-canvas .mock-link,.portal-preview-canvas .mock-subtitle{color:var(--brand-sidebar-foreground,#fff)}
+.portal-preview-canvas .mock-active{background:var(--brand-accent);color:var(--brand-accent-foreground,#fff)}
+.palette-preset[aria-pressed=true]{outline:2px solid var(--brand-accent,var(--teal));outline-offset:2px}

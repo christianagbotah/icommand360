@@ -10,10 +10,10 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .control_room_assignment_service import escalate_assignment, is_valid_responder
+from .control_room_assignment_service import escalate_assignment, is_valid_responder, responder_availability
 from .models import (
     AuditEvent, ControlRoomAssignmentEscalation, ControlRoomCase,
-    ControlRoomEvent,
+    ControlRoomEvent, Employee,
 )
 
 
@@ -76,8 +76,12 @@ def decide_assignment(request, case_id):
         case = get_object_or_404(
             ControlRoomCase.objects.select_for_update(), pk=case_id,
         )
-        if not case.assigned_to_id or case.assigned_to.user_id != request.user.pk:
+        if not case.assigned_to_id:
             return Response({"detail": "Assignment not found."}, status=404)
+        person=Employee.objects.select_for_update(of=("self",)).select_related("user").get(pk=case.assigned_to_id)
+        if person.user_id != request.user.pk:
+            return Response({"detail": "Assignment not found."}, status=404)
+        case.assigned_to=person
         if not _permitted(request.user, case):
             return Response({"detail": "This assignment is no longer authorized."}, status=403)
         if case.assignment_generation != generation:
@@ -94,6 +98,9 @@ def decide_assignment(request, case_id):
             return Response({
                 "detail": "Acceptance deadline passed. The control room must reassign the task."
             }, status=409)
+        availability=responder_availability(case.assigned_to,case,now)
+        if action=="accept" and not availability["capacity_available"]:
+            return Response({"detail":"Another active response assignment exists. Contact the manager or decline this task."},status=409)
         case.assignment_status = "accepted" if action == "accept" else "declined"
         case.assignment_responded_at = now
         case.save(update_fields=["assignment_status", "assignment_responded_at", "updated_at"])
@@ -110,11 +117,13 @@ def decide_assignment(request, case_id):
             changes={
                 "branch_id": case.incident.branch_id, "case_id": case.pk,
                 "assignment_generation": generation, "recorded_at": now.isoformat(),
-                "note": note, "digital_confirmation_only": True,
+                "note": note, "digital_confirmation_only": True, "availability_at_decision":availability, "event_id":event.pk,
             },
         )
         if action == "decline":
             escalate_assignment(
                 case, ControlRoomAssignmentEscalation.Reason.DECLINED, now=now
             )
-    return Response({"ok": True, "task": _task(case)})
+    response=Response({"ok": True, "task": _task(case),"receipt":{"event_id":event.pk,"generation":generation,"decision":action,"recorded_at":now.isoformat(),"physical_arrival_verified":False}})
+    response["Cache-Control"]="private, no-store"
+    return response

@@ -126,7 +126,7 @@ def payment_plans(request):
         list(models.PurchaseOrder.objects.select_for_update().filter(pk__in=po_ids).order_by("pk"))
         invoices = {
             invoice.pk: invoice
-            for invoice in models.SupplierInvoice.objects.select_for_update().filter(
+            for invoice in models.SupplierInvoice.objects.select_for_update(of=("self",)).filter(
                 pk__in=ids
             ).select_related("journal")
         }
@@ -197,7 +197,7 @@ def payment_plan_decision(request, pk):
         list(models.PurchaseOrder.objects.select_for_update().filter(pk__in=po_ids).order_by("pk"))
         invoice_ids = sorted({row["invoice_id"] for row in rows})
         invoices = {
-            obj.pk: obj for obj in models.SupplierInvoice.objects.select_for_update().filter(
+            obj.pk: obj for obj in models.SupplierInvoice.objects.select_for_update(of=("self",)).filter(
                 pk__in=invoice_ids
             ).select_related("journal")
         }

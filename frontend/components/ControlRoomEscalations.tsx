@@ -17,7 +17,7 @@ function csrftoken(){
   return match?decodeURIComponent(match[1]):"";
 }
 function date(value:string|null){
-  return value?new Date(value).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"}):"—";
+  return value?new Date(value).toLocaleString("en-GH",{timeZone:"Africa/Accra",dateStyle:"medium",timeStyle:"short"}):"—";
 }
 async function api<T>(path:string,opts:RequestInit={}):Promise<T>{
   const response=await fetch("/api/v1/control-room/assignment-escalations/"+path,{

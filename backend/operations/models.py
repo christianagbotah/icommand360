@@ -384,6 +384,7 @@ class Payment(TimeStamped):
     reference = models.CharField(max_length=120)
     received_on = models.DateField()
     amount = models.DecimalField(max_digits=15, decimal_places=2)
+    reversed_at = models.DateTimeField(null=True, blank=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=["organisation", "reference"], name="unique_payment_ref")]
     def clean(self):
@@ -462,4 +463,34 @@ from .control_room_assignment_models import ControlRoomAssignmentEscalation  # n
 from .control_room_backup_models import ControlRoomBackupResponder  # noqa: E402
 from .control_room_evidence_models import IncidentEvidence  # noqa: E402
 from .attendance_correction_models import AttendanceCorrection  # noqa: E402
-from .shift_handover_models import ShiftHandover  # noqa: E402
+from .shift_handover_models import ShiftHandover, ShiftHandoverFollowupPolicy  # noqa: E402
+
+from .handover_reminder_models import HandoverReminder, ScanCheckpoint  # noqa: E402
+
+from .handover_escalation_models import HandoverEscalation  # noqa: E402
+
+from .equipment_custody_models import SiteEquipment, EquipmentReconciliation, EquipmentRecovery  # noqa: E402
+
+from .offline_receipt_models import OfflineDutyReceipt  # noqa: E402
+
+from .staffing_models import ShiftStaffingTarget  # noqa: E402
+
+from .contract_response_models import ContractResponseTarget  # noqa: E402
+
+from .workforce_review_models import StaffCredential, StaffLeaveReview  # noqa: E402
+
+from .customer_credit_models import CustomerCreditProposal  # noqa: E402
+
+from .payroll_adjustment_models import PayrollAdjustmentProposal  # noqa: E402
+
+from .tenant_plan_models import TenantPlanProposal  # noqa: E402
+
+from .post_proof_models import PostVerifierDevice, PostProofChallenge  # noqa: E402
+
+from .client_release_models import ClientServiceRelease  # noqa: E402
+
+from .location_policy_models import SiteLocationPolicy  # noqa: E402
+
+from .payroll_release_models import PayrollReleaseReview  # noqa: E402
+
+from .receivable_action_models import ReceivableAction  # noqa: E402

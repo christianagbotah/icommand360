@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from .models import (
     AccessGrant, AuditEvent, ControlRoomAssignmentEscalation,
-    ControlRoomCase, ControlRoomInboxMessage, Employee,
+    ControlRoomCase, ControlRoomInboxMessage, Employee, Branch, ShiftAssignment,
 )
 from .control_room_alert_service import _inbox, _manager_recipients
 
@@ -33,6 +33,15 @@ def is_valid_responder(person, case, user=None):
             or person.role not in (Employee.Role.CONTROL, Employee.Role.SUPERVISOR)
             or not person.user_id):
         return False
+    if not Branch.objects.filter(pk=person.branch_id,organisation_id=person.organisation_id,status="active").exists():
+        return False
+    # A real case must retain its exact active incident/site/branch identity.
+    # Advisory candidate lists use a scope namespace without a site.
+    if hasattr(case.incident,"site_id"):
+        site=case.incident.site
+        if (site.organisation_id!=case.incident.organisation_id or site.branch_id!=case.incident.branch_id
+                or site.status!="active"):
+            return False
     linked_user = person.user
     if not linked_user.is_active or (user is not None and person.user_id != user.pk):
         return False
@@ -42,6 +51,26 @@ def is_valid_responder(person, case, user=None):
         role__in=["operations", "supervisor", "admin", "executive"],
         region__isnull=True, client__isnull=True, site__isnull=True,
     ).exists()
+
+
+def responder_availability(person, case, now=None):
+    """Recorded roster evidence and concurrent assignments, not physical availability."""
+    now=now or timezone.now()
+    duties=ShiftAssignment.objects.filter(employee=person,shift__organisation_id=person.organisation_id,
+        shift__branch_id=person.branch_id,shift__site__organisation_id=person.organisation_id,
+        shift__site__branch_id=person.branch_id,shift__site__status="active",
+        shift__starts_at__lte=now,shift__ends_at__gt=now)
+    current=duties.filter(attendance__in=("present","late"),check_in__isnull=False,check_in__lte=now,check_out__isnull=True).count()
+    scheduled=duties.count()
+    busy=ControlRoomCase.objects.filter(assigned_to=person,incident__organisation_id=person.organisation_id).filter(
+        Q(state="assigned",assignment_status__in=("pending","accepted"))|Q(state="responding"))
+    if getattr(case,"pk",None):
+        busy=busy.exclude(pk=case.pk)
+    count=busy.count()
+    return {"scheduled_duties":scheduled,"recorded_open_checkins":current,
+            "roster_status":"recorded_on_duty" if current==1 and scheduled==1 else "ambiguous_roster" if scheduled>1 else "scheduled_unconfirmed" if scheduled else "not_rostered",
+            "active_response_assignments":count,"capacity_available":count==0,
+            "physical_availability_verified":False}
 
 
 def create_assignment(case, person, now=None):

@@ -1,5 +1,6 @@
 "use client";
 import {useConfirmAction} from "./ConfirmationProvider";
+import HandoverReminderInbox from "./HandoverReminderInbox";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -47,7 +48,7 @@ async function fetchInternal<T>(path:string, options:RequestInit={}):Promise<T>{
 }
 function localTime(v:string|null){
   if(!v)return "—";
-  return new Date(v).toLocaleString("en-GH",{dateStyle:"medium",timeStyle:"short"});
+  return new Date(v).toLocaleString("en-GH",{timeZone:"Africa/Accra",dateStyle:"medium",timeStyle:"short"});
 }
 function shortName(text:string){return text.replaceAll("_"," ")}
 function sectionIcon(kind:Alert["kind"]){return kind==="ack_overdue"?"Acknowledgment overdue":"Response start overdue"}
@@ -240,7 +241,7 @@ export function ControlRoomInbox(){
     }catch(e){setError(e instanceof Error?e.message:"Unable to mark notification as read.")}
     finally{setBusy(null)}
   }
-  return <section className="command-inbox">
+  return <><section className="command-inbox">
     <div className="command-inbox-heading">
       <div><h3><BellRing size={19}/> My response notifications</h3>
         <p>Assigned responder messages and time-sensitive control-room alerts.</p></div>
@@ -261,7 +262,7 @@ export function ControlRoomInbox(){
         </article>)}
       </div>}
     <p className="command-alert-disclaimer">Notifications are visible only while signed into iCommand360. Reading one does not acknowledge or complete the related security response.</p>
-  </section>;
+  </section><HandoverReminderInbox/></>;
 }
 
 
