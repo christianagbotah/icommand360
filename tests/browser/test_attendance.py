@@ -5,6 +5,7 @@ No production credentials, database, domain, network side effects or customer da
 """
 import json
 import os
+import re
 from pathlib import Path
 import sys
 
@@ -300,8 +301,9 @@ def run():
                 # Wait for the refreshed corrected case, not a timed sleep or
                 # stale notification, before a different session reads it.
                 corrected_case = receiver_handover.locator(".handover-case").filter(
-                    has_text=f"HANDOVER #{corrected_row['id']}")
-                expect(corrected_case.locator(".handover-state-received")).to_be_visible()
+                    has=receiver.locator(".handover-case-top").get_by_text(
+                        re.compile(rf"HANDOVER #{corrected_row['id']}$")))
+                expect(corrected_case.locator(".handover-state-pending_supervisor")).to_be_visible()
                 supervisor_handover.get_by_role("button", name="Refresh", exact=True).click()
                 supervisor_handover.get_by_role(
                     "button", name="Supervisor approve").click()
