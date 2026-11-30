@@ -1,5 +1,6 @@
 """Scoped HR credential review and leave planning, with no sensitive evidence uploads."""
 from datetime import timedelta
+import uuid
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import F,Q
@@ -134,7 +135,8 @@ def leave_reviews(request):
             employee__organisation_id=F("organisation_id"),branch__organisation_id=F("organisation_id"),
             employee__branch_id=F("branch_id"))).select_related("employee","branch")
         page=positive(request.query_params.get("page","1"),"page",100000)
-        return reply({"results":[{**_leave(r),"can_review":r.state=="pending" and request.user.pk not in (r.requested_by_id,r.employee.user_id)} for r in qs.order_by("-requested_at","-pk")[(page-1)*25:page*25]],
+        return reply({"results":[{**_leave(r),"can_review":r.state=="pending" and request.user.pk not in (r.requested_by_id,r.employee.user_id),
+            "cancellation":_cancellation_info(r,request.user)} for r in qs.order_by("-requested_at","-pk")[(page-1)*25:page*25]],
             "total":qs.count(),"page":page,"staff":[{"id":e.pk,"name":e.full_name,"branch":e.branch.name} for e in staff.filter(status="active",branch__status="active").select_related("branch").order_by("first_name","last_name","pk")[:200]],
             "notice":"Future leave planning only. No medical details, statutory entitlement calculation, payroll or automatic roster changes."})
     d=request.data
@@ -185,3 +187,134 @@ def leave_decision(request,leave_id):
         row.save(update_fields=["state","reviewed_by","reviewed_at","review_note"])
         _audit(request.user,e,"StaffLeaveReview",row.pk,"staff_leave_reviewed",{"state":row.state,"note":note,"payroll_changed":False,"roster_changed":False})
         return reply(_leave(row))
+
+
+CANCEL_RESOURCE="StaffLeaveCancellation"
+CANCEL_REQUEST="staff_leave_cancellation_requested"
+CANCEL_APPROVED="staff_leave_cancellation_approved"
+CANCEL_REJECTED="staff_leave_cancellation_rejected"
+
+
+def _cancellation_scope(row):
+    return AuditEvent.objects.filter(organisation_id=row.organisation_id,resource=CANCEL_RESOURCE,
+        resource_id__startswith=f"{row.pk}:",changes__leave_id=row.pk,
+        changes__employee_id=row.employee_id,changes__branch_id=row.branch_id)
+
+
+def _cancellation_snapshot(row):
+    return {"leave_id":row.pk,"employee_id":row.employee_id,"branch_id":row.branch_id,
+        "starts_on":row.starts_on.isoformat(),"ends_on":row.ends_on.isoformat(),
+        "original_reviewed_by":row.reviewed_by_id,
+        "original_reviewed_at":row.reviewed_at.isoformat() if row.reviewed_at else None}
+
+
+def _cancellation_history(row):
+    events=list(_cancellation_scope(row).order_by("occurred_at","pk")[:101])
+    if len(events)>100:raise ValueError("Cancellation history requires independent reconciliation.")
+    requests={};decisions={}
+    for event in events:
+        changes=event.changes
+        if not isinstance(changes,dict) or not event.actor_id:raise ValueError("Malformed cancellation history.")
+        if changes.get("snapshot")!=_cancellation_snapshot(row):
+            raise ValueError("Leave terms changed; reconcile the cancellation history.")
+        if event.action==CANCEL_REQUEST:
+            if event.resource_id in requests:raise ValueError("Conflicting cancellation requests.")
+            requests[event.resource_id]=event
+        elif event.action in (CANCEL_APPROVED,CANCEL_REJECTED):
+            origin=requests.get(event.resource_id)
+            if (origin is None or event.resource_id in decisions or
+                changes.get("request_id")!=origin.pk or origin.actor_id==event.actor_id):
+                raise ValueError("Conflicting cancellation decisions.")
+            decisions[event.resource_id]=event
+        else:raise ValueError("Unexpected cancellation event.")
+    pending=[e for key,e in requests.items() if key not in decisions]
+    approved=[e for e in decisions.values() if e.action==CANCEL_APPROVED]
+    if len(pending)>1 or len(approved)>1 or (approved and pending) or bool(approved)!=(row.state=="cancelled"):
+        raise ValueError("Inconsistent leave cancellation history.")
+    return requests,decisions,pending
+
+
+def _cancellation_info(row,user):
+    try:requests,decisions,pending=_cancellation_history(row)
+    except ValueError:
+        return {"state":"reconcile","can_request":False,"can_review":False,"request_id":None}
+    future=(row.state=="acknowledged" and row.starts_on>timezone.localdate(timezone=GHANA) and
+            row.employee.status=="active" and row.branch.status=="active" and
+            row.reviewed_by_id is not None and row.reviewed_at is not None)
+    eligible=future and user.pk!=row.employee.user_id
+    last=next(reversed(decisions.values()),None) if decisions else None
+    return {"state":"pending" if pending else "cancelled" if row.state=="cancelled" else
+        "rejected" if last else "none","can_request":eligible and not pending and len(requests)<49,
+        "can_review":eligible and bool(pending) and pending[0].actor_id!=user.pk,
+        "request_id":pending[0].pk if pending else None,
+        "note":pending[0].changes["note"] if pending else last.changes["note"] if last else ""}
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def leave_cancellation(request,leave_id):
+    d=request.data
+    if not isinstance(d,dict) or d.get("action") not in ("request","approve","reject"):
+        raise ValidationError({"action":"Choose request, approve or reject."})
+    action=d["action"];note=d.get("note")
+    if not isinstance(note,str) or not 10<=len(note.strip())<=700:
+        raise ValidationError({"note":"Provide a 10–700 character rationale without private medical details."})
+    note=note.strip()
+    if action=="request":
+        try:
+            key=uuid.UUID(str(d.get("submission_id")))
+            if key.version!=4 or str(key)!=d.get("submission_id"):raise ValueError()
+        except (ValueError,TypeError,AttributeError):
+            raise ValidationError({"submission_id":"Use a canonical UUID v4."})
+    elif type(d.get("request_id")) is not int or not 0<d["request_id"]<2**63:
+        raise ValidationError({"request_id":"Select a valid cancellation request."})
+    with transaction.atomic():
+        scoped=StaffLeaveReview.objects.filter(pk=leave_id,
+            employee_id__in=_employees(request.user).values("pk"),
+            employee__organisation_id=F("organisation_id"),
+            employee__branch_id=F("branch_id"),branch__organisation_id=F("organisation_id"))
+        employee_id=scoped.values_list("employee_id",flat=True).first()
+        if employee_id is None:return reply({"detail":"Leave review not found."},404)
+        e=_active_employee(request.user,employee_id)
+        if e is None:return reply({"detail":"Employee scope changed."},409)
+        row=scoped.select_for_update(of=("self",)).select_related("employee","branch").filter(employee=e,branch_id=e.branch_id).first()
+        if row is None:return reply({"detail":"Employee scope changed."},409)
+        if request.user.pk==e.user_id:return reply({"detail":"Independent HR action required."},403)
+        try:requests,decisions,pending=_cancellation_history(row)
+        except ValueError as exc:return reply({"detail":str(exc)},409)
+        snap=_cancellation_snapshot(row)
+        if action=="request":
+            identifier=f"{row.pk}:{key}"
+            existing=requests.get(identifier)
+            if existing:
+                if existing.actor_id!=request.user.pk or existing.changes.get("note")!=note:
+                    return reply({"detail":"Submission identifier already used."},409)
+                return reply({"id":existing.pk,"cancellation":_cancellation_info(row,request.user),"replayed":True})
+            if not _cancellation_info(row,request.user)["can_request"]:
+                return reply({"detail":"Only an acknowledged future leave with no pending cancellation is eligible."},409)
+            event=AuditEvent.objects.create(actor=request.user,organisation_id=row.organisation_id,
+                resource=CANCEL_RESOURCE,resource_id=identifier,action=CANCEL_REQUEST,
+                changes={"leave_id":row.pk,"employee_id":e.pk,"branch_id":e.branch_id,
+                         "snapshot":snap,"note":note})
+            return reply({"id":event.pk,"cancellation":_cancellation_info(row,request.user),"replayed":False},201)
+        origin=next((event for event in requests.values() if event.pk==d["request_id"]),None)
+        if origin is None:return reply({"detail":"Cancellation request not found."},404)
+        if origin.actor_id==request.user.pk:return reply({"detail":"A different HR reviewer is required."},403)
+        target=CANCEL_APPROVED if action=="approve" else CANCEL_REJECTED
+        existing=decisions.get(origin.resource_id)
+        if existing:
+            if existing.action==target and existing.actor_id==request.user.pk and existing.changes.get("note")==note:
+                return reply({"cancellation":_cancellation_info(row,request.user),"replayed":True})
+            return reply({"detail":"Cancellation request already decided."},409)
+        if row.state!="acknowledged" or row.starts_on<=timezone.localdate(timezone=GHANA):
+            return reply({"detail":"Leave has started or is no longer acknowledged; use historical reconciliation."},409)
+        if action=="approve" and not _author_still_authorized(origin.actor_id,e.pk):
+            return reply({"detail":"Requester no longer has current HR authority. Reject and submit a fresh request."},409)
+        AuditEvent.objects.create(actor=request.user,organisation_id=row.organisation_id,resource=CANCEL_RESOURCE,
+            resource_id=origin.resource_id,action=target,changes={"leave_id":row.pk,"employee_id":e.pk,
+                "branch_id":e.branch_id,"snapshot":snap,"request_id":origin.pk,"note":note,
+                "roster_changed":False,"payroll_changed":False})
+        if action=="approve":
+            row.state="cancelled"
+            row.save(update_fields=["state"])
+        return reply({"cancellation":_cancellation_info(row,request.user),"replayed":False})
