@@ -414,6 +414,25 @@ class ShiftHandoverTests(TestCase):
         self.assertNotIn("Charged", str(records))
         self.assertEqual(AuditEvent.objects.filter(resource_id=str(h.pk)).count(),1)
 
+    def test_manager_csv_register_neutralizes_disguised_formula_prefixes(self):
+        import csv
+        import io
+        self.make()
+        self.api.force_authenticate(user=self.manager)
+        for name in ("  =1+1", "\uFEFF=1+1", "\u200B@SUM(1,1)", "＝1+1", "\t+1+1"):
+            with self.subTest(name=name):
+                self.site.name=name
+                self.site.save(update_fields=["name"])
+                response=self.api.get("/api/v1/shift-handovers/export/?days=30")
+                self.assertEqual(response.status_code,200)
+                records=list(csv.reader(io.StringIO(response.content.decode("utf-8"))))
+                self.assertEqual(records[1][3],"'" + name.replace("\t"," "))
+        self.site.name='Synthetic, "Quoted site"'
+        self.site.save(update_fields=["name"])
+        response=self.api.get("/api/v1/shift-handovers/export/?days=30")
+        records=list(csv.reader(io.StringIO(response.content.decode("utf-8"))))
+        self.assertEqual(records[1][3],self.site.name)
+
     def test_manager_csv_register_rejects_nonmanager_and_cross_branch_leak(self):
         import csv
         import io
