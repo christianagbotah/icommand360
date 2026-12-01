@@ -27,7 +27,7 @@ from . import control_room_responder_views
 from . import control_room_backup_views
 from . import control_room_evidence_views
 from . import control_room_evidence_custody_views
-from . import resilience_views
+from . import resilience_views, synthetic_drill_views
 from . import control_room_escalation_views
 from . import views, branding_views, branch_reports, transfer_views, invitation_views, access_management, finance_views, ledger_views, procurement_views, credit_views, closure_views, payment_plan_views, bank_views, bank_reversal_views, bank_fee_views, bank_fee_refund_views, bank_exception_views
 
@@ -97,6 +97,8 @@ urlpatterns = [
     path("receivables/reminders/", receivable_reminder_views.reminders),
     path("receivables/reminders/<int:invoice_id>/review/", receivable_reminder_views.review),
     path("control-room/contract-targets/", contract_response_views.targets),
+    path("control-room/drills/", synthetic_drill_views.drills),
+    path("control-room/drills/<int:attempt_id>/review/", synthetic_drill_views.review),
     path("control-room/operator-log/", control_room_reporting_views.operator_log),
     path("control-room/response-report/", control_room_reporting_views.response_report),
     path("control-room/cases/", control_room_views.cases),

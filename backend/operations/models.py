@@ -498,3 +498,5 @@ from .receivable_action_models import ReceivableAction  # noqa: E402
 from .recruitment_models import RecruitmentCase  # noqa: E402
 
 from .personnel_case_models import PersonnelCaseReview  # noqa: E402
+
+from .synthetic_drill_models import SyntheticDrillAttempt  # noqa: E402
