@@ -53,7 +53,43 @@ def asset(path,protected=False):
         if a["state"]!="uploaded" or not re.fullmatch(r"sha256:[a-f0-9]{64}",a.get("digest") or ""):raise ValueError("Missing artifact digest")
     if not 1000<bundle["size"]<200*1024**2 or not 0<receipt["size"]<512:raise ValueError("Unexpected artifact size")
     return tag,name,bundle,receipt
-def verify(path,protected=False,compare=True):
+CACHE_RELATIVE=Path("frontend/.next/server/route-cache")
+CACHE_MISMATCH="RUNTIME_VERIFICATION_FAILED: Unexpected extracted entry: "+str(CACHE_RELATIVE)
+CACHE_HOLD=Path("/root")
+
+def preserve_generated_cache(path,recheck):
+    """Preserve only the known extra Next route cache, then verify every byte.
+    Called under both deployment locks, only in apply mode and never on current.
+    """
+    if path==pointer("current") or process_refs(path) or configured(path) or mounted(path):
+        raise ValueError("Cache recovery refused for active or referenced release")
+    cache=path/CACHE_RELATIVE
+    if not cache.is_dir() or cache.is_symlink() or cache.resolve()!=cache or linked({cache}) or mounted(cache):
+        raise ValueError("Unsafe generated cache path")
+    count=0;size=0
+    for entry in cache.rglob("*"):
+        st=entry.lstat();count+=1
+        if stat.S_ISREG(st.st_mode) and st.st_nlink==1:size+=st.st_size
+        elif not stat.S_ISDIR(st.st_mode):raise ValueError("Unsafe generated cache entry")
+        if count>10000 or size>64*1024**2:raise ValueError("Generated cache exceeds preservation bounds")
+    hold=Path(tempfile.mkdtemp(prefix="icommand360-retained-route-cache-"+path.name[:12]+".",dir=CACHE_HOLD))
+    dest=hold/"route-cache"
+    if cache.stat().st_dev!=hold.stat().st_dev:
+        hold.rmdir()
+        raise ValueError("Cache preservation requires atomic same-filesystem rename")
+    os.rename(cache,dest)
+    try:
+        recheck()
+    except BaseException:
+        if not cache.exists() and not cache.is_symlink():
+            os.rename(dest,cache)
+            hold.rmdir()
+        else:
+            print("CACHE_PRESERVED_RESTORE_REQUIRED",path.name,str(hold),flush=True)
+        raise
+    print("GENERATED_CACHE_PRESERVED",path.name,str(hold),"bytes="+str(size),flush=True)
+
+def verify(path,protected=False,compare=True,apply=False):
     tag,name,bundle,receipt=asset(path,protected)
     if disk()["available"]<2*1024**3+bundle["size"]:raise ValueError("No transient space")
     with tempfile.TemporaryDirectory(prefix="icommand360-retention-") as tmp:
@@ -64,8 +100,13 @@ def verify(path,protected=False,compare=True):
         args=["python3",str(VERIFIER),str(base/name),path.name,checksum]
         if compare:args+=["--tree",str(path)]
         # Only safe archive verifier diagnostics; not arbitrary service/config output.
-        result=subprocess.run(args,capture_output=True,text=True,timeout=180)
-        if result.returncode:raise ValueError(result.stderr.strip()[:240] or "Archive verification failed")
+        def recheck():
+            result=subprocess.run(args,capture_output=True,text=True,timeout=180)
+            if result.returncode:raise ValueError(result.stderr.strip()[:240] or "Archive verification failed")
+        try:recheck()
+        except ValueError as exc:
+            if not (apply and compare and str(exc)==CACHE_MISMATCH):raise
+            preserve_generated_cache(path,recheck)
     print("RECOVERABLE",tag,path.name,"sha256="+checksum,"tree="+str(compare),flush=True)
     return tag
 def health(current):
@@ -167,14 +208,14 @@ def main():
     current,rollback=pointer("current"),pointer("rollback")
     if current==rollback:raise ValueError("Distinct rollback required")
     health(current);schema(current);schema(rollback)
-    verify(current,True,False);verify(rollback,True,True)
+    verify(current,True,False);verify(rollback,True,True,args.apply)
     print("PROTECTED",current.name,rollback.name,flush=True)
     candidates=sorted(p for p in RELEASES.iterdir() if p not in (current,rollback) and p.is_dir() and not p.is_symlink() and SHA.fullmatch(p.name))
     refs=linked(candidates);removed=0;total=0
     for path in candidates:
         try:
             if path in refs or configured(path) or process_refs(path) or mounted(path):raise ValueError("External reference or mount")
-            tag=verify(path)
+            tag=verify(path,False,True,args.apply)
             size=int(run("du","-sxB1",str(path),timeout=60).split()[0])
             if pointer("current")!=current or pointer("rollback")!=rollback:raise ValueError("Pointers changed")
             if process_refs(path) or mounted(path) or configured(path):raise ValueError("Reference appeared")
