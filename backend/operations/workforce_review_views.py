@@ -2,8 +2,8 @@
 from datetime import timedelta
 import uuid
 from django.contrib.auth import get_user_model
-from django.db import transaction
-from django.db.models import F,Q
+from django.db import transaction,IntegrityError
+from django.db.models import F,Q,Exists,OuterRef,Count
 from django.utils import timezone
 from rest_framework.decorators import api_view,permission_classes
 from rest_framework.permissions import IsAuthenticated
@@ -34,13 +34,33 @@ def _audit(user,employee,resource,pk,action,changes):
         resource_id=str(pk),action=action,changes={"employee_id":employee.pk,"branch_id":employee.branch_id,**changes})
 
 
-def _credential(row):
+def _renewal_source_valid(source):
+    return bool(source and source.state=="acknowledged" and source.expires_on is not None and
+        source.reviewed_by_id is not None and source.reviewed_at is not None and source.requested_by_id!=source.reviewed_by_id)
+
+
+def _renewal_valid(source,item):
+    return (_renewal_source_valid(source) and source.pk!=item.pk and source.employee_id==item.employee_id and
+        all(getattr(source,field)==getattr(item,field) for field in ("category","title","issuer")) and
+        item.issued_on>source.issued_on and item.expires_on is not None and item.expires_on>source.expires_on and
+        item.issued_on<=timezone.localdate(timezone=GHANA)<=item.expires_on)
+
+
+def _credential(row,user=None):
+    pending=getattr(row,"has_pending_renewal",None)
+    acknowledged=getattr(row,"has_acknowledged_renewal",None)
+    if pending is None or acknowledged is None:
+        states=set(row.renewals.filter(state__in=("pending","acknowledged"),employee_id=row.employee_id).values_list("state",flat=True))
+        pending="pending" in states;acknowledged="acknowledged" in states
     today=timezone.localdate(timezone=GHANA)
     expiry="not_recorded" if row.expires_on is None else "expired" if row.expires_on<today else "due_soon" if row.expires_on<=today+timedelta(days=30) else "current"
     return {"id":row.pk,"employee":row.employee_id,"employee_name":row.employee.full_name,
         "branch":row.employee.branch.name,"category":row.category,"title":row.title,"issuer":row.issuer,
         "issued_on":row.issued_on.isoformat(),"expires_on":row.expires_on.isoformat() if row.expires_on else None,
-        "expiry":expiry,"state":row.state,"review_note":row.review_note}
+        "expiry":expiry,"state":row.state,"review_note":row.review_note,"renewal_of":row.renewal_of_id,
+        "renewal_state":"acknowledged" if acknowledged else "pending" if pending else "none",
+        "can_renew":bool(user and user.pk!=row.employee.user_id and _renewal_source_valid(row) and not pending and not acknowledged
+            and row.employee.status=="active" and row.employee.branch.status=="active")}
 
 
 def _review_data(request):
@@ -67,14 +87,29 @@ def _active_employee(user,pk):
 def credentials(request):
     if request.method=="GET":
         staff=_scope(request,_employees(request.user))
-        qs=StaffCredential.objects.filter(employee_id__in=staff.values("pk")).select_related("employee__branch")
+        successors=StaffCredential.objects.filter(renewal_of_id=OuterRef("pk"),employee_id=OuterRef("employee_id"))
+        qs=StaffCredential.objects.filter(employee_id__in=staff.values("pk")).select_related("employee__branch").annotate(
+            has_pending_renewal=Exists(successors.filter(state="pending")),
+            has_acknowledged_renewal=Exists(successors.filter(state="acknowledged")))
+        term=request.query_params.get("search","").strip()
+        staff_term=request.query_params.get("staff_search","").strip()
+        if len(term)>100 or len(staff_term)>100:raise ValidationError({"search":"Search is too long."})
+        if term:qs=qs.filter(Q(employee__first_name__icontains=term)|Q(employee__last_name__icontains=term)|
+            Q(employee__employee_number__icontains=term)|Q(title__icontains=term)|Q(issuer__icontains=term))
+        if staff_term:staff=staff.filter(Q(first_name__icontains=staff_term)|Q(last_name__icontains=staff_term)|Q(employee_number__icontains=staff_term))
+        today=timezone.localdate(timezone=GHANA);limit=today+timedelta(days=30)
+        current=Q(state="acknowledged",has_acknowledged_renewal=False)
+        filters={"pending":Q(state="pending"),"acknowledged":Q(state="acknowledged"),"rejected":Q(state="rejected"),
+            "expiring":current&Q(expires_on__lte=limit),"expired":current&Q(expires_on__lt=today),
+            "due_soon":current&Q(expires_on__gte=today,expires_on__lte=limit),"current":current&Q(expires_on__gt=limit),
+            "not_recorded":current&Q(expires_on__isnull=True),"superseded":Q(has_acknowledged_renewal=True)}
+        summary=qs.aggregate(**{key:Count("pk",filter=where) for key,where in filters.items()},all=Count("pk"))
         state=request.query_params.get("state","all")
-        if state not in ("all","pending","acknowledged","rejected","expiring"):raise ValidationError({"state":"Invalid status."})
-        if state=="expiring":qs=qs.filter(state="acknowledged",expires_on__lte=timezone.localdate(timezone=GHANA)+timedelta(days=30))
-        elif state!="all":qs=qs.filter(state=state)
+        if state!="all" and state not in filters:raise ValidationError({"state":"Invalid status."})
+        if state!="all":qs=qs.filter(filters[state])
         page=positive(request.query_params.get("page","1"),"page",100000)
-        return reply({"results":[{**_credential(r),"can_review":r.state=="pending" and request.user.pk not in (r.requested_by_id,r.employee.user_id)} for r in qs.order_by("-requested_at","-pk")[(page-1)*25:page*25]],
-            "total":qs.count(),"page":page,"staff":[{"id":e.pk,"name":e.full_name,"branch":e.branch.name}
+        return reply({"results":[{**_credential(r,request.user),"can_review":r.state=="pending" and request.user.pk not in (r.requested_by_id,r.employee.user_id)} for r in qs.order_by("-requested_at","-pk")[(page-1)*25:page*25]],
+            "total":qs.count(),"summary":summary,"page":page,"staff":[{"id":e.pk,"name":e.full_name,"branch":e.branch.name}
                 for e in staff.filter(status="active",branch__status="active").select_related("branch").order_by("first_name","last_name","pk")[:200]],
             "notice":"HR metadata only; no identity scans or evidence documents. Acknowledgment records review, not independently certified licensing."})
     d=request.data
@@ -113,11 +148,58 @@ def credential_review(request,credential_id):
         if item.state!="pending":return reply({"detail":"Already reviewed."},409)
         if action=="acknowledge" and not _author_still_authorized(item.requested_by_id,e.pk):
             return reply({"detail":"Request author no longer has current HR authority. Reject and submit a fresh record."},409)
+        if action=="acknowledge" and item.renewal_of_id is not None:
+            source=StaffCredential.objects.select_for_update(of=("self",)).filter(pk=item.renewal_of_id,employee=e).first()
+            if not _renewal_valid(source,item):
+                return reply({"detail":"Renewal source or validity changed. Reject and reconcile the credential history."},409)
         item.state="acknowledged" if action=="acknowledge" else "rejected"
         item.reviewed_by=request.user;item.reviewed_at=timezone.now();item.review_note=note
         item.save(update_fields=["state","reviewed_by","reviewed_at","review_note"])
         _audit(request.user,e,"StaffCredential",item.pk,"staff_credential_reviewed",{"state":item.state,"note":note,"licence_independently_certified":False})
         return reply(_credential(item))
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def credential_renewal(request,credential_id):
+    d=request.data
+    if not isinstance(d,dict):raise ValidationError({"detail":"Submit JSON."})
+    issued=day(d.get("issued_on"),"issued_on")
+    expires=day(d.get("expires_on"),"expires_on")
+    try:
+        key=uuid.UUID(str(d.get("submission_id")))
+        if key.version!=4 or str(key)!=d.get("submission_id"):raise ValueError()
+    except (ValueError,TypeError,AttributeError):
+        raise ValidationError({"submission_id":"Use a canonical UUID v4."})
+    with transaction.atomic():
+        employee_id=StaffCredential.objects.filter(pk=credential_id,employee_id__in=_employees(request.user).values("pk")).values_list("employee_id",flat=True).first()
+        if employee_id is None:return reply({"detail":"Credential not found."},404)
+        e=_active_employee(request.user,employee_id)
+        if e is None:return reply({"detail":"Employee scope changed."},409)
+        if e.user_id==request.user.pk:return reply({"detail":"Independent HR recording required."},403)
+        source=StaffCredential.objects.select_for_update(of=("self",)).filter(pk=credential_id,employee=e).first()
+        if source is None:return reply({"detail":"Credential not found."},404)
+        prior=StaffCredential.objects.filter(employee=e,renewal_submission_id=key).first()
+        if prior:
+            if prior.requested_by_id!=request.user.pk or prior.renewal_of_id!=source.pk or prior.issued_on!=issued or prior.expires_on!=expires:
+                return reply({"detail":"Submission identifier already used."},409)
+            return reply({**_credential(prior,request.user),"replayed":True})
+        if StaffCredential.objects.filter(renewal_of=source,state__in=("pending","acknowledged")).exists():
+            return reply({"detail":"Credential already has a pending or acknowledged renewal."},409)
+        item=StaffCredential(employee=e,category=source.category,title=source.title,issuer=source.issuer,
+            issued_on=issued,expires_on=expires,requested_by=request.user,renewal_of=source,renewal_submission_id=key)
+        if not _renewal_valid(source,item):
+            return reply({"detail":"Renew a reviewed expiring credential with a later issue date and extended, current expiry."},409)
+        if StaffCredential.objects.filter(employee=e,category=item.category,title=item.title,issuer=item.issuer,
+            issued_on=issued,expires_on=expires,state__in=("pending","acknowledged")).exists():
+            return reply({"detail":"Matching credential metadata already exists."},409)
+        try:
+            with transaction.atomic():item.save()
+        except IntegrityError:
+            return reply({"detail":"Renewal or retry identity already exists."},409)
+        _audit(request.user,e,"StaffCredential",item.pk,"staff_credential_renewal_requested",
+            {"renewal_of":source.pk,"metadata_only":True})
+        return reply({**_credential(item,request.user),"replayed":False},201)
 
 
 def _leave(row):

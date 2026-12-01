@@ -165,3 +165,73 @@ class WorkforceReviewTests(TestCase):
         self.assertEqual(self.api.post(url,{"action":"approve","request_id":audit.pk,
             "note":"Independent synthetic cancellation review."},format="json").status_code,409)
         self.assertEqual(StaffLeaveReview.objects.get(pk=pk).state,"acknowledged")
+
+
+    def _reviewed_credential(self):
+        self.api.force_authenticate(self.hr)
+        response=self.api.post(self.credential,{"employee":self.employee.pk,"category":"licence","title":"Synthetic licence",
+            "issuer":"Synthetic issuer","issued_on":(self.today-timedelta(days=60)).isoformat(),
+            "expires_on":(self.today+timedelta(days=5)).isoformat()},format="json")
+        self.assertEqual(response.status_code,201,response.data)
+        pk=response.data["id"]
+        self.api.force_authenticate(self.reviewer)
+        self.assertEqual(self.api.post(f"{self.credential}{pk}/review/",{"action":"acknowledge",
+            "note":"Independent metadata review only."},format="json").status_code,200)
+        self.api.force_authenticate(self.hr)
+        return pk
+
+    def _renewal_body(self):
+        return {"issued_on":self.today.isoformat(),"expires_on":(self.today+timedelta(days=365)).isoformat(),
+            "submission_id":str(uuid.uuid4())}
+
+    def test_credential_renewal_preserves_original_until_independent_acknowledgment(self):
+        pk=self._reviewed_credential()
+        old=StaffCredential.objects.get(pk=pk)
+        body=self._renewal_body();url=f"{self.credential}{pk}/renewal/"
+        r=self.api.post(url,body,format="json")
+        self.assertEqual(r.status_code,201,r.data)
+        new=r.data["id"]
+        self.assertTrue(self.api.post(url,body,format="json").data["replayed"])
+        self.assertEqual(self.api.post(url,{**body,"submission_id":str(uuid.uuid4())},format="json").status_code,409)
+        self.assertEqual(self.api.get(self.credential+"?state=due_soon").data["total"],1)
+        decision={"action":"acknowledge","note":"Independent renewed metadata review."}
+        review=f"{self.credential}{new}/review/"
+        self.assertEqual(self.api.post(review,decision,format="json").status_code,403)
+        self.api.force_authenticate(self.other)
+        self.assertEqual(self.api.post(url,body,format="json").status_code,404)
+        self.assertEqual(self.api.post(review,decision,format="json").status_code,404)
+        self.api.force_authenticate(self.reviewer)
+        self.assertEqual(self.api.post(review,decision,format="json").status_code,200)
+        old.refresh_from_db()
+        self.assertEqual(old.state,"acknowledged")
+        self.assertEqual(old.expires_on,self.today+timedelta(days=5))
+        self.assertEqual(self.api.get(self.credential+"?state=expiring").data["total"],0)
+        listing=self.api.get(self.credential+"?state=superseded").data
+        self.assertEqual(listing["results"][0]["id"],pk)
+        self.assertEqual(listing["summary"]["current"],1)
+        self.assertEqual(listing["summary"]["superseded"],1)
+
+    def test_credential_renewal_rejects_stale_source_and_allows_new_attempt(self):
+        pk=self._reviewed_credential()
+        body=self._renewal_body();url=f"{self.credential}{pk}/renewal/"
+        first=self.api.post(url,body,format="json")
+        self.assertEqual(first.status_code,201,first.data)
+        StaffCredential.objects.filter(pk=pk).update(issuer="Changed synthetic issuer")
+        self.api.force_authenticate(self.reviewer)
+        review=f"{self.credential}{first.data['id']}/review/"
+        decision={"action":"acknowledge","note":"Independent renewed metadata review."}
+        self.assertEqual(self.api.post(review,decision,format="json").status_code,409)
+        self.assertEqual(self.api.post(review,{**decision,"action":"reject"},format="json").status_code,200)
+        self.api.force_authenticate(self.hr)
+        second=self.api.post(url,self._renewal_body(),format="json")
+        self.assertEqual(second.status_code,201,second.data)
+        self.assertNotEqual(first.data["id"],second.data["id"])
+
+    def test_credential_renewal_requires_later_valid_dates_and_independent_employee(self):
+        pk=self._reviewed_credential()
+        body=self._renewal_body();url=f"{self.credential}{pk}/renewal/"
+        self.assertEqual(self.api.post(url,{**body,"expires_on":self.today.isoformat()},format="json").status_code,409)
+        self.assertEqual(self.api.post(url,{**body,"issued_on":(self.today+timedelta(days=1)).isoformat()},format="json").status_code,409)
+        self.employee.user=self.hr;self.employee.save(update_fields=["user"])
+        self.assertEqual(self.api.post(url,body,format="json").status_code,403)
+        self.assertEqual(StaffCredential.objects.count(),1)

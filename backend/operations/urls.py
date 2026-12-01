@@ -82,6 +82,7 @@ urlpatterns = [
     path("workforce/recruitment/<int:case_id>/decision/", recruitment_views.decide),
     path("workforce/credentials/", workforce_review_views.credentials),
     path("workforce/credentials/<int:credential_id>/review/", workforce_review_views.credential_review),
+    path("workforce/credentials/<int:credential_id>/renewal/", workforce_review_views.credential_renewal),
     path("workforce/leave-reviews/", workforce_review_views.leave_reviews),
     path("workforce/leave-reviews/<int:leave_id>/review/", workforce_review_views.leave_decision),
     path("workforce/leave-reviews/<int:leave_id>/cancellation/", workforce_review_views.leave_cancellation),
