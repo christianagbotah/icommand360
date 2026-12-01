@@ -1,6 +1,7 @@
 "use client";
 import {themeTokens} from "../lib/brandTheme";
 import {formatMoney,ghanaInput,ghanaInputToUtc} from "../lib/ghanaFormat";
+import {csvRows} from "../lib/csvSafety";
 import {useConfirmAction} from "../components/ConfirmationProvider";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -317,8 +318,7 @@ function labelOf(record:Item,resource:string) {
 }
 function Exports({rows,columns,title}:{rows:Item[];columns:{key:string;title:string}[];title:string}) {
   const download=()=>{
-    const escape=(value:string)=>'"'+value.replaceAll('"','""')+'"';
-    const csv=[columns.map(c=>escape(c.title)).join(","),...rows.map(r=>columns.map(c=>escape(formatCell(r[c.key],c.key,typeof r.currency==="string"?r.currency:undefined))).join(","))].join("\r\n");
+    const csv=csvRows([columns.map(c=>c.title),...rows.map(r=>columns.map(c=>formatCell(r[c.key],c.key,typeof r.currency==="string"?r.currency:undefined)))]);
     const url=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));
     const a=document.createElement("a");a.href=url;a.download=`icommand360-${title.toLowerCase().replaceAll(" ","-")}.csv`;a.click();
     URL.revokeObjectURL(url);
