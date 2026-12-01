@@ -132,12 +132,17 @@ with sync_playwright() as p:
 
         recruitment=requester.get_by_role("region",name="Recruitment and onboarding")
         recruitment.get_by_role("button",name="Open recruitment register",exact=True).click()
-        recruitment.get_by_label("Branch",exact=True).select_option(str(branch.pk))
+        available=requester.request.get(origin+f"/api/v1/workforce/recruitment/?organisation={org_id}&branch={branch.pk}")
+        assert available.ok, f"Recruitment branch options returned HTTP {available.status}"
+        assert [b["id"] for b in available.json()["branches"]]==[branch.pk]
+        selector=recruitment.get_by_role("combobox",name="Recruitment operating branch",exact=True)
+        expect(selector).to_be_visible()
+        selector.select_option(str(branch.pk))
         recruitment.get_by_label("Internal applicant reference",exact=True).fill("APP-BROWSER-001")
         recruitment.get_by_label("Proposed employee number",exact=True).fill("REC-BROWSER-001")
         recruitment.get_by_label("First name",exact=True).fill("Synthetic")
         recruitment.get_by_label("Last name",exact=True).fill("Recruitment Candidate")
-        recruitment.get_by_label("Proposed start date",exact=True).fill((date-timedelta(days=7)).isoformat())
+        recruitment.get_by_label("Proposed start date",exact=True).fill((timezone.localdate(timezone=GHANA)+timedelta(days=1)).isoformat())
         recruitment.get_by_label("Recruitment rationale",exact=False).fill("Synthetic candidate application from branch HR.")
         recruitment.get_by_role("button",name="Submit recruitment application",exact=True).click()
         confirm(requester)

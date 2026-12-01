@@ -235,3 +235,13 @@ class WorkforceReviewTests(TestCase):
         self.employee.user=self.hr;self.employee.save(update_fields=["user"])
         self.assertEqual(self.api.post(url,body,format="json").status_code,403)
         self.assertEqual(StaffCredential.objects.count(),1)
+
+    def test_malformed_renewal_does_not_suppress_original_expiry(self):
+        pk=self._reviewed_credential()
+        result=self.api.post(f"{self.credential}{pk}/renewal/",self._renewal_body(),format="json")
+        self.assertEqual(result.status_code,201,result.data)
+        StaffCredential.objects.filter(pk=result.data["id"]).update(state="acknowledged")
+        listing=self.api.get(self.credential+"?state=due_soon").data
+        self.assertEqual([x["id"] for x in listing["results"]],[pk])
+        self.assertEqual(listing["summary"]["superseded"],0)
+        self.assertFalse(listing["results"][0]["can_renew"])

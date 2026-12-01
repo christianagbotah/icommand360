@@ -50,8 +50,11 @@ def _credential(row,user=None):
     pending=getattr(row,"has_pending_renewal",None)
     acknowledged=getattr(row,"has_acknowledged_renewal",None)
     if pending is None or acknowledged is None:
-        states=set(row.renewals.filter(state__in=("pending","acknowledged"),employee_id=row.employee_id).values_list("state",flat=True))
-        pending="pending" in states;acknowledged="acknowledged" in states
+        pending=row.renewals.filter(state__in=("pending","acknowledged")).exists()
+        acknowledged=bool(_renewal_source_valid(row) and row.renewals.filter(state="acknowledged",employee_id=row.employee_id,
+            category=row.category,title=row.title,issuer=row.issuer,issued_on__gt=row.issued_on,
+            expires_on__gt=row.expires_on,issued_on__lte=timezone.localdate(timezone=GHANA),expires_on__gte=F("issued_on"),
+            reviewed_by__isnull=False,reviewed_at__isnull=False).exclude(reviewed_by_id=F("requested_by_id")).exists())
     today=timezone.localdate(timezone=GHANA)
     expiry="not_recorded" if row.expires_on is None else "expired" if row.expires_on<today else "due_soon" if row.expires_on<=today+timedelta(days=30) else "current"
     return {"id":row.pk,"employee":row.employee_id,"employee_name":row.employee.full_name,
@@ -87,10 +90,16 @@ def _active_employee(user,pk):
 def credentials(request):
     if request.method=="GET":
         staff=_scope(request,_employees(request.user))
-        successors=StaffCredential.objects.filter(renewal_of_id=OuterRef("pk"),employee_id=OuterRef("employee_id"))
+        successors=StaffCredential.objects.filter(renewal_of_id=OuterRef("pk"))
+        reviewed_successors=successors.filter(employee_id=OuterRef("employee_id"),category=OuterRef("category"),
+            title=OuterRef("title"),issuer=OuterRef("issuer"),issued_on__gt=OuterRef("issued_on"),
+            expires_on__gt=OuterRef("expires_on"),issued_on__lte=timezone.localdate(timezone=GHANA),
+            expires_on__gte=F("issued_on"),reviewed_by__isnull=False,reviewed_at__isnull=False,
+            renewal_of__state="acknowledged",renewal_of__reviewed_by__isnull=False,renewal_of__reviewed_at__isnull=False
+        ).exclude(reviewed_by_id=F("requested_by_id")).exclude(renewal_of__reviewed_by_id=F("renewal_of__requested_by_id"))
         qs=StaffCredential.objects.filter(employee_id__in=staff.values("pk")).select_related("employee__branch").annotate(
-            has_pending_renewal=Exists(successors.filter(state="pending")),
-            has_acknowledged_renewal=Exists(successors.filter(state="acknowledged")))
+            has_pending_renewal=Exists(successors.filter(state__in=("pending","acknowledged"))),
+            has_acknowledged_renewal=Exists(reviewed_successors.filter(state="acknowledged")))
         term=request.query_params.get("search","").strip()
         staff_term=request.query_params.get("staff_search","").strip()
         if len(term)>100 or len(staff_term)>100:raise ValidationError({"search":"Search is too long."})
