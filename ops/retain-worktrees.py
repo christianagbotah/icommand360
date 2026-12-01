@@ -140,18 +140,19 @@ def main():
             size=int(RET["run"]("du","-sxB1",str(path),timeout=60).split()[0])
             if not args.apply:
                 print("ELIGIBLE_WORKTREE",path,row["HEAD"],size,flush=True);continue
-            RET["health"](current)
             if RET["linked"]({path}) or RET["process_refs"](path) or RET["configured"](path) or RET["mounted"](path):
                 raise ValueError("New external reference")
             check_identity(path,row);clean(path)
-            # Normal non-forced Git removal; canonical repository remains.
-            git(PROJECT,"worktree","remove","--",str(path))
-            if path.exists():raise ValueError("Worktree removal incomplete")
-            removed+=1;allocated+=size
-            print("REMOVED_WORKTREE",path,row["HEAD"],size,flush=True)
-            RET["health"](current)
         except (ValueError,OSError,KeyError,subprocess.SubprocessError) as exc:
             print("PRESERVED_WORKTREE",path,type(exc).__name__,str(exc)[:180],flush=True)
+            continue
+        # An unhealthy application or failed removal stops the entire batch.
+        RET["health"](current)
+        git(PROJECT,"worktree","remove","--",str(path))
+        if path.exists():raise ValueError("Worktree removal incomplete")
+        removed+=1;allocated+=size
+        print("REMOVED_WORKTREE",path,row["HEAD"],size,flush=True)
+        RET["health"](current)
     # Never prune stale metadata of an unverified missing/dirty worktree.
     # Normal worktree remove already clears metadata for removed candidates.
     stale=git(PROJECT,"worktree","prune","--dry-run","--verbose","--expire=14.days.ago")
