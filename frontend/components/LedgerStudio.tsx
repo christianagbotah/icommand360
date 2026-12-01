@@ -1,4 +1,5 @@
 "use client";
+import {csvRows} from "../lib/csvSafety";
 import {formatMoney} from "../lib/ghanaFormat";
 import {useConfirmAction} from "./ConfirmationProvider";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -44,12 +45,7 @@ async function api<T>(url:string,config?:RequestInit):Promise<T>{
   return result as T;
 }
 function downloadCsv(name:string,headers:string[],rows:(string|number)[][]){
-  const safe=(v:string|number)=>{
-    let text=String(v??"");
-    if(/^[=+@-]/.test(text))text="'"+text;
-    return '"'+text.replaceAll('"','""')+'"';
-  };
-  const csv=[headers,...rows].map(row=>row.map(safe).join(",")).join("\r\n");
+  const csv=csvRows([headers,...rows]);
   const file=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8;"});
   const url=URL.createObjectURL(file);
   const link=document.createElement("a");link.href=url;link.download=name;document.body.appendChild(link);link.click();link.remove();
