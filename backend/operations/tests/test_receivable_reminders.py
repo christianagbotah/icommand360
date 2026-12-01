@@ -188,3 +188,26 @@ class ReceivableReminderTests(TestCase):
         credit={"invoice":self.invoice.pk,"subtotal":"10.00","tax":"0.00",
             "reason":"Synthetic credit with unverified reversal.","submission_id":str(uuid.uuid4())}
         self.assertEqual(self.api.post("/api/v1/receivables/credit-proposals/",credit,format="json").status_code,409)
+
+
+    def test_credit_history_digest_binds_amount_split_and_independent_review(self):
+        root="/api/v1/receivables/credit-proposals/"
+        body={"invoice":self.invoice.pk,"subtotal":"100.00","tax":"0.00",
+            "reason":"Synthetic reservation provenance check.","submission_id":str(uuid.uuid4())}
+        result=self.api.post(root,body,format="json")
+        self.assertEqual(result.status_code,201,result.data)
+        pk=result.data["id"];path=f"{root}{pk}/decision/"
+        hq=get_user_model().objects.create_user("credit-provenance-hq")
+        AccessGrant.objects.create(user=hq,organisation=self.org,role="finance")
+        self.api.force_authenticate(user=hq)
+        CustomerCreditProposal.objects.filter(pk=pk).update(reason="Changed synthetic request reason.")
+        self.assertEqual(self.api.get(root).data["results"][0]["state"],"reconcile")
+        self.assertEqual(self.api.post(path,{"action":"review","note":"Independent review of synthetic request."},format="json").status_code,409)
+        CustomerCreditProposal.objects.filter(pk=pk).update(reason=body["reason"])
+        self.assertEqual(self.api.post(path,{"action":"review","note":"Independent review of synthetic request."},format="json").status_code,200)
+        CustomerCreditProposal.objects.filter(pk=pk).update(state="withdrawn")
+        self.api.force_authenticate(user=self.user)
+        self.assertEqual(self.api.get(root).data["results"][0]["state"],"reconcile")
+        self.assertEqual(self.api.post(root,{**body,"subtotal":"700.00","submission_id":str(uuid.uuid4())},format="json").status_code,409)
+        self.assertEqual(CustomerCreditProposal.objects.count(),1)
+        self.assertEqual(JournalEntry.objects.count(),0)

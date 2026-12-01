@@ -8,8 +8,8 @@ from rest_framework.permissions import IsAuthenticated
 from . import models
 from .control_room_reporting_views import reply
 from .contract_invoice_draft_views import current_day,reviewed_invoice_origin
-from .customer_credit_views import snapshot,RESERVED
-from .customer_credit_math import credit_capacity,parse_money
+from .customer_credit_views import snapshot,reservation_totals
+from .customer_credit_math import parse_money
 from .receivable_posting_math import issue_lines,receipt_lines,reverse_lines,money,ZERO
 from .receivable_reminder_views import invoices
 
@@ -135,15 +135,7 @@ def statement_data(invoice):
             "reversal":reverse_journal,"state":"Reversed" if reversal else "Recorded","amount":money_label(p.amount)})
     if reversals or linked!=set(models.Payment.objects.filter(invoice=invoice).values_list("pk",flat=True)) or calculated!=paid:
         raise ValueError("Receipt history is not fully reconciled to source journals.")
-    reserves=list(models.CustomerCreditProposal.objects.filter(invoice=invoice,state__in=RESERVED)[:LIMIT+1])
-    if len(reserves)>LIMIT:raise ValueError("Credit reservations exceed statement limit.")
-    rs=ZERO;rt=ZERO
-    for item in reserves:
-        if (item.organisation_id!=invoice.organisation_id or item.branch_id!=invoice.branch_id or
-                item.total!=money(item.subtotal)+money(item.tax)):
-            raise ValueError("Credit reservation scope or amount is inconsistent.")
-        credit_capacity(invoice.subtotal,invoice.tax,paid,rs,rt,item.subtotal,item.tax)
-        rs+=item.subtotal;rt+=item.tax
+    rs,rt,_=reservation_totals(invoice,snap)
     return {"company":invoice.organisation.name,"branch":invoice.branch.name,"client":invoice.client.name,
         "contract":invoice.contract.contract_number,"number":invoice.number,"billing_month":proposal.changes["snapshot"]["billing_month"],
         "issued_on":invoice.issued_on.isoformat(),"due_on":invoice.due_on.isoformat(),"as_of":current_day().isoformat(),
