@@ -84,7 +84,8 @@ class EnterpriseAccessTests(TestCase):
         result = self.api.get("/api/v1/overview/")
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.data["metrics"]["active_staff"], 1)
-        self.assertEqual(result.data["metrics"]["outstanding_receivables"], "0")
+        self.assertEqual(result.data["metrics"]["outstanding_receivables"], "0.00")
+        self.assertEqual(result.data["metrics"]["receivables_reconciliation_required"], 0)
 
     def test_region_scoped_finance_grant_cannot_read_org_wide_finance(self):
         finance = User.objects.create_user("regional-finance", password="Strong!DemoPass239")
@@ -109,18 +110,25 @@ class EnterpriseAccessTests(TestCase):
         self.assertEqual(forbidden.status_code, 403)
 
     def test_client_account_summary_and_access(self):
-        from django.utils import timezone
-        models.Invoice.objects.create(organisation=self.a, client=self.client_a, number="INV-A-01",
+        hq = models.Branch.objects.get(organisation=self.a, is_head_office=True)
+        self.client_a.branch = hq
+        self.client_a.save(update_fields=["branch"])
+        models.Invoice.objects.create(organisation=self.a, branch=hq, client=self.client_a, number="INV-A-01",
             issued_on=date(2026,11,1), due_on=date(2026,11,30), subtotal=Decimal("1000"),
             tax=Decimal("0"), total=Decimal("1000"), status="part_paid")
         inv = models.Invoice.objects.get(number="INV-A-01")
-        models.Payment.objects.create(organisation=self.a, invoice=inv, reference="P-01",
+        models.Payment.objects.create(organisation=self.a, branch=hq, invoice=inv, reference="P-01",
             received_on=date(2026,11,4), amount=Decimal("300"))
         self.api.force_authenticate(user=self.exec)
         result = self.api.get(f"/api/v1/client-account/?client_id={self.client_a.id}")
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.data["outstanding"], "700.00")
         self.assertEqual(result.data["payments_recorded"], "300.00")
+        self.assertEqual(result.data["reconciliation_required"], 0)
+        # Missing branch metadata is not permission to expose a legacy account.
+        models.Client.objects.filter(pk=self.client_a.pk).update(branch=None)
+        self.assertEqual(self.api.get(f"/api/v1/client-account/?client_id={self.client_a.id}").status_code, 403)
+        models.Client.objects.filter(pk=self.client_a.pk).update(branch=hq)
         self.assertEqual(self.api.get(f"/api/v1/client-account/?client_id={self.client_b.id}").status_code, 403)
         self.api.force_authenticate(user=self.field)
         self.assertEqual(self.api.get(f"/api/v1/client-account/?client_id={self.client_a.id}").status_code, 403)
