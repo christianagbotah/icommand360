@@ -37,17 +37,44 @@ def scoped(qs,request):
 
 
 def with_reversal_provenance(qs):
-    correction=ReceivableAction.objects.filter(payment_id=OuterRef("pk"),invoice_id=OuterRef("invoice_id"),
-        kind="receipt",state="posted",journal__status="reversed",
-        reversal_actions__invoice_id=OuterRef("invoice_id"),reversal_actions__kind="reverse_receipt",
-        reversal_actions__state="posted",reversal_actions__journal__status="posted",
-        reversal_actions__journal__reversal_of_id=F("journal_id"))
-    return qs.annotate(has_receipt_reversal=Exists(correction))
+    # Start at the reversal action so every predicate refers to the same
+    # single-valued source and reversal journals, not different reverse joins.
+    correction=ReceivableAction.objects.filter(
+        invoice_id=OuterRef("invoice_id"),kind="reverse_receipt",state="posted",payment__isnull=True,
+        reversal_of__payment_id=OuterRef("pk"),reversal_of__invoice_id=OuterRef("invoice_id"),
+        reversal_of__kind="receipt",reversal_of__state="posted",
+        reversal_of__journal__status="reversed",reversal_of__journal__reversal_of__isnull=True,
+        journal__status="posted",journal__reversal_of_id=F("reversal_of__journal_id"),
+        journal__organisation_id=OuterRef("organisation_id"),journal__branch_id=OuterRef("branch_id"),
+        reversal_of__journal__organisation_id=OuterRef("organisation_id"),
+        reversal_of__journal__branch_id=OuterRef("branch_id"),
+        journal__period__organisation_id=OuterRef("organisation_id"),
+        reversal_of__journal__period__organisation_id=OuterRef("organisation_id"),
+        journal__created_by_id=F("requested_by_id"),journal__posted_by_id=F("reviewed_by_id"),
+        reversal_of__journal__created_by_id=F("reversal_of__requested_by_id"),
+        reversal_of__journal__posted_by_id=F("reversal_of__reviewed_by_id"),
+        reviewed_at__isnull=False,reversal_of__reviewed_at__isnull=False,
+        reversal_of__journal__posted_at__lte=F("reversal_of__reviewed_at"),
+        reversal_of__reviewed_at__lte=F("journal__posted_at"),
+        journal__posted_at__lte=OuterRef("reversed_at"),reviewed_at__gte=OuterRef("reversed_at"),
+    ).exclude(Q(reviewed_by_id=F("requested_by_id")) |
+        Q(reversal_of__reviewed_by_id=F("reversal_of__requested_by_id")) |
+        Q(reviewed_by_id=F("reversal_of__reviewed_by_id")))
+    # A removed timestamp is also suspicious if a source journal or linked
+    # posted correction still records reversal. Never count it as a receipt.
+    marker=ReceivableAction.objects.filter(payment_id=OuterRef("pk")).filter(
+        Q(journal__status="reversed")|Q(reversal_actions__state="posted"))
+    return qs.annotate(has_receipt_reversal=Exists(correction),has_reversal_marker=Exists(marker))
+
+
+def invalid_payment_provenance():
+    return (Q(amount__lte=0)|Q(amount__gt=MAX)|
+        Q(reversed_at__isnull=False,has_receipt_reversal=False)|
+        Q(reversed_at__isnull=True,has_reversal_marker=True))
 
 
 def invalid_amounts_or_reversals(qs):
-    return with_reversal_provenance(qs).filter(
-        Q(amount__lte=0)|Q(amount__gt=MAX)|Q(reversed_at__isnull=False,has_receipt_reversal=False))
+    return with_reversal_provenance(qs).filter(invalid_payment_provenance())
 
 
 def balances(qs):
@@ -58,7 +85,7 @@ def balances(qs):
 
 def invoice_payment_problems():
     return with_reversal_provenance(Payment.objects.filter(invoice_id=OuterRef("pk"))).filter(
-        Q(amount__lte=0)|Q(amount__gt=MAX)|Q(branch__isnull=True)|Q(reversed_at__isnull=False,has_receipt_reversal=False)|
+        invalid_payment_provenance()|Q(branch__isnull=True)|
         ~Q(organisation_id=OuterRef("organisation_id"))|~Q(branch_id=OuterRef("branch_id")))
 
 

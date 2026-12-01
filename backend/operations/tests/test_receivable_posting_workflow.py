@@ -114,6 +114,47 @@ class ReceivablePostingWorkflowTests(TestCase):
         self.assertEqual(models.JournalEntry.objects.count(),4)
         self.assertEqual(models.Payment.objects.count(),1)
 
+    def test_reversal_read_provenance_rejects_wrong_scope_actor_and_missing_timestamp(self):
+        self.issue()
+        receipt=self.propose("receipt","SYNTHETIC-REVERSAL-PROVENANCE",cash=self.bank.pk,
+            amount="400.00",received_on=self.today.isoformat())
+        self.assertEqual(receipt.status_code,201,receipt.data)
+        self.assertEqual(self.post(receipt.data["id"]).status_code,200)
+        reverse=self.propose("reverse_receipt","SYNTHETIC-INTEGRITY-REVERSAL",source=receipt.data["id"])
+        self.assertEqual(reverse.status_code,201,reverse.data)
+        self.assertEqual(self.post(reverse.data["id"],self.reverser).status_code,200)
+        from operations.receivable_reminder_views import invalid_amounts_or_reversals,recorded_summary
+        payment=models.Payment.objects.get()
+        source=models.ReceivableAction.objects.get(pk=receipt.data["id"])
+        reversal=models.ReceivableAction.objects.get(pk=reverse.data["id"])
+        qs=models.Payment.objects.filter(pk=payment.pk)
+        invoices=models.Invoice.objects.filter(pk=self.invoice.pk)
+        self.assertFalse(invalid_amounts_or_reversals(qs).exists())
+        self.assertEqual(recorded_summary(invoices)["outstanding"],"1150.00")
+        sibling=models.Branch.objects.get(organisation=self.org,code="SIB")
+        def assert_quarantined():
+            self.assertTrue(invalid_amounts_or_reversals(qs).exists())
+            summary=recorded_summary(invoices)
+            self.assertIsNone(summary["outstanding"])
+            self.assertEqual(summary["reconciliation_required"],1)
+            self.api.force_authenticate(user=self.reverser)
+            account=self.api.get(f"/api/v1/client-account/?client_id={self.client.pk}")
+            self.assertEqual(account.status_code,200,account.data)
+            self.assertIsNone(account.data["outstanding"])
+        for journal in (source.journal,reversal.journal):
+            with self.subTest(journal=journal.pk):
+                models.JournalEntry.objects.filter(pk=journal.pk).update(branch=sibling)
+                assert_quarantined()
+                models.JournalEntry.objects.filter(pk=journal.pk).update(branch=self.branch)
+        models.ReceivableAction.objects.filter(pk=reversal.pk).update(reviewed_by=self.poster)
+        assert_quarantined()
+        models.ReceivableAction.objects.filter(pk=reversal.pk).update(reviewed_by=self.reverser)
+        models.Payment.objects.filter(pk=payment.pk).update(reversed_at=None)
+        assert_quarantined()
+        models.Payment.objects.filter(pk=payment.pk).update(reversed_at=payment.reversed_at)
+        self.assertFalse(invalid_amounts_or_reversals(qs).exists())
+        self.assertEqual(recorded_summary(invoices)["outstanding"],"1150.00")
+
     def test_locked_period_disabled_flag_and_sibling_access(self):
         proposal=self.propose("issue","SYNTHETIC-ISSUE",ar=self.ar.pk,revenue=self.revenue.pk,tax_account=self.tax.pk)
         self.assertEqual(proposal.status_code,201,proposal.data)
