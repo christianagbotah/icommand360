@@ -1,7 +1,7 @@
 [Unit]
-Description=Weekly bounded iCommand360 runtime retention
+Description=Daily bounded iCommand360 runtime retention retry
 [Timer]
-OnCalendar=Sun *-*-* 04:15:00 UTC
+OnCalendar=*-*-* 04:15:00 UTC
 Persistent=true
 RandomizedDelaySec=1800
 Unit=icommand360-release-prune.service

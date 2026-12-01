@@ -301,4 +301,16 @@ fi
 python3 "$SCRIPT_DIR/activate-runtime.py" "$sha"
 echo "ACTIVE_GITHUB_RELEASE=$TAG sha=$sha"
 echo "ACTIVE_GITHUB_DJANGO_AND_FRONTEND_SHA=$sha"
+# The smoke and artifact directories are consumed. Do not start retention
+# while the deployment wrapper still owns either maintenance lock.
+smoke_cleanup
+cleanup
+trap - EXIT
+flock -u 9
+flock -u 8
+if systemctl start --no-block icommand360-release-prune.service; then
+  echo "RETENTION_REQUESTED inspect the project service journal for outcome"
+else
+  echo "ACTIVE_RELEASE_HEALTHY retention request failed; daily retry remains" >&2
+fi
 echo "AFTER_DISK=$(df -P / | tail -1)"

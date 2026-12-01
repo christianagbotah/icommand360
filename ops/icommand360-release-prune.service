@@ -1,9 +1,13 @@
 [Unit]
-Description=Bounded iCommand360 GitHub runtime retention (project only)
+Description=Verified two-release iCommand360 runtime retention (project only)
 After=network-online.target
 [Service]
 Type=oneshot
-ExecStart=/home/lightworld/webapps/cedar-command360/ops/prune-runtime-releases.sh --apply
+User=root
+Environment=HOME=/root
+ExecStart=/usr/bin/python3 /usr/local/libexec/icommand360/retain-runtime.py --apply --wait-lock 120
+SuccessExitStatus=75
+TimeoutStartSec=30min
 Nice=15
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7
