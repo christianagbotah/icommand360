@@ -496,3 +496,5 @@ from .payroll_release_models import PayrollReleaseReview  # noqa: E402
 from .receivable_action_models import ReceivableAction  # noqa: E402
 
 from .recruitment_models import RecruitmentCase  # noqa: E402
+
+from .personnel_case_models import PersonnelCaseReview  # noqa: E402
