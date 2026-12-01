@@ -161,3 +161,53 @@ class ReceivablePostingWorkflowTests(TestCase):
         self.assertEqual(models.JournalEntry.objects.count(),0)
         self.invoice.refresh_from_db()
         self.assertEqual(self.invoice.status,"draft")
+
+
+    def test_printable_statement_verified_receipts_reversals_and_reservations(self):
+        self.issue()
+        receipt=self.propose("receipt","SYNTHETIC-STATEMENT-REF",cash=self.bank.pk,amount="400.00",received_on=self.today.isoformat())
+        self.assertEqual(receipt.status_code,201,receipt.data)
+        self.assertEqual(self.post(receipt.data["id"]).status_code,200)
+        url=f"/api/v1/receivables/statements/{self.invoice.pk}/"
+        self.api.force_authenticate(user=self.author)
+        credit=self.api.post("/api/v1/receivables/credit-proposals/",{"invoice":self.invoice.pk,"subtotal":"100.00",
+            "tax":"0.00","reason":"Synthetic unposted credit reservation.","submission_id":str(uuid.uuid4())},format="json")
+        self.assertEqual(credit.status_code,201,credit.data)
+        before=models.AuditEvent.objects.count()
+        result=self.api.get(url)
+        self.assertEqual(result.status_code,200,result.content)
+        self.assertContains(result,"₵750.00")
+        self.assertContains(result,"₵400.00")
+        self.assertContains(result,"₵100.00")
+        self.assertContains(result,"Internal finance statement only")
+        self.assertEqual(result["Cache-Control"],"private, no-store")
+        self.assertEqual(models.AuditEvent.objects.count(),before)
+        self.api.force_authenticate(user=self.sibling)
+        self.assertEqual(self.api.get(url).status_code,404)
+        reverse=self.propose("reverse_receipt","SYNTHETIC-STATEMENT-REV",source=receipt.data["id"])
+        self.assertEqual(reverse.status_code,201,reverse.data)
+        self.assertEqual(self.post(reverse.data["id"],self.reverser).status_code,200)
+        result=self.api.get(url)
+        self.assertContains(result,"₵1,150.00")
+        self.assertContains(result,"Reversed")
+        self.assertContains(result,"Reversal #")
+
+    def test_statement_requires_issued_source_and_rejects_tampered_journal(self):
+        url=f"/api/v1/receivables/statements/{self.invoice.pk}/"
+        self.assertEqual(self.api.get(url).status_code,409)
+        issued=self.issue()
+        self.assertEqual(self.api.get(url).status_code,200)
+        models.JournalLine.objects.filter(journal_id=issued["journal"],line_number=1).update(debit=Decimal("999.00"))
+        self.assertEqual(self.api.get(url).status_code,409)
+
+    def test_statement_escapes_untrusted_client_metadata_and_rejects_unlinked_receipts(self):
+        self.issue()
+        models.Client.objects.filter(pk=self.client.pk).update(name="<script>alert(1)</script>")
+        url=f"/api/v1/receivables/statements/{self.invoice.pk}/"
+        result=self.api.get(url)
+        self.assertContains(result,"&lt;script&gt;alert(1)&lt;/script&gt;")
+        self.assertNotContains(result,"<script>")
+        models.Payment.objects.create(organisation=self.org,branch=self.branch,invoice=self.invoice,
+            reference="UNLINKED-SYNTHETIC",received_on=self.today,amount=Decimal("10.00"))
+        models.Invoice.objects.filter(pk=self.invoice.pk).update(status="part_paid")
+        self.assertEqual(self.api.get(url).status_code,409)
