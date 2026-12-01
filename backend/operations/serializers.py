@@ -118,12 +118,22 @@ class PaymentSerializer(serializers.ModelSerializer):
 
 class InvoiceSerializer(serializers.ModelSerializer):
     client_name = serializers.CharField(source="client.name", read_only=True)
-    payments = PaymentSerializer(many=True, read_only=True)
+    payments = serializers.SerializerMethodField()
+    payment_reconciliation_required=serializers.BooleanField(source="bad_payment",read_only=True,default=False)
     branch_name = serializers.CharField(source="branch.name", read_only=True)
     class Meta:
         model = models.Invoice
         fields = ["id", "organisation", "branch", "branch_name", "client", "client_name", "contract", "number", "issued_on",
-                  "due_on", "currency", "subtotal", "tax", "total", "status", "payments"]
+                  "due_on", "currency", "subtotal", "tax", "total", "status", "payments","payment_reconciliation_required"]
+
+    def get_payments(self,obj):
+        if getattr(obj,"bad_payment",False):
+            return []
+        # Always scope receipts to the parent, including alternate serializer callers.
+        rows=getattr(obj,"scoped_receipts",None)
+        if rows is None:
+            rows=obj.payments.filter(organisation_id=obj.organisation_id,branch_id=obj.branch_id)
+        return PaymentSerializer(rows,many=True,context=self.context).data
 
 
 class PayrollRunSerializer(serializers.ModelSerializer):

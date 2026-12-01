@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.contrib.auth import authenticate, login, logout
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Count, F, Q, Sum
+from django.db.models import Count, Exists, F, Prefetch, Q, Sum
 from django.db.models.deletion import ProtectedError
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
@@ -20,6 +20,7 @@ from rest_framework.response import Response
 from . import models, serializers
 from .branch_access import corporate_orgs, managed_branch_ids, management_scopes, dashboard_scope, permitted_branch
 from . import tenant_provisioning as admission
+from .receivable_reminder_views import invoices as scoped_invoices,invoice_payment_problems
 
 
 MANAGEMENT_ROLES = {"admin", "executive", "hr", "finance", "operations"}
@@ -469,6 +470,18 @@ class InvoiceViewSet(ScopedViewSet):
     module_roles = {"admin", "executive", "finance"}
     http_method_names = ["get", "head", "options"]
     filterset_fields = ["branch", "organisation", "client", "status"]
+
+    def get_queryset(self):
+        payments=models.Payment.objects.filter(organisation_id=F("invoice__organisation_id"),
+            branch_id=F("invoice__branch_id")).select_related("branch").order_by("pk")
+        return scoped_invoices(self.request.user).select_related("branch","client").annotate(
+            bad_payment=Exists(invoice_payment_problems())).prefetch_related(
+            Prefetch("payments",queryset=payments,to_attr="scoped_receipts")).order_by("-id")
+
+    def finalize_response(self,request,response,*args,**kwargs):
+        response=super().finalize_response(request,response,*args,**kwargs)
+        response["Cache-Control"]="private, no-store"
+        return response
 
 
 class PayrollRunViewSet(ScopedViewSet):
