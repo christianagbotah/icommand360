@@ -421,6 +421,17 @@ def handovers(request):
         outgoing, incoming = by_id.get(outgoing_id), by_id.get(incoming_id)
         if outgoing is None or incoming is None or not _guard_grant(user, outgoing):
             return Response({"detail": "Outgoing assigned duty not found."}, status=404)
+        # Assignments alone do not protect the branch of an ended duty holder.
+        # Lock both current employees in stable PK order before reading live
+        # grants and creating a handover that must block staff transfer.
+        holders={item.pk:item for item in Employee.objects.select_for_update(of=("self",))
+            .filter(pk__in=[outgoing.employee_id,incoming.employee_id]).order_by("pk")}
+        if len(holders)!=2:
+            return Response({"detail":"Choose distinct current duty holders."},status=400)
+        outgoing.employee=holders[outgoing.employee_id]
+        incoming.employee=holders[incoming.employee_id]
+        if not _guard_grant(user,outgoing):
+            return Response({"detail":"Outgoing assigned duty not found."},status=404)
         if key is not None:
             existing = ShiftHandover.objects.filter(initiated_by=user, client_submission_id=key).first()
             if existing is not None:

@@ -107,6 +107,64 @@ with sync_playwright() as p:
         result=manager.request.get(origin+f"/api/v1/tenant-plans/?organisation={org_id}")
         assert result.ok and result.json()["onboarding"]["production_approved"] is False
         print("BROWSER_F06_ONBOARDING_CHECKLIST_PASSED")
+        # The cancelled leave fixture is now operationally clear. The review
+        # records readiness only, never employment status or account changes.
+        exit_panel=requester.get_by_role("region",name="Staff exit readiness")
+        exit_panel.get_by_role("button",name="Open exit register",exact=True).click()
+        exit_panel.get_by_role("button",name=staff_name,exact=False).click()
+        expect(exit_panel.get_by_text("ready for review",exact=False)).to_be_visible()
+        exit_panel.get_by_label("Operational rationale",exact=True).fill("Synthetic operational readiness review requested in Chromium.")
+        exit_panel.get_by_role("button",name="Request independent exit review",exact=True).click()
+        confirm(requester)
+        expect(exit_panel.get_by_text("Assessment date:",exact=False)).to_contain_text("pending")
+        manager.get_by_role("navigation",name="Primary navigation").get_by_role("button",name="Workforce",exact=True).click()
+        exit_review=manager.get_by_role("region",name="Staff exit readiness")
+        exit_review.get_by_role("button",name="Open exit register",exact=True).click()
+        exit_review.get_by_role("button",name=staff_name,exact=False).click()
+        exit_review.get_by_label("Operational rationale",exact=True).fill("Independent synthetic exit readiness decision.")
+        exit_review.get_by_role("button",name="Record reviewed readiness",exact=True).click()
+        confirm(manager)
+        expect(exit_review.get_by_text("reviewed today",exact=False)).to_be_visible()
+        result=manager.request.get(origin+f"/api/v1/workforce/exit-readiness/{employee.pk}/?organisation={org_id}")
+        assert result.ok and result.json()["external_approval_required"] is True
+        assert result.json()["snapshot"]["employment_status"]=="active"
+        print("BROWSER_D06_EXIT_READINESS_PASSED")
+
+        recruitment=requester.get_by_role("region",name="Recruitment and onboarding")
+        recruitment.get_by_role("button",name="Open recruitment register",exact=True).click()
+        available=requester.request.get(origin+f"/api/v1/workforce/recruitment/?organisation={org_id}&branch={branch.pk}")
+        assert available.ok, f"Recruitment branch options returned HTTP {available.status}"
+        assert [b["id"] for b in available.json()["branches"]]==[branch.pk]
+        selector=recruitment.get_by_role("combobox",name="Recruitment operating branch",exact=True)
+        expect(selector).to_be_visible()
+        selector.select_option(str(branch.pk))
+        recruitment.get_by_label("Internal applicant reference",exact=True).fill("APP-BROWSER-001")
+        recruitment.get_by_label("Proposed employee number",exact=True).fill("REC-BROWSER-001")
+        recruitment.get_by_label("First name",exact=True).fill("Synthetic")
+        recruitment.get_by_label("Last name",exact=True).fill("Recruitment Candidate")
+        recruitment.get_by_label("Proposed start date",exact=True).fill((timezone.localdate(timezone=GHANA)+timedelta(days=1)).isoformat())
+        recruitment.get_by_label("Recruitment rationale",exact=False).fill("Synthetic candidate application from branch HR.")
+        recruitment.get_by_role("button",name="Submit recruitment application",exact=True).click()
+        confirm(requester)
+        candidate=recruitment.locator("article").filter(has_text="APP-BROWSER-001")
+        expect(candidate.get_by_text("pending ·",exact=False)).to_be_visible()
+        expect(candidate.get_by_role("button",name="Review application",exact=True)).to_have_count(0)
+        review=manager.get_by_role("region",name="Recruitment and onboarding")
+        review.get_by_role("button",name="Open recruitment register",exact=True).click()
+        candidate=review.locator("article").filter(has_text="APP-BROWSER-001")
+        candidate.get_by_role("button",name="Review application",exact=True).click()
+        candidate.get_by_label("Independent operational rationale",exact=True).fill("Independent synthetic recruitment decision in Chromium.")
+        candidate.get_by_role("button",name="Approve application",exact=True).click()
+        confirm(manager)
+        expect(candidate.get_by_text("approved ·",exact=False)).to_be_visible()
+        expect(review.get_by_text("Employee conversion awaits organizational HR approval.",exact=True)).to_be_visible()
+        result=manager.request.get(origin+f"/api/v1/workforce/recruitment/?organisation={org_id}")
+        assert result.ok
+        cases=[r for r in result.json()["results"] if r["reference"]=="APP-BROWSER-001"]
+        assert len(cases)==1 and cases[0]["state"]=="approved" and cases[0]["employee"] is None
+        assert cases[0]["can_convert"] is False
+        print("BROWSER_D06_RECRUITMENT_APPROVAL_PASSED")
+
     finally:
         for ctx in contexts:ctx.close()
         browser.close()

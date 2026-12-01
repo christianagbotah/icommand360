@@ -22,8 +22,6 @@ NOTICE="Internal operational readiness only. Independent employment, final pay, 
 
 def snapshot(employee):
     problems=list(clearance_problems(employee))
-    if models.PatrolRound.objects.filter(officer=employee,status__in=("scheduled","in_progress")).exists():
-        problems.append("Resolve outstanding scheduled or active patrol rounds")
     if models.StaffTransfer.objects.filter(employee=employee,status="pending").exists():
         problems.append("Resolve pending staff transfers")
     if models.AttendanceCorrection.objects.filter(assignment__employee=employee,status="pending").exists():

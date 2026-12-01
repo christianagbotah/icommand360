@@ -494,3 +494,5 @@ from .location_policy_models import SiteLocationPolicy  # noqa: E402
 from .payroll_release_models import PayrollReleaseReview  # noqa: E402
 
 from .receivable_action_models import ReceivableAction  # noqa: E402
+
+from .recruitment_models import RecruitmentCase  # noqa: E402

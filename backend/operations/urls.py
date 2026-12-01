@@ -18,7 +18,7 @@ from . import control_room_reporting_views
 from . import contract_response_views
 from . import receivable_reminder_views, contract_invoice_draft_views
 from . import customer_credit_views, receivable_action_views
-from . import workforce_review_views, staff_exit_views
+from . import workforce_review_views, recruitment_views, staff_exit_views
 from . import payroll_adjustment_views
 from . import payroll_release_views
 from . import tenant_plan_views
@@ -78,8 +78,11 @@ urlpatterns = [
     path("payroll/adjustment-proposals/<int:proposal_id>/decision/", payroll_adjustment_views.decide),
     path("workforce/exit-staff/", staff_exit_views.staff_options),
     path("workforce/exit-readiness/<int:employee_id>/", staff_exit_views.exit_readiness),
+    path("workforce/recruitment/", recruitment_views.cases),
+    path("workforce/recruitment/<int:case_id>/decision/", recruitment_views.decide),
     path("workforce/credentials/", workforce_review_views.credentials),
     path("workforce/credentials/<int:credential_id>/review/", workforce_review_views.credential_review),
+    path("workforce/credentials/<int:credential_id>/renewal/", workforce_review_views.credential_renewal),
     path("workforce/leave-reviews/", workforce_review_views.leave_reviews),
     path("workforce/leave-reviews/<int:leave_id>/review/", workforce_review_views.leave_decision),
     path("workforce/leave-reviews/<int:leave_id>/cancellation/", workforce_review_views.leave_cancellation),

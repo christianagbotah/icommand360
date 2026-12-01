@@ -18,8 +18,20 @@ class StaffCredential(models.Model):
     reviewed_at=models.DateTimeField(null=True,blank=True)
     review_note=models.CharField(max_length=700,blank=True)
 
+    renewal_of=models.ForeignKey("self",on_delete=models.PROTECT,related_name="renewals",null=True,blank=True)
+    renewal_submission_id=models.UUIDField(null=True,blank=True)
+
     class Meta:
         indexes=[models.Index(fields=["employee","state","expires_on"],name="staff_credential_exp_idx")]
+        constraints=[
+            models.UniqueConstraint(fields=["employee","renewal_submission_id"],condition=models.Q(renewal_submission_id__isnull=False),
+                name="staff_credential_renewal_retry"),
+            models.UniqueConstraint(fields=["renewal_of"],condition=models.Q(renewal_of__isnull=False,state__in=["pending","acknowledged"]),
+                name="staff_credential_one_renewal"),
+            models.CheckConstraint(condition=models.Q(renewal_of__isnull=True,renewal_submission_id__isnull=True)|
+                models.Q(renewal_of__isnull=False,renewal_submission_id__isnull=False),name="staff_credential_renewal_pair"),
+            models.CheckConstraint(condition=~models.Q(renewal_of=models.F("id")),name="staff_credential_not_self"),
+        ]
 
 
 class StaffLeaveReview(models.Model):
