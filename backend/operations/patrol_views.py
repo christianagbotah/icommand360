@@ -280,8 +280,15 @@ def rounds(request):
     if not _valid_deployment(officer, route, timezone.localtime(start).date()):
         raise ValidationError({"officer": "Officer needs an active deployment at this site for the patrol date."})
     with transaction.atomic():
-        route=PatrolRoute.objects.select_for_update().get(pk=route.pk)
+        route=PatrolRoute.objects.select_for_update(of=("self",)).get(pk=route.pk)
         require_manager(request.user,route)
+        officer=Employee.objects.select_for_update(of=("self",)).filter(pk=officer.pk,
+            organisation_id=route.organisation_id,branch_id=route.branch_id,status="active",
+            role__in=("guard","supervisor"),user__is_active=True).first()
+        if officer is None or not AccessGrant.objects.filter(user_id=officer.user_id,
+            organisation_id=route.organisation_id,branch_id=route.branch_id,role__in=("guard","supervisor"),
+            region__isnull=True,site__isnull=True,client__isnull=True).exists():
+            raise ValidationError({"officer":"Officer scope changed; refresh before scheduling."})
         if not route.active or route.site.status!="active" or route.branch.status!="active" or not _valid_deployment(officer,route,timezone.localtime(start).date()):
             raise ValidationError({"route":"Route or deployment changed; refresh before scheduling."})
         if PatrolRound.objects.filter(route=route, officer=officer, scheduled_start=start).exists():

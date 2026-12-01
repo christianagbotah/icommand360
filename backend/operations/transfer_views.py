@@ -131,6 +131,8 @@ def clearance_problems(employee):
         blocking.append("Complete or independently reject unresolved shift handovers before transfer")
     if models.ControlRoomCase.objects.filter(assigned_to=employee).exclude(state="closed").exists():
         blocking.append("Reassign or close open control-room cases before transfer")
+    if models.PatrolRound.objects.filter(officer=employee,status__in=("scheduled","in_progress")).exists():
+        blocking.append("Resolve outstanding scheduled or active patrol rounds before transfer")
     if models.Shift.objects.filter(supervisor=employee,ends_at__gt=now).exists():
         blocking.append("Replace this supervisor on ongoing or upcoming shifts")
     if models.Employee.objects.filter(supervisor=employee,status__in=["active","leave"]).exists():
@@ -157,7 +159,7 @@ def transfer_decision(request, pk):
     note=str(request.data.get("decision_note") or "").strip()
     if len(note)>1200: raise ValidationError({"decision_note":"Decision note is too long."})
     with transaction.atomic():
-        record=models.StaffTransfer.objects.select_for_update().select_related(
+        record=models.StaffTransfer.objects.select_for_update(of=("self",)).select_related(
             "employee","from_branch","to_branch","requested_by").filter(pk=pk).first()
         if not record: raise ValidationError({"transfer":"Transfer record not found."})
         # Authorisation precedes disclosure of the decision details.

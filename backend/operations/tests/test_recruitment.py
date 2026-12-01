@@ -87,3 +87,21 @@ class RecruitmentTests(TestCase):
         self.assertEqual(self.decide(pk,"approve").status_code,409)
         self.assertEqual(self.decide(pk,"reject").status_code,200)
         self.assertEqual(models.Employee.objects.count(),0)
+
+
+    @override_settings(IC_RECRUITMENT_ACTIVATION_ENABLED=True,IC_TENANT_PROVISIONING_LIMITS_ENABLED=True)
+    def test_conversion_checks_company_employee_capacity_without_partial_write(self):
+        models.Employee.objects.create(organisation=self.org,branch=self.branch,employee_number="EXISTING",
+            first_name="Existing",last_name="Synthetic",role="guard")
+        models.TenantPlanProposal.objects.create(organisation=self.org,submission_id=uuid.uuid4(),plan_code="synthetic-pilot",
+            mode="trial",interval="none",amount=0,duration_days=30,branch_limit=2,employee_limit=1,account_limit=10,
+            reason="Synthetic capacity check.",state="approved",requested_by=self.hr,reviewed_by=self.hq,
+            reviewed_at=timezone.now(),effective_on=self.today,expires_on=self.today+timedelta(days=30))
+        pk=self.create()
+        self.api.force_authenticate(self.hq)
+        self.assertEqual(self.decide(pk,"approve").status_code,200)
+        self.assertEqual(self.decide(pk,"convert",onboarding_reference="HR-CHANGE-001").status_code,400)
+        item=models.RecruitmentCase.objects.get(pk=pk)
+        self.assertEqual(item.state,"approved")
+        self.assertIsNone(item.employee_id)
+        self.assertEqual(models.Employee.objects.count(),1)

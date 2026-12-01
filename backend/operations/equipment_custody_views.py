@@ -155,8 +155,11 @@ def register(request):
                                   branch__organisation_id=F("organisation_id")).first()
         if site is None or not _scope(user, site.organisation_id, site.branch_id):
             return reply({"detail": "Site not found."}, 404)
-        holder = Employee.objects.filter(pk=holder_id, organisation_id=site.organisation_id,
+        # Transfer approval and new custody share the same employee lock.
+        holder = Employee.objects.select_for_update(of=("self",)).filter(pk=holder_id, organisation_id=site.organisation_id,
             branch_id=site.branch_id, role="guard", status="active", user__is_active=True).first()
+        if not _scope(user,site.organisation_id,site.branch_id):
+            return reply({"detail":"Site not found."},404)
         if holder is None:
             raise ValidationError({"custodian": "Select an active officer from this branch."})
         from .models import AccessGrant
