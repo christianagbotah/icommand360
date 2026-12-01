@@ -1,0 +1,16 @@
+[Unit]
+Description=Verified iCommand360 linked-worktree retention (project only)
+After=network-online.target
+[Service]
+Type=oneshot
+User=root
+Environment=HOME=/root
+ExecStart=/usr/bin/python3 /usr/local/libexec/icommand360/retain-worktrees.py --apply
+SuccessExitStatus=75
+TimeoutStartSec=15min
+Nice=15
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+NoNewPrivileges=yes
+[Install]
+WantedBy=multi-user.target
