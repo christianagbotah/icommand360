@@ -1,13 +1,14 @@
 """Branch-aware operational dashboards; read-only financial indicators, not a general ledger."""
 from datetime import timedelta
 from decimal import Decimal
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, F, Q, Sum
 from django.utils import timezone
 from rest_framework.decorators import api_view
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from . import models
 from .branch_access import management_scopes, dashboard_scope
+from .receivable_reminder_views import recorded_summary
 
 
 def selection(request, roles):
@@ -25,15 +26,6 @@ def selection(request, roles):
     return org_id,dashboard_scope(request.user,org_id,branch_id,roles)
 
 
-def receivables(invoices):
-    """Only issued/part-paid invoices, minus recorded payments, never negative."""
-    amount=Decimal("0")
-    for invoice in invoices.prefetch_related("payments"):
-        settled=sum((p.amount for p in invoice.payments.all() if p.reversed_at is None),Decimal("0"))
-        amount+=max(Decimal("0"),invoice.total-settled)
-    return amount
-
-
 def organisation_metrics(org_id,branch_id):
     def pick(model,**filters):
         kw={"organisation_id":org_id}
@@ -43,7 +35,8 @@ def organisation_metrics(org_id,branch_id):
     sites=pick(models.Site,status="active")
     open_cases=pick(models.Incident,status__in=["open","investigating"])
     contracts=pick(models.Contract,status="active")
-    bills=pick(models.Invoice,status__in=["issued","part_paid"])
+    bills=pick(models.Invoice,status__in=["issued","part_paid","paid"])
+    financial=recorded_summary(bills)
     return {
         "clients":pick(models.Client,status="active").count(),
         "sites":sites.count(),
@@ -55,7 +48,8 @@ def organisation_metrics(org_id,branch_id):
         "active_contracts":contracts.count(),
         "open_incidents":open_cases.count(),
         "shifts_today":pick(models.Shift,starts_at__date=timezone.localdate()).count(),
-        "outstanding_receivables":str(receivables(bills)),
+        "outstanding_receivables":financial["outstanding"],
+        "receivables_reconciliation_required":financial["reconciliation_required"],
         "currency":"GHS",
     }
 
@@ -141,24 +135,27 @@ def client_account(request):
     try: client_id=int(request.query_params.get("client_id",""))
     except (ValueError,TypeError):raise ValidationError({"client_id":"A valid client ID is required."})
     orgwide,branches=management_scopes(request.user,{"admin","executive","finance"})
-    client=models.Client.objects.filter(pk=client_id).filter(
+    client=models.Client.objects.filter(pk=client_id,branch__isnull=False,
+        branch__organisation_id=F("organisation_id")).filter(
         Q(organisation_id__in=orgwide)|Q(branch_id__in=branches)).first()
     if not client:raise PermissionDenied("Client account access denied.")
-    contracts=models.Contract.objects.filter(client=client,status="active",branch_id=client.branch_id)
-    invoices=models.Invoice.objects.filter(client=client,branch_id=client.branch_id).exclude(
-        status__in=["draft","void"]).prefetch_related("payments")
-    invoiced=Decimal("0");paid=Decimal("0");outstanding=Decimal("0")
-    for bill in invoices:
-        settled=sum((p.amount for p in bill.payments.all() if p.reversed_at is None),Decimal("0"))
-        invoiced+=bill.total;paid+=settled;outstanding+=max(Decimal("0"),bill.total-settled)
-    sites=models.Site.objects.filter(client=client,branch_id=client.branch_id).select_related("region")
-    deps=models.Deployment.objects.filter(site__client=client,branch_id=client.branch_id,status="active")
+    contracts=models.Contract.objects.filter(client=client,status="active",branch_id=client.branch_id,
+        organisation_id=client.organisation_id)
+    invoices=models.Invoice.objects.filter(client=client,branch_id=client.branch_id,
+        organisation_id=client.organisation_id,status__in=("issued","part_paid","paid"))
+    financial=recorded_summary(invoices)
+    sites=models.Site.objects.filter(client=client,branch_id=client.branch_id,organisation_id=client.organisation_id,
+        region__organisation_id=client.organisation_id).select_related("region")
+    deps=models.Deployment.objects.filter(site_id__in=sites.values("pk"),branch_id=client.branch_id,
+        organisation_id=client.organisation_id,employee__organisation_id=client.organisation_id,
+        employee__branch_id=client.branch_id,status="active")
     counts={}
     for dep in deps:counts[dep.site_id]=counts.get(dep.site_id,0)+1
     return Response({"client":{"id":client.id,"name":client.name,"status":client.status},
         "branch_id":client.branch_id,"currency":"GHS","active_contracts":contracts.count(),
         "monthly_contracted_value":str(contracts.aggregate(total=Sum("monthly_value"))["total"] or Decimal("0")),
-        "issued_invoices_total":str(invoiced),"payments_recorded":str(paid),"outstanding":str(outstanding),
+        "issued_invoices_total":financial["invoiced"],"payments_recorded":financial["recorded"],"outstanding":financial["outstanding"],
+        "reconciliation_required":financial["reconciliation_required"],
         "sites":[{"id":site.pk,"name":site.name,"region":site.region.name,
             "required_headcount":site.required_headcount,
             "active_deployments":counts.get(site.pk,0)} for site in sites]})

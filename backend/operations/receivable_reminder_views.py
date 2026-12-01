@@ -2,7 +2,7 @@
 from datetime import timedelta
 from decimal import Decimal
 from django.db import transaction
-from django.db.models import Exists,F,OuterRef,Q,Sum,Value,DecimalField
+from django.db.models import Count,Exists,F,OuterRef,Q,Sum,Value,DecimalField
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework.decorators import api_view,permission_classes
@@ -17,13 +17,16 @@ ROLES={"admin","executive","finance"}
 MONEY=DecimalField(max_digits=19,decimal_places=2)
 
 
-def invoices(user):
-    orgs,branches=management_scopes(user,ROLES)
-    return Invoice.objects.filter(Q(organisation_id__in=orgs)|Q(branch_id__in=branches),
-        branch__isnull=False,branch__organisation_id=F("organisation_id"),
+def consistent_invoice_scope(qs):
+    return qs.filter(branch__isnull=False,branch__organisation_id=F("organisation_id"),
         client__organisation_id=F("organisation_id"),client__branch_id=F("branch_id")
     ).filter(Q(contract__isnull=True)|Q(contract__organisation_id=F("organisation_id"),
         contract__branch_id=F("branch_id"),contract__client_id=F("client_id")))
+
+
+def invoices(user):
+    orgs,branches=management_scopes(user,ROLES)
+    return consistent_invoice_scope(Invoice.objects.filter(Q(organisation_id__in=orgs)|Q(branch_id__in=branches)))
 
 
 def scoped(qs,request):
@@ -53,6 +56,34 @@ def balances(qs):
         Value(Decimal("0.00")),output_field=MONEY)).annotate(balance=F("total")-F("paid"))
 
 
+def invoice_payment_problems():
+    return with_reversal_provenance(Payment.objects.filter(invoice_id=OuterRef("pk"))).filter(
+        Q(amount__lte=0)|Q(amount__gt=MAX)|Q(branch__isnull=True)|Q(reversed_at__isnull=False,has_receipt_reversal=False)|
+        ~Q(organisation_id=OuterRef("organisation_id"))|~Q(branch_id=OuterRef("branch_id")))
+
+
+def valid_recorded_amounts():
+    return Q(subtotal__gte=0,subtotal__lte=MAX,tax__gte=0,tax__lte=MAX,
+        total__gt=0,total__lte=MAX,total=F("subtotal")+F("tax"),
+        paid__gte=0,paid__lte=F("total"),bad_payment=False)
+
+
+def recorded_summary(qs):
+    """No partial or mixed-currency headline balance presented as an exact GHS total."""
+    raw_count=qs.count()
+    eligible=balances(consistent_invoice_scope(qs)).annotate(bad_payment=Exists(invoice_payment_problems()))
+    clean=eligible.filter(valid_recorded_amounts(),currency="GHS").filter(
+        Q(status="issued",paid=0)|Q(status="part_paid",paid__gt=0,paid__lt=F("total"))|
+        Q(status="paid",paid=F("total")))
+    totals=clean.aggregate(invoiced=Sum("total"),recorded=Sum("paid"),outstanding=Sum("balance"),
+        valid_count=Count("pk"))
+    invalid=max(0,raw_count-totals["valid_count"])
+    if totals["valid_count"]!=raw_count:
+        return {"invoiced":None,"recorded":None,"outstanding":None,"reconciliation_required":max(1,invalid)}
+    return {**{key:format(totals[key] if totals[key] is not None else Decimal("0.00"),".2f")
+        for key in ("invoiced","recorded","outstanding")},"reconciliation_required":0}
+
+
 def review_key(invoice,today,balance):
     return f"{invoice.pk}:{today.isoformat()}:{balance:.2f}:{invoice.due_on.isoformat()}"
 
@@ -64,14 +95,9 @@ def reminders(request):
     page=positive(request.query_params.get("page","1"),"page",100000)
     status=request.query_params.get("status","all")
     if status not in ("all","overdue","upcoming"):raise ValidationError({"status":"Invalid filter."})
-    invalid_payments=with_reversal_provenance(Payment.objects.filter(invoice_id=OuterRef("pk"))).filter(
-        Q(amount__lte=0)|Q(amount__gt=MAX)|Q(branch__isnull=True)|Q(reversed_at__isnull=False,has_receipt_reversal=False)|
-        ~Q(organisation_id=OuterRef("organisation_id"))|~Q(branch_id=OuterRef("branch_id")))
     eligible=balances(scoped(invoices(request.user),request).filter(status__in=("issued","part_paid"),
-        due_on__lte=today+timedelta(days=7))).annotate(bad_payment=Exists(invalid_payments))
-    valid=Q(subtotal__gte=0,subtotal__lte=MAX,tax__gte=0,tax__lte=MAX,
-        total__gt=0,total__lte=MAX,total=F("subtotal")+F("tax"),
-        paid__gte=0,paid__lte=F("total"),bad_payment=False)
+        due_on__lte=today+timedelta(days=7))).annotate(bad_payment=Exists(invoice_payment_problems()))
+    valid=valid_recorded_amounts()
     reconciliation_required=eligible.exclude(valid).count()
     qs=eligible.filter(valid,balance__gt=0)
     summary={"overdue":qs.filter(due_on__lt=today).count(),"upcoming":qs.filter(due_on__gte=today).count()}

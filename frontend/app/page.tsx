@@ -51,7 +51,7 @@ type Overview = {
   organisation_id: number; branch_id: number|null; scope: "head_office_consolidated"|"branch"; as_of: string;
   branches: BranchSummary[];
   metrics: { clients: number; sites: number; active_staff: number; guards: number; supervisors: number; control_room: number;
-    active_deployments: number; active_contracts: number; open_incidents: number; shifts_today: number; outstanding_receivables: string; currency: string };
+    active_deployments: number; active_contracts: number; open_incidents: number; shifts_today: number; outstanding_receivables: string|null; receivables_reconciliation_required?:number; currency: string };
   regions: { id: number; name: string; active_employees: number; active_sites: number }[];
   renewals: { id: number; client: string; title: string; contract_number: string; ends_on: string }[];
   incidents: { id: number; title: string; reference: string; status: string; severity: string; site__name: string; occurred_at: string }[];
@@ -739,7 +739,7 @@ export default function Home() {
               <MetricCard label="Managed sites" value={overview.metrics.sites.toLocaleString()} icon={MapPin} sub="Operational locations"/>
               <MetricCard label="Open incidents" value={overview.metrics.open_incidents.toLocaleString()} icon={Siren} sub="Requires response or follow-up"/>
               <MetricCard label="Active contracts" value={overview.metrics.active_contracts.toLocaleString()} icon={FileCheck2} sub="Signed and in force"/>
-              <MetricCard label="Receivables" value={money(overview.metrics.outstanding_receivables,overview.metrics.currency)} icon={Wallet} sub="Issued invoices less payments"/>
+              <MetricCard label="Receivables" value={money(overview.metrics.outstanding_receivables,overview.metrics.currency)} icon={Wallet} sub={overview.metrics.receivables_reconciliation_required?"Finance reconciliation required":"Issued invoices less payments"}/>
             </section>
             {overview.scope==="head_office_consolidated"&&<BranchNetwork branches={overview.branches}
               selected={branchId} onSelect={(id)=>setBranchId(id)}/>}

@@ -6,7 +6,7 @@ type Supervisor = { id:number; employee_number:string; name:string; phone:string
   team:{id:number;employee_number:string;name:string;site:string|null;client:string|null}[] };
 type RegionData = {region:string;supervisor_count:number;supervisors:Supervisor[]};
 type ClientData = {client:{id:number;name:string;status:string}; currency:string; active_contracts:number;
-  monthly_contracted_value:string;issued_invoices_total:string;payments_recorded:string;outstanding:string;
+  monthly_contracted_value:string;issued_invoices_total:string|null;payments_recorded:string|null;outstanding:string|null;reconciliation_required?:number;
   sites:{id:number;name:string;region:string;required_headcount:number;active_deployments:number}[]};
 const currency=formatMoney;
 export default function InspectionDialog({inspection,onClose}:{inspection:Inspection|null;onClose:()=>void}) {
@@ -36,6 +36,7 @@ export default function InspectionDialog({inspection,onClose}:{inspection:Inspec
         <div><FileCheck2 size={20}/><strong>{account.active_contracts}</strong><span>Active contracts</span></div>
         <div><Wallet size={20}/><strong>{currency(account.monthly_contracted_value,account.currency)}</strong><span>Monthly contracted value</span></div>
         <div><Wallet size={20}/><strong>{currency(account.outstanding,account.currency)}</strong><span>Outstanding invoices</span></div></div>
+        {account.reconciliation_required? <p role="status" className="inspection-helper">Finance reconciliation required. Totals are withheld because recorded invoice or receipt history is inconsistent or contains another currency.</p>:null}
         <section className="client-finance"><div><span>Issued invoices</span><strong>{currency(account.issued_invoices_total,account.currency)}</strong></div>
           <div><span>Recorded payments</span><strong>{currency(account.payments_recorded,account.currency)}</strong></div></section>
         <div className="inspection-section-title"><Building2 size={18}/> Managed sites <span>{account.sites.length}</span></div>

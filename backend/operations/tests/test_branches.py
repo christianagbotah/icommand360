@@ -99,6 +99,47 @@ class BranchOperationsTests(TestCase):
         self.assertEqual(self.api.get("/api/v1/contracts/").data["count"],1)
         self.assertEqual(self.api.get("/api/v1/region-supervision/?region_id="+str(self.accra.id)).data["supervisor_count"],0)
 
+    def test_invoice_grid_rejects_mismatched_client_and_never_discloses_foreign_receipt(self):
+        self.become(self.kumasi_admin)
+        foreign=models.Invoice.objects.create(organisation=self.org,branch=self.kumasi,client=self.client_t,
+            number="CORRUPT-SYNTHETIC-SCOPE",issued_on=date(2026,11,1),due_on=date(2026,11,30),
+            subtotal=Decimal("100"),total=Decimal("100"),status="issued")
+        models.Payment.objects.create(organisation=self.other_org,branch=self.other_hq,invoice=self.invoice_k,
+            reference="PRIVATE-SYNTHETIC-RECEIPT",received_on=date(2026,11,4),amount=Decimal("25"))
+        self.assertEqual(self.api.get(f"/api/v1/invoices/{foreign.pk}/").status_code,404)
+        result=self.api.get(f"/api/v1/invoices/{self.invoice_k.pk}/")
+        self.assertEqual(result.status_code,200,result.data)
+        self.assertEqual(result.data["payments"],[])
+        self.assertTrue(result.data["payment_reconciliation_required"])
+        self.assertNotIn("PRIVATE-SYNTHETIC-RECEIPT",str(result.data))
+        self.assertEqual(result["Cache-Control"],"private, no-store")
+        self.assertEqual(self.api.get("/api/v1/invoices/").data["count"],1)
+
+    def test_financial_dashboard_withholds_inconsistent_or_mixed_currency_totals(self):
+        self.become(self.kumasi_admin)
+        account=f"/api/v1/client-account/?client_id={self.client_k.pk}"
+        overview=f"/api/v1/overview/?organisation_id={self.org.pk}"
+        before=self.api.get(account)
+        self.assertEqual(before.status_code,200,before.data)
+        self.assertEqual(before.data["outstanding"],"650.00")
+        self.assertEqual(before.data["reconciliation_required"],0)
+        for values in ({"currency":"USD"},{"status":"paid"},{"total":Decimal("999.00")}):
+            with self.subTest(values=values):
+                models.Invoice.objects.filter(pk=self.invoice_k.pk).update(currency="GHS",status="part_paid",total=Decimal("1000.00"))
+                models.Invoice.objects.filter(pk=self.invoice_k.pk).update(**values)
+                result=self.api.get(account)
+                self.assertEqual(result.status_code,200,result.data)
+                self.assertIsNone(result.data["outstanding"])
+                self.assertIsNone(result.data["payments_recorded"])
+                self.assertEqual(result.data["reconciliation_required"],1)
+                metrics=self.api.get(overview).data["metrics"]
+                self.assertIsNone(metrics["outstanding_receivables"])
+                self.assertEqual(metrics["receivables_reconciliation_required"],1)
+        self.become(self.tema_admin)
+        metrics=self.api.get(overview).data["metrics"]
+        self.assertEqual(metrics["outstanding_receivables"],"5000.00")
+        self.assertEqual(metrics["receivables_reconciliation_required"],0)
+
     def test_branch_manager_can_add_local_client_and_cannot_add_other_branch(self):
         self.become(self.kumasi_admin)
         own=self.api.post("/api/v1/clients/",{
