@@ -296,11 +296,16 @@ class EmployeeViewSet(ScopedViewSet):
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     search_fields = ["employee_number", "first_name", "last_name"]
 
+    @transaction.atomic
     def perform_update(self, serializer):
-        current=self.get_object()
+        initial=self.get_object()
+        admission.lock_organisation(initial.organisation_id)
+        current=models.Employee.objects.select_for_update(of=("self",)).get(pk=initial.pk)
+        self.check_write_scope(current,serializer.validated_data)
         requested=serializer.validated_data.get("branch",current.branch)
         if (requested.pk if requested else None)!=current.branch_id:
             raise ValidationError({"branch":"Use the audited head-office staff transfer approval workflow."})
+        serializer.instance=current
         return super().perform_update(serializer)
 
 
@@ -310,6 +315,40 @@ class DeploymentViewSet(ScopedViewSet):
     module_roles = {"admin", "executive", "operations"}
     edit_roles = {"admin", "executive", "operations"}
     filterset_fields = ["branch", "site", "employee", "status", "organisation"]
+
+    def _lock_staff(self,data,current=None):
+        selected={field:data.get(field,getattr(current,field,None)) for field in ("employee","supervisor")}
+        ids={person.pk for person in selected.values() if person is not None}
+        locked={person.pk:person for person in models.Employee.objects.select_for_update(of=("self",))
+            .filter(pk__in=ids).order_by("pk")}
+        if len(locked)!=len(ids):raise ValidationError({"employee":"Staff record changed."})
+        org=data.get("organisation",getattr(current,"organisation",None))
+        branch=data.get("branch",getattr(current,"branch",None))
+        site=data.get("site",getattr(current,"site",None))
+        expected_branch=(branch.pk if branch else site.branch_id if site else None)
+        status=data.get("status",getattr(current,"status","scheduled"))
+        for field,person in selected.items():
+            if person is None:continue
+            person=locked[person.pk]
+            if (org is None or person.organisation_id!=org.pk or person.branch_id!=expected_branch or
+                    (status in ("scheduled","active") and person.status!="active")):
+                raise ValidationError({field:"Select staff from the current operating branch; open deployments require active staff."})
+            if field in data:data[field]=person
+            elif current is not None:setattr(current,field,person)
+
+    @transaction.atomic
+    def perform_create(self,serializer):
+        self._lock_staff(serializer.validated_data)
+        return super().perform_create(serializer)
+
+    @transaction.atomic
+    def perform_update(self,serializer):
+        initial=self.get_object()
+        current=models.Deployment.objects.select_for_update(of=("self",)).get(pk=initial.pk)
+        self.check_write_scope(current,serializer.validated_data)
+        self._lock_staff(serializer.validated_data,current)
+        serializer.instance=current
+        return super().perform_update(serializer)
 
 
 class ShiftViewSet(ScopedViewSet):
