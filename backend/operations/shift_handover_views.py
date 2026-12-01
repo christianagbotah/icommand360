@@ -6,6 +6,7 @@ resolution, duty attendance, payroll, or CCTV status.
 import csv
 import io
 import uuid
+import unicodedata
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -658,7 +659,16 @@ def _safe_csv(value):
     """Prevent spreadsheet execution without exporting raw private notes."""
     cleaned = str(value if value is not None else "").replace("\r", " ").replace("\n", " ")
     cleaned = cleaned.replace("\x00", "").replace("\t", " ")
-    if cleaned.lstrip().startswith(("=", "+", "-", "@")):
+    # Compatibility normalization is used only for formula detection.
+    # Inspect past whitespace, Unicode format and control characters without
+    # stripping legitimate names from the exported register.
+    normalized = unicodedata.normalize("NFKC", cleaned)
+    start = 0
+    while start < len(normalized) and (normalized[start].isspace() or
+            unicodedata.category(normalized[start]) in ("Cc", "Cf")):
+        start += 1
+    if (normalized[start:].startswith(("=", "+", "-", "@")) or
+            (normalized and unicodedata.category(normalized[0]) in ("Cc", "Cf"))):
         return "'" + cleaned
     return cleaned
 

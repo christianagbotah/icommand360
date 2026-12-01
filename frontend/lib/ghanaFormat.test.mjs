@@ -19,3 +19,12 @@ test("invalid calendar dates and missing timezone fail closed",()=>{
  assert.equal(ghanaInput("2026-11-28T08:00"),"");
  assert.equal(formatMoney("1.234"),"—");
 });
+
+test("Ghana cedi boundaries, exact strings and negative zero",()=>{
+ assert.equal(formatMoney("9999999999999.99"),"₵9,999,999,999,999.99");
+ assert.equal(formatMoney("-0.00"),"₵0.00");
+ assert.equal(formatMoney("1.2"),"₵1.20");
+ assert.equal(formatMoney("1,200.00"),"—");
+ assert.equal(formatMoney("1.23",""),"—");
+ assert.equal(formatMoney("0.25","EUR"),"EUR 0.25");
+});
