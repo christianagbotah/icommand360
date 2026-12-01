@@ -2,7 +2,7 @@
 from datetime import timedelta
 from decimal import Decimal
 from django.db import transaction
-from django.db.models import Count,Exists,F,OuterRef,Q,Sum,Value,DecimalField
+from django.db.models import Count,Exists,F,OuterRef,Q,Subquery,Sum,Value,DecimalField
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework.decorators import api_view,permission_classes
@@ -70,16 +70,23 @@ def valid_recorded_amounts():
 
 def recorded_summary(qs):
     """No partial or mixed-currency headline balance presented as an exact GHS total."""
-    raw_count=qs.count()
-    eligible=balances(consistent_invoice_scope(qs)).annotate(bad_payment=Exists(invoice_payment_problems()))
-    clean=eligible.filter(valid_recorded_amounts(),currency="GHS").filter(
+    # Use a single SQL statement: separate count and sum queries can see
+    # different committed versions of an invoice under READ COMMITTED.
+    scoped_row=consistent_invoice_scope(Invoice.objects.filter(pk=OuterRef("pk")))
+    receipts=Payment.objects.filter(invoice_id=OuterRef("pk"),organisation_id=OuterRef("organisation_id"),
+        branch_id=OuterRef("branch_id"),reversed_at__isnull=True).order_by().values("invoice_id").annotate(
+        amount_sum=Sum("amount")).values("amount_sum")
+    rows=qs.order_by().annotate(scope_ok=Exists(scoped_row),
+        paid=Coalesce(Subquery(receipts,output_field=MONEY),Value(Decimal("0.00")),output_field=MONEY),
+        bad_payment=Exists(invoice_payment_problems())).annotate(balance=F("total")-F("paid"))
+    valid=valid_recorded_amounts() & Q(scope_ok=True,currency="GHS") & (
         Q(status="issued",paid=0)|Q(status="part_paid",paid__gt=0,paid__lt=F("total"))|
         Q(status="paid",paid=F("total")))
-    totals=clean.aggregate(invoiced=Sum("total"),recorded=Sum("paid"),outstanding=Sum("balance"),
-        valid_count=Count("pk"))
-    invalid=max(0,raw_count-totals["valid_count"])
-    if totals["valid_count"]!=raw_count:
-        return {"invoiced":None,"recorded":None,"outstanding":None,"reconciliation_required":max(1,invalid)}
+    totals=rows.aggregate(invoiced=Sum("total"),recorded=Sum("paid"),outstanding=Sum("balance"),
+        raw_count=Count("pk"),valid_count=Count("pk",filter=valid))
+    if totals["valid_count"]!=totals["raw_count"]:
+        return {"invoiced":None,"recorded":None,"outstanding":None,
+            "reconciliation_required":max(1,totals["raw_count"]-totals["valid_count"])}
     return {**{key:format(totals[key] if totals[key] is not None else Decimal("0.00"),".2f")
         for key in ("invoiced","recorded","outstanding")},"reconciliation_required":0}
 

@@ -140,6 +140,24 @@ class BranchOperationsTests(TestCase):
         self.assertEqual(metrics["outstanding_receivables"],"5000.00")
         self.assertEqual(metrics["receivables_reconciliation_required"],0)
 
+    def test_receivable_summary_uses_one_snapshot_and_counts_every_receipt(self):
+        from operations.receivable_reminder_views import recorded_summary
+        models.Payment.objects.create(organisation=self.org,branch=self.kumasi,invoice=self.invoice_k,
+            reference="SECOND-RECEIPT",received_on=date(2026,11,5),amount=Decimal("50"))
+        bills=models.Invoice.objects.filter(organisation=self.org,status__in=("issued","part_paid","paid"))
+        with self.assertNumQueries(1):
+            result=recorded_summary(bills)
+        self.assertEqual(result,{"invoiced":"6000.00","recorded":"400.00","outstanding":"5600.00",
+            "reconciliation_required":0})
+        # A malformed extra invoice cannot disappear from the raw population.
+        models.Invoice.objects.create(organisation=self.org,branch=self.kumasi,client=self.client_t,
+            number="BAD-SUMMARY-SCOPE",issued_on=date(2026,11,1),due_on=date(2026,11,30),
+            subtotal=Decimal("100"),total=Decimal("100"),status="issued")
+        with self.assertNumQueries(1):
+            result=recorded_summary(bills)
+        self.assertEqual(result,{"invoiced":None,"recorded":None,"outstanding":None,
+            "reconciliation_required":1})
+
     def test_branch_manager_can_add_local_client_and_cannot_add_other_branch(self):
         self.become(self.kumasi_admin)
         own=self.api.post("/api/v1/clients/",{
