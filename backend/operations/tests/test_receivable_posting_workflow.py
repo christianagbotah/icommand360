@@ -211,3 +211,38 @@ class ReceivablePostingWorkflowTests(TestCase):
             reference="UNLINKED-SYNTHETIC",received_on=self.today,amount=Decimal("10.00"))
         models.Invoice.objects.filter(pk=self.invoice.pk).update(status="part_paid")
         self.assertEqual(self.api.get(url).status_code,409)
+
+
+    def test_corrupt_credit_history_blocks_receipt_and_printable_statement(self):
+        self.issue()
+        root="/api/v1/receivables/credit-proposals/"
+        self.api.force_authenticate(user=self.author)
+        body={"invoice":self.invoice.pk,"subtotal":"100.00","tax":"15.00",
+            "reason":"Synthetic reservation before receipt.","submission_id":str(uuid.uuid4())}
+        result=self.api.post(root,body,format="json")
+        self.assertEqual(result.status_code,201,result.data)
+        pk=result.data["id"]
+        self.api.force_authenticate(user=self.poster)
+        self.assertEqual(self.api.post(f"{root}{pk}/decision/",{"action":"review",
+            "note":"Independent synthetic credit review."},format="json").status_code,200)
+        statement=f"/api/v1/receivables/statements/{self.invoice.pk}/"
+        self.assertEqual(self.api.get(statement).status_code,200)
+        models.CustomerCreditProposal.objects.filter(pk=pk).update(subtotal=Decimal("105"),tax=Decimal("10"))
+        self.assertEqual(self.api.get(statement).status_code,409)
+        self.assertEqual(self.propose("receipt","SYNTHETIC-CREDIT-CORRUPT",cash=self.bank.pk,amount="100.00",
+            received_on=self.today.isoformat()).status_code,409)
+        self.assertEqual(models.Payment.objects.count(),0)
+        self.assertEqual(models.JournalEntry.objects.count(),1)
+
+    def test_orphan_credit_audit_blocks_receipt_even_if_proposal_is_missing(self):
+        self.issue()
+        self.api.force_authenticate(user=self.author)
+        result=self.api.post("/api/v1/receivables/credit-proposals/",{"invoice":self.invoice.pk,
+            "subtotal":"100.00","tax":"0.00","reason":"Synthetic reservation before receipt.",
+            "submission_id":str(uuid.uuid4())},format="json")
+        self.assertEqual(result.status_code,201,result.data)
+        models.CustomerCreditProposal.objects.filter(pk=result.data["id"]).delete()
+        self.assertEqual(self.propose("receipt","SYNTHETIC-CREDIT-ORPHAN",cash=self.bank.pk,amount="100.00",
+            received_on=self.today.isoformat()).status_code,409)
+        self.assertEqual(self.api.get(f"/api/v1/receivables/statements/{self.invoice.pk}/").status_code,409)
+        self.assertEqual(models.Payment.objects.count(),0)

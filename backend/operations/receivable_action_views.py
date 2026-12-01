@@ -16,7 +16,7 @@ from rest_framework.exceptions import ValidationError
 from .branch_access import corporate_orgs
 from .control_room_reporting_views import day,positive,reply
 from .contract_invoice_draft_views import current_day,reviewed_invoice_origin
-from .customer_credit_views import snapshot,RESERVED
+from .customer_credit_views import snapshot,reservation_totals
 from .customer_credit_math import parse_money
 from .ledger_views import text_field,validate,audit
 from .receivable_posting_math import issue_lines,receipt_lines,reverse_lines,money,ZERO
@@ -85,14 +85,13 @@ def build_plan(invoice,payload):
     snap=snapshot(invoice)
     paid=Decimal(snap["paid"]);outstanding=invoice.total-paid
     issue=models.ReceivableAction.objects.filter(invoice=invoice,kind="issue",state="posted").select_related("journal").first()
-    reserves=models.CustomerCreditProposal.objects.filter(invoice=invoice,state__in=RESERVED)
-    reserved=reserves.aggregate(total=Sum("total"))["total"] or ZERO
-    money(reserved)
-    if reserves.exclude(organisation_id=invoice.organisation_id,branch_id=invoice.branch_id).exists() or reserved>outstanding:
+    reserved_subtotal,reserved_tax,reserved_count=reservation_totals(invoice,snap)
+    reserved=money(reserved_subtotal+reserved_tax)
+    if reserved>outstanding:
         raise ValueError("Credit reservations require finance reconciliation.")
     source=None
     if kind=="issue":
-        if invoice.status!="draft" or issue or invoice.payments.exists() or reserves.exists():
+        if invoice.status!="draft" or issue or invoice.payments.exists() or reserved_count:
             raise ValueError("Only an unpaid, unposted reviewed draft can be issued.")
         verified_draft(invoice)
         if invoice.due_on<today:raise ValueError("Draft due date has passed; prepare a fresh approved draft.")
@@ -132,7 +131,7 @@ def build_plan(invoice,payload):
                         source.payment.organisation_id!=invoice.organisation_id or source.payment.branch_id!=invoice.branch_id or
                         source.payment.amount!=Decimal(source.payload["amount"]) or source.payment.amount>paid):
                     raise ValueError("Source payment is missing, inconsistent or already reversed.")
-            elif paid or reserves.exists():
+            elif paid or reserved_count:
                 raise ValueError("Reverse every outstanding receipt and resolve credit reservations before voiding the invoice.")
             check_accounts(invoice,lines)
     return {**snap,"posting_date":today.isoformat(),"reserved":format(reserved,".2f"),

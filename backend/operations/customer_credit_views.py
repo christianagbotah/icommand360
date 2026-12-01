@@ -5,7 +5,7 @@ import json
 import uuid
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import F,Sum
+from django.db.models import F,Q
 from django.utils import timezone
 from rest_framework.decorators import api_view,permission_classes
 from rest_framework.permissions import IsAuthenticated
@@ -20,6 +20,12 @@ from .receivable_reminder_views import invoices,scoped,invalid_amounts_or_revers
 
 HQ={"admin","executive","finance"}
 RESERVED=("reviewed","pending")
+HISTORY_LIMIT=1000
+RESOURCE="CustomerCreditProposal"
+PROPOSED="customer_credit_proposed"
+REVIEWED="customer_credit_reviewed"
+WITHDRAWN="customer_credit_withdrawn"
+SOURCE_KEYS=("invoice_number","subtotal","tax","total","currency","issued_on","due_on","client","contract")
 
 
 def proposals(user):
@@ -48,30 +54,139 @@ def snapshot(invoice):
     return data
 
 
+def proposal_digest(item):
+    """Bind immutable proposal fields to the historical audit events."""
+    payload={"id":item.pk,"organisation":item.organisation_id,"branch":item.branch_id,
+        "invoice":item.invoice_id,"submission_id":str(item.submission_id),"requested_by":item.requested_by_id,
+        "requested_at":item.requested_at.isoformat(),"subtotal":format(item.subtotal,".2f"),
+        "tax":format(item.tax,".2f"),"total":format(item.total,".2f"),
+        "reason":item.reason,"snapshot":item.snapshot}
+    return hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=False,
+        allow_nan=False).encode()).hexdigest()
+
+
+def event_data(item):
+    return {"branch_id":item.branch_id,"invoice_id":item.invoice_id,"posted":False,
+        "proposal_sha256":proposal_digest(item)}
+
+
+def history(item,events):
+    """Validate origin and all decisions, including terminal released rows.
+
+    Audit digests detect inconsistent records, not privileged database forgery.
+    Older unbound histories require explicit finance reconciliation.
+    """
+    error="Credit proposal or decision history requires independent finance reconciliation."
+    try:
+        snap=item.snapshot
+        if (not isinstance(snap,dict) or not item.requested_by_id or item.submission_id.version!=4 or
+                not isinstance(item.reason,str) or not 10<=len(item.reason.strip())<=700 or
+                item.state not in ("pending","reviewed","rejected","withdrawn") or
+                type(snap.get("payment_count")) is not int or not 0<=snap["payment_count"]<=10000 or
+                not isinstance(snap.get("payments_sha256"),str) or len(snap["payments_sha256"])!=64 or
+                any(c not in "0123456789abcdef" for c in snap["payments_sha256"])):
+            raise ValueError(error)
+        subtotal,tax,total,paid=(parse_money(snap[key]) for key in ("subtotal","tax","total","paid"))
+        recorded_balance(subtotal,tax,total,paid)
+        if credit_capacity(subtotal,tax,paid,Decimal("0"),Decimal("0"),item.subtotal,item.tax)!=item.total:
+            raise ValueError(error)
+        if any(key not in snap for key in SOURCE_KEYS):raise ValueError(error)
+        expected=event_data(item);by_action={}
+        for event in events:
+            c=event.changes
+            if (event.organisation_id!=item.organisation_id or event.resource!=RESOURCE or
+                    event.resource_id!=str(item.pk) or event.action not in (PROPOSED,REVIEWED,WITHDRAWN) or
+                    event.action in by_action or not isinstance(c,dict) or not event.actor_id or
+                    type(c.get("invoice_id")) is not int or type(c.get("branch_id")) is not int or
+                    c.get("invoice_id")!=expected["invoice_id"] or c.get("branch_id")!=expected["branch_id"] or
+                    c.get("posted") is not False or c.get("proposal_sha256")!=expected["proposal_sha256"]):
+                raise ValueError(error)
+            by_action[event.action]=event
+        origin=by_action.get(PROPOSED)
+        if (origin is None or origin.actor_id!=item.requested_by_id or origin.occurred_at<item.requested_at or
+                origin.changes.get("total")!=format(item.total,".2f") or origin.changes.get("currency")!=snap["currency"]):
+            raise ValueError(error)
+        review=by_action.get(REVIEWED);withdrawal=by_action.get(WITHDRAWN)
+        if item.state=="pending":
+            if review or withdrawal or item.reviewed_by_id or item.reviewed_at or item.review_note:
+                raise ValueError(error)
+        else:
+            if (review is None or not item.reviewed_by_id or not item.reviewed_at or
+                    item.reviewed_by_id==item.requested_by_id or review.actor_id!=item.reviewed_by_id or
+                    not isinstance(item.review_note,str) or not 10<=len(item.review_note.strip())<=700 or
+                    review.changes.get("note")!=item.review_note or
+                    review.changes.get("state")!=("rejected" if item.state=="rejected" else "reviewed") or
+                    item.reviewed_at<item.requested_at or review.occurred_at<item.reviewed_at or
+                    review.occurred_at<origin.occurred_at):
+                raise ValueError(error)
+            if item.state=="withdrawn":
+                if (withdrawal is None or withdrawal.actor_id in (item.requested_by_id,item.reviewed_by_id) or
+                        withdrawal.occurred_at<review.occurred_at or
+                        not isinstance(withdrawal.changes.get("note"),str) or
+                        not 10<=len(withdrawal.changes["note"].strip())<=700 or
+                        withdrawal.changes.get("total")!=format(item.total,".2f")):
+                    raise ValueError(error)
+            elif withdrawal:raise ValueError(error)
+        return withdrawal
+    except (ValueError,TypeError,AttributeError,KeyError,ArithmeticError):
+        raise ValueError(error) from None
+
+
+def item_history(item):
+    events=list(AuditEvent.objects.filter(resource=RESOURCE,resource_id=str(item.pk)).order_by("occurred_at","pk")[:4])
+    return history(item,events)
+
+
+def reservation_totals(invoice,snap,exclude=None):
+    """One authoritative reservation check for credit, receipt and statement paths."""
+    items=list(CustomerCreditProposal.objects.filter(invoice=invoice).order_by("pk")[:HISTORY_LIMIT+1])
+    if len(items)>HISTORY_LIMIT:
+        raise ValueError("Credit history exceeds the reconciliation limit.")
+    keys={str(item.pk) for item in items}
+    events=list(AuditEvent.objects.filter(resource=RESOURCE).filter(
+        Q(resource_id__in=keys)|Q(changes__invoice_id=invoice.pk)).order_by("occurred_at","pk")[:3*HISTORY_LIMIT+1])
+    if len(events)>3*HISTORY_LIMIT:
+        raise ValueError("Credit audit history exceeds the reconciliation limit.")
+    grouped={key:[] for key in keys}
+    for event in events:
+        if event.resource_id not in grouped:
+            raise ValueError("Orphan credit audit record requires reconciliation.")
+        grouped[event.resource_id].append(event)
+    subtotal=Decimal("0.00");tax=Decimal("0.00");count=0
+    for item in items:
+        if item.organisation_id!=invoice.organisation_id or item.branch_id!=invoice.branch_id:
+            raise ValueError("Credit reservation scope inconsistent. Independent finance reconciliation required.")
+        history(item,grouped[str(item.pk)])
+        if item.state not in RESERVED:continue
+        if any(item.snapshot.get(key)!=snap.get(key) for key in SOURCE_KEYS):
+            raise ValueError("Original invoice facts changed. Reconcile reserved credit before posting.")
+        if exclude==item.pk:continue
+        credit_capacity(invoice.subtotal,invoice.tax,Decimal(snap["paid"]),subtotal,tax,item.subtotal,item.tax)
+        subtotal+=item.subtotal;tax+=item.tax;count+=1
+    return subtotal,tax,count
+
+
 def capacity(invoice,snap,subtotal,tax,exclude=None):
-    qs=CustomerCreditProposal.objects.filter(invoice=invoice,state__in=RESERVED)
-    if exclude is not None:qs=qs.exclude(pk=exclude)
-    if qs.exclude(organisation_id=invoice.organisation_id,branch_id=invoice.branch_id).exists():
-        raise ValueError("Credit reservation scope inconsistent. Independent finance reconciliation required.")
-    totals=qs.aggregate(subtotal=Sum("subtotal"),tax=Sum("tax"))
+    reserved_subtotal,reserved_tax,_=reservation_totals(invoice,snap,exclude)
     return credit_capacity(invoice.subtotal,invoice.tax,Decimal(snap["paid"]),
-        totals["subtotal"] or Decimal("0.00"),totals["tax"] or Decimal("0.00"),subtotal,tax)
+        reserved_subtotal,reserved_tax,subtotal,tax)
 
 
 def row(item,user,hq_orgs=None):
     if hq_orgs is None:hq_orgs=corporate_orgs(user,HQ)
-    withdrawal=None
-    if item.state=="withdrawn":
-        event=AuditEvent.objects.filter(organisation_id=item.organisation_id,resource="CustomerCreditProposal",
-            resource_id=str(item.pk),action="customer_credit_withdrawn").first()
-        if event:withdrawal={"note":event.changes.get("note"),"occurred_at":event.occurred_at.isoformat()}
-    return {"id":item.pk,"invoice":item.invoice_id,"invoice_number":item.snapshot.get("invoice_number"),
-        "client":item.invoice.client.name,"branch":item.branch.name,"currency":item.snapshot.get("currency"),
+    withdrawal=None;valid=True
+    try:
+        event=item_history(item)
+        if event:withdrawal={"note":event.changes["note"],"occurred_at":event.occurred_at.isoformat()}
+    except ValueError:valid=False
+    snap=item.snapshot if isinstance(item.snapshot,dict) else {}
+    return {"id":item.pk,"invoice":item.invoice_id,"invoice_number":snap.get("invoice_number"),
+        "client":item.invoice.client.name,"branch":item.branch.name,"currency":snap.get("currency"),
         "subtotal":format(item.subtotal,".2f"),"tax":format(item.tax,".2f"),"total":format(item.total,".2f"),
-        "reason":item.reason,"state":item.state,"snapshot":item.snapshot,"review_note":item.review_note,
+        "reason":item.reason,"state":item.state if valid else "reconcile","snapshot":snap,"review_note":item.review_note,
         "requested_at":item.requested_at.isoformat(),"reviewed_at":item.reviewed_at.isoformat() if item.reviewed_at else None,
-        "can_review":item.state=="pending" and user.pk!=item.requested_by_id and item.organisation_id in hq_orgs,
-        "can_withdraw":item.state=="reviewed" and user.pk not in (item.requested_by_id,item.reviewed_by_id) and item.organisation_id in hq_orgs,
+        "can_review":valid and item.state=="pending" and user.pk!=item.requested_by_id and item.organisation_id in hq_orgs,
+        "can_withdraw":valid and item.state=="reviewed" and user.pk not in (item.requested_by_id,item.reviewed_by_id) and item.organisation_id in hq_orgs,
         "withdrawal":withdrawal,"posted":False}
 
 
@@ -107,6 +222,8 @@ def credit_proposals(request):
         if old:
             if old.requested_by_id!=request.user.pk or old.subtotal!=subtotal or old.tax!=tax or old.reason!=reason:
                 return reply({"detail":"Submission identifier already used."},409)
+            try:item_history(old)
+            except ValueError as exc:return reply({"detail":str(exc)},409)
             return reply({**row(old,request.user),"replayed":True})
         if invoice.status not in ("issued","part_paid") or invoice.branch.status!="active":
             return reply({"detail":"Only issued unpaid or part-paid invoices are eligible."},409)
@@ -119,8 +236,8 @@ def credit_proposals(request):
         item=CustomerCreditProposal.objects.create(invoice=invoice,organisation_id=invoice.organisation_id,branch_id=invoice.branch_id,
             submission_id=key,snapshot=snap,subtotal=subtotal,tax=tax,total=total,reason=reason,requested_by=request.user)
         AuditEvent.objects.create(actor=request.user,organisation_id=invoice.organisation_id,resource="CustomerCreditProposal",
-            resource_id=str(item.pk),action="customer_credit_proposed",changes={"branch_id":invoice.branch_id,"invoice_id":invoice.pk,
-                "total":format(total,".2f"),"currency":invoice.currency,"posted":False})
+            resource_id=str(item.pk),action=PROPOSED,changes={**event_data(item),
+                "total":format(total,".2f"),"currency":invoice.currency})
         return reply({**row(item,request.user),"replayed":False},201)
 
 
@@ -139,13 +256,14 @@ def decide(request,proposal_id):
         if item is None:return reply({"detail":"Proposal not found."},404)
         if request.user.pk==item.requested_by_id or invoice.organisation_id not in corporate_orgs(request.user,HQ):
             return reply({"detail":"Independent head-office finance reviewer required."},403)
+        try:validated_withdrawal=item_history(item)
+        except ValueError as exc:return reply({"detail":str(exc)},409)
         if d["action"]=="withdraw":
             if request.user.pk==item.reviewed_by_id:
                 return reply({"detail":"A different head-office finance reviewer must release a reviewed reservation."},403)
             if item.state=="withdrawn":
-                prior=AuditEvent.objects.filter(organisation_id=item.organisation_id,resource="CustomerCreditProposal",
-                    resource_id=str(item.pk),action="customer_credit_withdrawn",actor=request.user).first()
-                if prior and prior.changes.get("note")==note:return reply({**row(item,request.user),"replayed":True})
+                prior=validated_withdrawal
+                if prior and prior.actor_id==request.user.pk and prior.changes.get("note")==note:return reply({**row(item,request.user),"replayed":True})
                 return reply({"detail":"Reservation already released."},409)
             if item.state!="reviewed":
                 return reply({"detail":"Only a reviewed, unposted credit reservation can be withdrawn."},409)
@@ -154,9 +272,8 @@ def decide(request,proposal_id):
             item.state="withdrawn"
             item.save(update_fields=["state"])
             AuditEvent.objects.create(actor=request.user,organisation_id=invoice.organisation_id,
-                resource="CustomerCreditProposal",resource_id=str(item.pk),action="customer_credit_withdrawn",
-                changes={"branch_id":invoice.branch_id,"invoice_id":invoice.pk,"note":note,
-                    "total":format(item.total,".2f"),"posted":False})
+                resource="CustomerCreditProposal",resource_id=str(item.pk),action=WITHDRAWN,
+                changes={**event_data(item),"note":note,"total":format(item.total,".2f")})
             return reply({**row(item,request.user),"replayed":False})
         if item.state!="pending":return reply({"detail":"Proposal already reviewed."},409)
         if d["action"]=="review":
@@ -175,6 +292,6 @@ def decide(request,proposal_id):
         item.reviewed_by=request.user;item.reviewed_at=timezone.now();item.review_note=note
         item.save(update_fields=["state","reviewed_by","reviewed_at","review_note"])
         AuditEvent.objects.create(actor=request.user,organisation_id=invoice.organisation_id,resource="CustomerCreditProposal",
-            resource_id=str(item.pk),action="customer_credit_reviewed",changes={"branch_id":invoice.branch_id,"invoice_id":invoice.pk,
-                "state":item.state,"note":note,"posted":False})
+            resource_id=str(item.pk),action=REVIEWED,changes={**event_data(item),
+                "state":item.state,"note":note})
         return reply(row(item,request.user))
