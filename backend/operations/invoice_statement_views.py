@@ -1,6 +1,7 @@
 """Read-only internal statement from independently posted accruals and receipts."""
 from decimal import Decimal
 from django.db import transaction
+from django.db.models import Q
 from django.http import HttpResponse
 from django.template import engines
 from rest_framework.decorators import api_view,permission_classes
@@ -66,34 +67,72 @@ def movement(action,invoice,expected,status):
     j=action.journal
     if (not j or action.state!="posted" or action.invoice_id!=invoice.pk or not action.reviewed_by_id or
             action.reviewed_by_id==action.requested_by_id or not action.reviewed_at or
-            action.requested_at>action.reviewed_at or not j.posted_at or j.created_by_id!=action.requested_by_id or
+            action.requested_at>action.reviewed_at or not j.posted_at or
+            not action.requested_at<=j.posted_at<=action.reviewed_at or j.created_by_id!=action.requested_by_id or
             j.posted_by_id!=action.reviewed_by_id or j.status!=status or
             j.organisation_id!=invoice.organisation_id or j.branch_id!=invoice.branch_id or
             j.period.organisation_id!=invoice.organisation_id or j.period.month!=j.entry_date.replace(day=1) or
             j.reference!=f"SYS-AR-{action.pk}" or not isinstance(action.snapshot,dict) or
             j.entry_date.isoformat()!=action.snapshot.get("posting_date") or j.entry_date>current_day()):
         raise ValueError("Posted journal provenance is inconsistent.")
-    lines=list(j.lines.order_by("line_number").values_list("account_id","debit","credit")[:4])
-    if (lines!=expected or action.snapshot.get("lines")!=[[pk,format(d,".2f"),format(c,".2f")] for pk,d,c in lines] or
+    rows=list(j.lines.order_by("line_number").values_list("line_number","account_id","debit","credit")[:4])
+    lines=[(pk,debit,credit) for _,pk,debit,credit in rows]
+    if ([n for n,_,_,_ in rows]!=list(range(1,len(expected)+1)) or lines!=expected or action.snapshot.get("lines")!=[[pk,format(d,".2f"),format(c,".2f")] for pk,d,c in lines] or
             j.lines.exclude(account__organisation_id=invoice.organisation_id).exists()):
         raise ValueError("Posted accounting lines differ from the reviewed movement.")
     reverse_lines(lines)
     return j
 
 
-def statement_data(invoice):
+def verified_receivable_history(invoice,snap=None):
+    """Validate source accounting history under the caller's invoice row lock.
+
+    Shared by internal statements and posting plans. No financial writes.
+    """
     if invoice.currency!="GHS" or invoice.status not in ("issued","part_paid","paid"):
         raise ValueError("Only source-linked issued Ghana cedi invoices are eligible.")
     origin=reviewed_invoice_origin(invoice.contract,invoice)
     if origin is None:raise ValueError("Invoice review history requires reconciliation.")
     proposal=models.AuditEvent.objects.get(pk=origin.changes["proposal_id"])
-    snap=snapshot(invoice)
+    if snap is None:snap=snapshot(invoice)
     paid=Decimal(snap["paid"])
     if invoice.status!=("issued" if paid==ZERO else "paid" if paid==invoice.total else "part_paid"):
         raise ValueError("Invoice status and recorded receipt balance differ.")
     actions=list(models.ReceivableAction.objects.filter(invoice=invoice,state="posted").select_related(
         "journal__period","payment").order_by("pk")[:LIMIT+1])
     if len(actions)>LIMIT:raise ValueError("Movement history exceeds the statement limit; finance reconciliation required.")
+    # Audit provenance is checked as one bounded set, including orphan posted
+    # events. Existing audit events bind identity/scope, not cryptographic proof.
+    keys={str(a.pk) for a in actions}
+    events=list(models.AuditEvent.objects.filter(resource="ReceivableAction").filter(
+        Q(resource_id__in=keys)|Q(action="posted",changes__invoice_id=invoice.pk)
+    ).order_by("occurred_at","pk")[:2*LIMIT+1])
+    if len(events)>2*LIMIT:raise ValueError("Accounting audit history exceeds the reconciliation limit.")
+    grouped={key:{} for key in keys}
+    for event in events:
+        if event.resource_id not in grouped or event.action not in ("propose","posted"):
+            raise ValueError("Orphan or conflicting posted accounting audit event.")
+        by_action=grouped[event.resource_id]
+        if event.action in by_action:raise ValueError("Duplicate accounting audit event.")
+        by_action[event.action]=event
+    for action in actions:
+        by_action=grouped[str(action.pk)]
+        origin_event=by_action.get("propose");posted_event=by_action.get("posted")
+        if not origin_event or not posted_event or not action.reviewed_at:
+            raise ValueError("Posted accounting audit events are missing.")
+        for event,actor in ((origin_event,action.requested_by_id),(posted_event,action.reviewed_by_id)):
+            data=event.changes
+            if (event.organisation_id!=invoice.organisation_id or event.actor_id!=actor or
+                    not isinstance(data,dict) or type(data.get("invoice_id")) is not int or
+                    type(data.get("branch_id")) is not int or data.get("invoice_id")!=invoice.pk or
+                    data.get("branch_id")!=invoice.branch_id or data.get("kind")!=action.kind):
+                raise ValueError("Posted accounting audit identity or scope differs.")
+        if (type(posted_event.changes.get("journal_id")) is not int or
+                posted_event.changes["journal_id"]!=action.journal_id or
+                origin_event.occurred_at<action.requested_at or
+                posted_event.occurred_at<action.reviewed_at or
+                posted_event.occurred_at<origin_event.occurred_at):
+            raise ValueError("Posted accounting audit chronology differs.")
     issues=[a for a in actions if a.kind=="issue"]
     if len(issues)!=1 or any(a.kind not in ("issue","receipt","reverse_receipt") for a in actions):
         raise ValueError("Invoice must have one intact accrual and no conflicting posted movement.")
@@ -135,7 +174,13 @@ def statement_data(invoice):
             "reversal":reverse_journal,"state":"Reversed" if reversal else "Recorded","amount":money_label(p.amount)})
     if reversals or linked!=set(models.Payment.objects.filter(invoice=invoice).values_list("pk",flat=True)) or calculated!=paid:
         raise ValueError("Receipt history is not fully reconciled to source journals.")
-    rs,rt,_=reservation_totals(invoice,snap)
+    return {"origin":proposal,"journal":journal,"paid":paid,"receipts":receipts,"snapshot":snap}
+
+
+def statement_data(invoice):
+    history=verified_receivable_history(invoice)
+    proposal=history["origin"];journal=history["journal"];paid=history["paid"];receipts=history["receipts"]
+    rs,rt,_=reservation_totals(invoice,history["snapshot"])
     return {"company":invoice.organisation.name,"branch":invoice.branch.name,"client":invoice.client.name,
         "contract":invoice.contract.contract_number,"number":invoice.number,"billing_month":proposal.changes["snapshot"]["billing_month"],
         "issued_on":invoice.issued_on.isoformat(),"due_on":invoice.due_on.isoformat(),"as_of":current_day().isoformat(),
