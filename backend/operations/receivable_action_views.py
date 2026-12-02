@@ -21,6 +21,7 @@ from .customer_credit_math import parse_money
 from .ledger_views import text_field,validate,audit
 from .receivable_posting_math import issue_lines,receipt_lines,reverse_lines,money,ZERO
 from .receivable_reminder_views import invoices,scoped,ROLES
+from .invoice_statement_views import verified_receivable_history
 from . import models
 
 KINDS=("issue","receipt","reverse_receipt","reverse_issue")
@@ -102,6 +103,10 @@ def build_plan(invoice,payload):
     else:
         if issue is None or invoice.status not in ("issued","part_paid","paid"):
             raise ValueError("Invoice must have an independently posted source accrual.")
+        try:
+            verified_receivable_history(invoice,snap)
+        except (ValueError,TypeError,KeyError,AttributeError,ArithmeticError,models.AuditEvent.DoesNotExist):
+            raise ValueError("Posted receivable history requires independent finance reconciliation.") from None
         issue_rows=source_lines(issue,invoice,"issue")
         if issue_rows!=issue_lines(issue.payload["ar"],issue.payload["revenue"],issue.payload["tax_account"],invoice.subtotal,invoice.tax):
             raise ValueError("Issued invoice amounts no longer match the source accrual.")

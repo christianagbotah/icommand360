@@ -155,6 +155,41 @@ class ReceivablePostingWorkflowTests(TestCase):
         self.assertFalse(invalid_amounts_or_reversals(qs).exists())
         self.assertEqual(recorded_summary(invoices)["outstanding"],"1150.00")
 
+    def test_all_existing_receipt_journals_are_revalidated_before_new_posting(self):
+        self.issue()
+        receipt=self.propose("receipt","SYNTHETIC-HISTORIC-RECEIPT",cash=self.bank.pk,
+            amount="400.00",received_on=self.today.isoformat())
+        self.assertEqual(receipt.status_code,201,receipt.data)
+        self.assertEqual(self.post(receipt.data["id"]).status_code,200)
+        prior=models.ReceivableAction.objects.get(pk=receipt.data["id"])
+        url=f"/api/v1/receivables/statements/{self.invoice.pk}/"
+        self.assertEqual(self.api.get(url).status_code,200)
+        line=models.JournalLine.objects.get(journal=prior.journal,line_number=1)
+        def assert_blocked():
+            self.assertEqual(self.propose("receipt","SYNTHETIC-FOLLOWUP",cash=self.bank.pk,
+                amount="50.00",received_on=self.today.isoformat()).status_code,409)
+            self.assertEqual(self.api.get(url).status_code,409)
+            self.assertEqual(models.Payment.objects.count(),1)
+            self.assertEqual(models.JournalEntry.objects.count(),2)
+            self.assertEqual(models.ReceivableAction.objects.count(),2)
+        models.JournalLine.objects.filter(pk=line.pk).update(debit=Decimal("399.00"))
+        assert_blocked()
+        models.JournalLine.objects.filter(pk=line.pk).update(debit=line.debit)
+        event=models.AuditEvent.objects.get(resource="ReceivableAction",resource_id=str(prior.pk),action="posted")
+        models.AuditEvent.objects.filter(pk=event.pk).update(actor=self.reverser)
+        assert_blocked()
+        models.AuditEvent.objects.filter(pk=event.pk).update(actor=self.poster)
+        self.assertEqual(self.api.get(url).status_code,200)
+        pending=self.propose("receipt","SYNTHETIC-FOLLOWUP",cash=self.bank.pk,
+            amount="50.00",received_on=self.today.isoformat())
+        self.assertEqual(pending.status_code,201,pending.data)
+        models.AuditEvent.objects.filter(pk=event.pk).update(changes={**event.changes,"branch_id":999999})
+        self.assertEqual(self.post(pending.data["id"]).status_code,409)
+        self.assertEqual(models.Payment.objects.count(),1)
+        self.assertEqual(models.JournalEntry.objects.count(),2)
+        models.AuditEvent.objects.filter(pk=event.pk).update(changes=event.changes)
+        self.assertEqual(self.post(pending.data["id"]).status_code,200)
+
     def test_locked_period_disabled_flag_and_sibling_access(self):
         proposal=self.propose("issue","SYNTHETIC-ISSUE",ar=self.ar.pk,revenue=self.revenue.pk,tax_account=self.tax.pk)
         self.assertEqual(proposal.status_code,201,proposal.data)
