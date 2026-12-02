@@ -1,0 +1,9 @@
+[Unit]
+Description=Weekly bounded iCommand360 linked-worktree retention
+[Timer]
+OnCalendar=Sun *-*-* 05:45:00 UTC
+Persistent=true
+RandomizedDelaySec=1800
+Unit=icommand360-worktree-prune.service
+[Install]
+WantedBy=timers.target
